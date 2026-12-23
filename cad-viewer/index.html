@@ -1,0 +1,104 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<meta name="theme-color" content="#16181d">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon.svg">
+<link rel="apple-touch-icon" href="icon.svg">
+<title>CAD Viewer</title>
+<style>
+  :root { --bg:#16181d; --panel:#20232a; --line:#30343d; --text:#e8eaed; --dim:#9aa0aa; --accent:#5b9cff; }
+  * { box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
+  html, body { margin:0; height:100%; background:var(--bg); color:var(--text);
+    font:15px/1.4 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; overscroll-behavior:none; }
+  #list { padding:calc(env(safe-area-inset-top) + 16px) 16px calc(env(safe-area-inset-bottom) + 16px); max-width:720px; margin:0 auto; }
+  #list h1 { font-size:22px; margin:4px 0 16px; }
+  .card { display:block; width:100%; text-align:left; background:var(--panel); border:1px solid var(--line); color:var(--text);
+    border-radius:12px; padding:14px 16px; margin:0 0 10px; font:inherit; cursor:pointer; }
+  .card b { display:block; font-size:16px; }
+  .card span { color:var(--dim); font-size:13px; }
+  .empty { color:var(--dim); }
+  #view { position:fixed; inset:0; display:none; touch-action:none; }
+  #view canvas { display:block; width:100%; height:100%; }
+  .bar { position:absolute; left:0; right:0; display:flex; gap:8px; align-items:center; padding:10px 12px; pointer-events:none; }
+  .bar.top { top:0; padding-top:calc(env(safe-area-inset-top) + 10px); background:linear-gradient(var(--bg), transparent); }
+  .bar.bottom { bottom:0; padding-bottom:calc(env(safe-area-inset-bottom) + 10px); flex-wrap:wrap; justify-content:center; }
+  .bar > * { pointer-events:auto; }
+  .btn { background:var(--panel); color:var(--text); border:1px solid var(--line); border-radius:10px; padding:8px 12px; font:inherit; font-size:14px; }
+  .btn.on { border-color:var(--accent); color:var(--accent); }
+  #title { flex:1; min-width:0; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; font-weight:600; }
+  #info { position:absolute; left:12px; right:12px; bottom:calc(env(safe-area-inset-bottom) + 64px); text-align:center; pointer-events:none; }
+  #info span { display:inline-block; background:rgba(32,35,42,.92); border:1px solid var(--line); border-radius:10px; padding:6px 10px; font-size:13px; }
+  #info span:empty { display:none; }
+  .head { display:flex; align-items:center; justify-content:space-between; }
+  #lock { max-width:360px; margin:12vh auto 0; text-align:center; }
+  #lock p { color:var(--dim); }
+  #lock input { width:100%; background:var(--panel); border:1px solid var(--line); color:var(--text); border-radius:10px;
+    padding:12px; font:inherit; font-size:17px; margin:8px 0; text-align:center; }
+  #lock .btn { width:100%; padding:12px; font-size:16px; background:var(--accent); border-color:var(--accent); color:#fff; }
+  #lockmsg { min-height:1.4em; }
+  #motion { position:absolute; left:12px; right:12px; bottom:calc(env(safe-area-inset-bottom) + 58px); display:flex; gap:10px; align-items:center;
+    background:rgba(32,35,42,.92); border:1px solid var(--line); border-radius:12px; padding:6px 10px 6px 6px; }
+  #motion .btn { width:40px; padding:8px 0; text-align:center; }
+  #slider { flex:1; min-width:0; accent-color:var(--accent); height:28px; }
+  #motionval { font-size:13px; color:var(--dim); white-space:nowrap; min-width:7.5em; text-align:right; font-variant-numeric:tabular-nums; }
+  #view.moving #info { bottom:calc(env(safe-area-inset-bottom) + 116px); }
+  #loading { position:absolute; inset:0; display:flex; align-items:center; justify-content:center; color:var(--dim); pointer-events:none; }
+</style>
+</head>
+<body>
+<div id="list">
+  <div class="head"><h1>CAD Viewer</h1><button class="btn" id="lockbtn" style="display:none">Lock</button></div>
+  <div id="cards"><p class="empty">Loading…</p></div>
+  <form id="lock" style="display:none" autocomplete="on">
+    <p>Models are encrypted. Enter the password, or scan the unlock QR from <code>node publish.mjs --unlock</code>.</p>
+    <input type="text" name="username" value="cad-viewer" autocomplete="username" hidden>
+    <input id="pw" type="password" autocomplete="current-password" autocapitalize="off" spellcheck="false" placeholder="Password">
+    <button class="btn" id="unlockbtn">Unlock</button>
+    <p id="lockmsg"></p>
+  </form>
+</div>
+<div id="view">
+  <div class="bar top"><button class="btn" id="back">‹ Models</button><div id="title"></div></div>
+  <div id="loading">Loading…</div>
+  <div id="info"><span id="pick"></span></div>
+  <div id="motion" style="display:none"><button class="btn" id="play">▶</button><input id="slider" type="range" aria-label="Fold"><span id="motionval"></span></div>
+  <div class="bar bottom">
+    <button class="btn" id="fit">Fit</button>
+    <button class="btn" id="color">Color: file</button>
+    <button class="btn" id="edges">Edges</button>
+    <button class="btn" id="section">Section</button>
+  </div>
+</div>
+<script>
+// github.io can be very slow on some networks (China), while CDNs are fast: load three.js from
+// the first mirror that answers, falling back to the copy in vendor/, then start the viewer.
+(async () => {
+  const sources = [
+    ['https://cdn.jsdelivr.net/npm/three@0.170.0/', 'build/three.module.min.js', 'examples/jsm/'],
+    ['https://registry.npmmirror.com/three/0.170.0/files/', 'build/three.module.min.js', 'examples/jsm/'],
+  ];
+  let pick = ['./vendor/', 'three.module.min.js', 'addons/'];
+  for (const s of sources) {
+    const ctl = new AbortController(), timer = setTimeout(() => ctl.abort(), 10000);
+    try {
+      const r = await fetch(s[0] + s[1], { signal: ctl.signal, credentials: 'omit' });
+      if (r.ok) { await r.arrayBuffer(); pick = s; break; } // now in the HTTP cache for the import
+    } catch { /* next mirror */ } finally { clearTimeout(timer); }
+  }
+  const map = document.createElement('script');
+  map.type = 'importmap';
+  map.textContent = JSON.stringify({ imports: { three: pick[0] + pick[1], 'three/addons/': pick[0] + pick[2] } });
+  document.head.appendChild(map);
+  const main = document.createElement('script');
+  main.type = 'module';
+  main.src = 'viewer.js';
+  document.body.appendChild(main);
+})();
+</script>
+</body>
+</html>
