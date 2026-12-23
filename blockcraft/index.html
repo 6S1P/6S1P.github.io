@@ -105,6 +105,7 @@ kbd{background:#31353d;border:1px solid #14161a;border-bottom:3px solid #101216;
 #modeBtn,#nameBtn,#lookBtn{margin:0 0 14px;padding:6px 14px;background:#31353d;border:1px solid #14161a;border-bottom:3px solid #101216;border-radius:4px;color:#cfd3da;font-size:13px;cursor:pointer;display:inline-block}
 #modeBtn:hover,#nameBtn:hover,#lookBtn:hover{background:#3c414b}
 #modeBtn b,#nameBtn b{color:#7ec850}
+#oldBtn{display:inline-block;margin:0 0 8px;padding:3px 8px;color:#9fb4cc;font-size:12.5px;cursor:pointer}#oldBtn:hover{color:#d5e4f5}
 #players{position:absolute;top:54px;left:12px;color:#fff;font-size:12px;font-weight:bold;text-shadow:1px 1px 0 #000;line-height:1.5;opacity:.9}
 #players .on{color:#7ec850}
 #players .off{color:#ffb066}
@@ -256,6 +257,7 @@ kbd{background:#31353d;border:1px solid #14161a;border-bottom:3px solid #101216;
         <div><kbd>F2</kbd> <kbd>Esc</kbd></div><div>screenshot &middot; pause</div>
       </div>
       <div class="lbtnrow"><div id="nameBtn">NAME: <b></b> &#9998;</div> <div id="lookBtn">&#128100; YOUR LOOK</div> <div id="modeBtn">MODE: <b>SURVIVAL</b> &#8644;</div> <div id="setBtn">&#9881; SETTINGS</div></div>
+      <a id="oldBtn" href="old/" onclick="this.href='old/'+location.search">&#127758; go to the old world</a>
       <div class="play" id="playTxt">loading...</div>
     </div>
   </div>
@@ -264,7 +266,7 @@ kbd{background:#31353d;border:1px solid #14161a;border-bottom:3px solid #101216;
 <script>
 // Loads the game. github.io is very slow on some networks, so the same files are also fetched from faster mirrors.
 // tools/stamp.mjs fills in COMMIT and HASH when publishing; the browser refuses a mirrored file whose hash differs.
-const COMMIT='91a1dce1394fdd011e78a96447f3733c64b77f03',HASH={"three.min.js":"sha384-CI3ELBVUz9XQO+97x6nwMDPosPR5XvsxW2ua7N1Xeygeh1IxtgqtCkGfQY9WWdHu","net.js":"sha384-LBhNr89+qPKia+BNJD7XwftT/Eeqh7gxMX1BfxBiH8bwxTKuEf5+tVzwOOa/jAIt","game.js":"sha384-dfsCbI5V3SBX2i7rn0PFTiha4aDLRwfVqJPtQ5H4iiIimLAtZfDuE/KpNzZR89b4","secp256k1.js":"sha384-tvICOhOIwMzsjBtbBp9oQkfROFau+vOfOHddfDpm2+45gbv696xEnfdsNhnFGjoD"},BUILT=1798038351249;
+const COMMIT='9e8e789adfdfd19fb2bdd05001bbf3f494634f66',HASH={"three.min.js":"sha384-CI3ELBVUz9XQO+97x6nwMDPosPR5XvsxW2ua7N1Xeygeh1IxtgqtCkGfQY9WWdHu","net.js":"sha384-LBhNr89+qPKia+BNJD7XwftT/Eeqh7gxMX1BfxBiH8bwxTKuEf5+tVzwOOa/jAIt","game.js":"sha384-OHAKmQBg46veD0t4qJiArd3GYl1a9/Rf3cMpYDFPQeQ6vnvD+1x4vEMuu0t/vSuN","secp256k1.js":"sha384-tvICOhOIwMzsjBtbBp9oQkfROFau+vOfOHddfDpm2+45gbv696xEnfdsNhnFGjoD"},BUILT=1798041398136;
 (async()=>{
   const HOME=new URL('./',location.href).href;
   // files that passed the check are kept in this browser, named after their hash: the next visit needs no download
