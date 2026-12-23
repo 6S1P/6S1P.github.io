@@ -220,8 +220,8 @@ kbd{background:#31353d;border:1px solid #14161a;border-bottom:3px solid #101216;
   <div id="settings"><div class="panel" style="min-width:380px">
       <h1 style="font-size:22px">&#9881; SETTINGS</h1>
       <div class="sub">tune your world &middot; <kbd>O</kbd> toggles this</div>
-      <div class="setrow"><div>Render distance</div><input id="rdRange" type="range" min="2" max="8" step="1"><div class="setval" id="rdVal"></div></div>
-      <div class="setrow"><div>Fog distance</div><input id="fogRange" type="range" min="5" max="30" step="1"><div class="setval" id="fogVal"></div></div>
+      <div class="setrow"><div>Render distance</div><input id="rdRange" type="range" min="2" max="16" step="1"><div class="setval" id="rdVal"></div></div>
+      <div class="setrow"><div>Far land</div><input id="fogRange" type="range" min="0" max="6" step="1"><div class="setval" id="fogVal"></div></div>
       <div class="setrow"><div>Mouse sensitivity</div><input id="sensRange" type="range" min="4" max="30" step="1"><div class="setval" id="sensVal"></div></div>
       <div id="musBtn">MUSIC: <b>ON</b></div> <div id="setBtn2">&#10005; CLOSE</div>
   </div></div>
@@ -250,7 +250,7 @@ kbd{background:#31353d;border:1px solid #14161a;border-bottom:3px solid #101216;
         <div><kbd>E</kbd> <kbd>G</kbd></div><div>inventory, crafting &middot; throw an item (also to friends)</div>
         <div><kbd>R-click</kbd></div><div>place &middot; use &middot; trade, feed, ride &middot; hold to eat or draw a bow</div>
         <div><kbd>1</kbd>&ndash;<kbd>9</kbd> <kbd>Scroll</kbd></div><div>choose block</div>
-        <div><kbd>Kayak</kbd> <kbd>Cart</kbd></div><div><kbd>A</kbd> <kbd>D</kbd> paddle &middot; <kbd>W</kbd> <kbd>S</kbd> push the cart &middot; <kbd>Space</kbd> gets out</div>
+        <div><kbd>Boat</kbd> <kbd>Cart</kbd></div><div><kbd>W</kbd> <kbd>S</kbd> row, push &middot; <kbd>A</kbd> <kbd>D</kbd> turn the boat &middot; <kbd>Space</kbd> gets out</div>
         <div><kbd>Wings</kbd></div><div>jump, then <kbd>Space</kbd> again in the air &middot; rockets push you</div>
         <div><kbd>M</kbd> <kbd>L</kbd> <kbd>T</kbd> <kbd>N</kbd></div><div>world map &middot; goals &middot; chat &middot; sound on / off</div>
         <div><kbd>F2</kbd> <kbd>Esc</kbd></div><div>screenshot &middot; pause</div>
@@ -264,7 +264,7 @@ kbd{background:#31353d;border:1px solid #14161a;border-bottom:3px solid #101216;
 <script>
 // Loads the game. github.io is very slow on some networks, so the same files are also fetched from faster mirrors.
 // tools/stamp.mjs fills in COMMIT and HASH when publishing; the browser refuses a mirrored file whose hash differs.
-const COMMIT='cb1b894d672e26d0a51b45048fc960ae3b7a7a49',HASH={"three.min.js":"sha384-CI3ELBVUz9XQO+97x6nwMDPosPR5XvsxW2ua7N1Xeygeh1IxtgqtCkGfQY9WWdHu","net.js":"sha384-LBhNr89+qPKia+BNJD7XwftT/Eeqh7gxMX1BfxBiH8bwxTKuEf5+tVzwOOa/jAIt","game.js":"sha384-EiMckGXbBl0CZBtoy3UcCBRHhM6Q1N7OT2XbjAfniOUKwvMaco/OjK9+YgMA8Q5W","secp256k1.js":"sha384-tvICOhOIwMzsjBtbBp9oQkfROFau+vOfOHddfDpm2+45gbv696xEnfdsNhnFGjoD"},BUILT=1798027144984;
+const COMMIT='91a1dce1394fdd011e78a96447f3733c64b77f03',HASH={"three.min.js":"sha384-CI3ELBVUz9XQO+97x6nwMDPosPR5XvsxW2ua7N1Xeygeh1IxtgqtCkGfQY9WWdHu","net.js":"sha384-LBhNr89+qPKia+BNJD7XwftT/Eeqh7gxMX1BfxBiH8bwxTKuEf5+tVzwOOa/jAIt","game.js":"sha384-dfsCbI5V3SBX2i7rn0PFTiha4aDLRwfVqJPtQ5H4iiIimLAtZfDuE/KpNzZR89b4","secp256k1.js":"sha384-tvICOhOIwMzsjBtbBp9oQkfROFau+vOfOHddfDpm2+45gbv696xEnfdsNhnFGjoD"},BUILT=1798038351249;
 (async()=>{
   const HOME=new URL('./',location.href).href;
   // files that passed the check are kept in this browser, named after their hash: the next visit needs no download
