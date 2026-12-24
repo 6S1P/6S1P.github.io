@@ -398,7 +398,7 @@ function saveSub(s){
 }
 function scan(){ // look through the saved boats, once a second
   for(let cz=0;cz<3;cz++){
-    const m=G.NET.chunk(3,CX,cz);if(!m)break;
+    const m=G.NET.chunk(3,CX,cz);if(!m)continue;
     for(let i=0;i<350;i++){
       const n=cz*350+i,c=m.get((1+i)*256),alive=c&&c[0]>0,s=SUBS.get(n);
       if(!alive){if(s)dropSub(n);continue;}
@@ -940,7 +940,7 @@ function walk(dt){ // instead of the usual walking, true if it is done
   if(me.st){
     const o=crew(s).find(r=>r.j.st===me.st&&r.id<G.MYID);if(o){standUp();G.toast(o.name+' was quicker');}
     else if((k.ShiftLeft||k.ShiftRight)&&seatT<=0){standUp();}
-    else{seatT-=dt;[me.x,me.y,me.z]=SEATS[me.st].p;if(me.st===16){const a=G.yaw-s.yaw;me.x=SCOPE[0]+Math.sin(a)*0.42;me.z=SCOPE[1]+Math.cos(a)*0.42;}else if(isBed(me.st)&&k.Space&&!G.busy&&seatT<=0){seatT=2;G.sleep();}if(me.st===7)chartKeys(s,dt);P.vx=P.vy=P.vz=0;P.onGround=true;put(s);camera(s,dt,0);return true;}
+    else{seatT-=dt;[me.x,me.y,me.z]=SEATS[me.st].p;if(me.st===16){const a=G.yaw-s.yaw;me.x=SCOPE[0]+Math.sin(a)*0.42;me.z=SCOPE[1]+Math.cos(a)*0.42;}else if(isBed(me.st)&&!G.dayOnly&&k.Space&&!G.busy&&seatT<=0){seatT=2;G.sleep();}if(me.st===7)chartKeys(s,dt);P.vx=P.vy=P.vz=0;P.onGround=true;put(s);camera(s,dt,0);return true;}
   }
   if(me.tube!==undefined){const u=s.tubes[me.tube];if(Math.hypot(me.x+0.3,me.z-TUBES[me.tube])>2.6||u.to!==1)me.tube=undefined;}
   let mx=0,mz=0;if(!G.busy){mz=(k.KeyW?1:0)-(k.KeyS?1:0)-G.joyY;mx=(k.KeyD?1:0)-(k.KeyA?1:0)+G.joyX;}const ml=Math.hypot(mx,mz);if(ml>1){mx/=ml;mz/=ml;}
@@ -970,7 +970,7 @@ function standUp(){const q=SEATS[me.st];if(!q)return;if(me.st===7)G.setYaw(G.yaw
 function sit(s,st=1){
   if(crew(s).some(r=>r.j.st===st)){G.toast(st===1?'Somebody else steers':st===7?'Somebody is at the chart':st===16?'Somebody is at the periscope':isBed(st)?'Somebody lies there':'Somebody sits there');return;}
   const q=SEATS[st];if(st===7){me.cur={x:CW/2,y:CH/2};me.kind=me.kind||1;readMarks();}glide(()=>{me.st=st;[me.x,me.y,me.z]=q.p;});me.tube=undefined;seatT=0.4;G.setYaw(st===16?G.yaw:s.yaw+q.yaw,q.pitch);me.zm=0;delete G.keys.ShiftLeft;delete G.keys.ShiftRight;touchShow(true,st===1||st===7);SND.tone({f:340,dur:0.12,vol:0.2,type:'triangle',slide:1.3});
-  if(st!==7&&st!==16)G.toast(st!==1?(G.touch?isBed(st)?'The arrow up sleeps until morning, the cross stands up':'The button with the cross: stand up':isBed(st)?'SHIFT stands up, SPACE sleeps until morning':'SHIFT stands up'):G.touch?'Stick: engine and turning. The buttons: up, down, stand up':'W / S engine, A / D turn, SPACE up, C down, SHIFT stands up');G.sendPos(true);
+  if(st!==7&&st!==16)G.toast(st!==1?(G.touch?isBed(st)&&!G.dayOnly?PX.c.up+' sleeps until morning, '+PX.c.x+' stands up':PX.c.x+' stands up':isBed(st)&&!G.dayOnly?'SHIFT stands up, SPACE sleeps until morning':'SHIFT stands up'):G.touch?'Stick: engine and turning   '+PX.c.fly+' '+PX.c.dive+' up, down   '+PX.c.x+' stands up':'W / S engine, A / D turn, SPACE up, C down, SHIFT stands up');G.sendPos(true);
 }
 
 // ---- in the water beside it: the hull is solid, and its deck can be climbed ----
@@ -1104,11 +1104,11 @@ function touchShow(v,all=true){
   hotbar.style.visibility=(v&&all)||(me&&(me.st===5||me.st===16))?'hidden':''; // the screens of the pilot are down there
   for(const e of BARS){e.style.marginBottom=v&&all?'-58px':'';e.style.visibility=(v&&me&&me.st===7)||(me&&(me.st===5||me.st===16))?'hidden':'';} // hearts and food go down with it, or make room for the chart
   if(!G.touch)return;
-  if(!touch.box){const b=touch.box=document.createElement('div');b.style.cssText='position:absolute;right:calc(16px + var(--sr));bottom:calc(18px + var(--sb));display:none;flex-direction:column;gap:12px;pointer-events:auto';
-    for(const [t,k] of [['\u25B2','up'],['\u25BC','down'],['\u2715','']]){const e=document.createElement('button');e.textContent=t;e.style.cssText='width:58px;height:58px;border-radius:50%;border:2px solid rgba(255,255,255,.4);background:rgba(20,30,40,.45);color:#fff;font-size:20px';
+  if(!touch.box){const b=touch.box=document.createElement('div');b.style.cssText='position:absolute;right:calc(16px + var(--sr));bottom:calc(18px + var(--sb));display:none;flex-direction:column;gap:10px;pointer-events:auto';
+    for(const [t,k] of [['fly','up'],['dive','down'],['x','']]){const e=document.createElement('button');e.className='tb';e.dataset.do=k||'leave';e.innerHTML=PX.of(t);e.style.position='relative';
       e.addEventListener('touchstart',q=>{q.preventDefault();if(k)touch[k]=true;else if(me&&isTube(me.st))touch.back=true;else if(me&&me.st)standUp();},{passive:false});e.addEventListener('touchend',q=>{q.preventDefault();if(k)touch[k]=false;},{passive:false});b.appendChild(e);}
     document.getElementById('ui').appendChild(b);}
-  {const eye=v&&!!me&&me.st===16,c=document.body.classList,up=18;c.toggle('seat',v&&(all||eye));c.toggle('scope',eye);touch.box.style.right='calc('+(all||eye?16:92)+'px + var(--sr))';touch.box.style.bottom='calc('+(all||eye?up:up+148)+'px + var(--sb))';} // alone it takes the free corner of the other buttons
+  {const eye=v&&!!me&&me.st===16,c=document.body.classList;c.toggle('seat',v&&(all||eye));c.toggle('scope',eye);touch.box.style.right='calc(21px + var(--sr))';touch.box.style.bottom='calc('+(all||eye?16:158)+'px + var(--sb))';} // alone it stands above the other buttons
   touch.box.style.display=v?'flex':'none';[...touch.box.children].forEach((e,i)=>{e.style.display=all||i===2?'':'none';});touch.up=touch.down=false;
 }
 
@@ -1164,6 +1164,22 @@ function roomAt(x,z,yaw){ // is it deep enough under the whole boat?
 function nearestDeep(){ // rough: the map of the land is asked every 80 blocks, further and further out
   for(let r=80;r<=8000;r+=r<1600?80:160){const n=Math.max(8,Math.round(r*TAU/(r<1600?160:420)));for(let i=0;i<n;i++){const a=i/n*TAU,x=P.x+Math.cos(a)*r,z=P.z+Math.sin(a)*r;if(G.roughHeight(Math.round(x),Math.round(z))<G.SEA-30&&deepAt(x,z,24))return {x,z,r};}}return null;
 }
+// ---- the harbour: a boat that belongs to nobody always waits at the pier where everyone begins ----
+let portT=0;const PORTN=[1044,1045,1046,1047,1048,1049];
+function harbour(){ // once a second
+  const p=G.port,near=(x,z,r)=>Math.hypot(x-p.boat[0],z-p.boat[1])<r;if(G.DIM!==0||G.dead||!near(P.x,P.z,150)){portT=0;return;}
+  if([...SUBS.values()].some(s=>near(s.x,s.z,42))){portT=0;return;}
+  portT++;if(portT<(G.settled()?5:25))return; // first see whether there is one
+  const l=[...G.REM.values()].filter(r=>r.dim===0&&r.active&&near(r.x,r.z,150));if(l.some(r=>r.id<G.MYID))return; // one of us does it
+  let n=PORTN.find(n=>!rd(n,0)),old=null;
+  if(n===undefined){ // all of them are out: the one that lies about farthest from everybody comes back, with all that is in it
+    const far=s=>Math.min(Math.hypot(s.x-P.x,s.z-P.z),...[...G.REM.values()].map(r=>r.dim===0?Math.hypot(s.x-r.x,s.z-r.z):1e9));
+    old=PORTN.map(n=>SUBS.get(n)).filter(s=>s&&!aboard(s).length&&!(s.over>0)&&far(s)>300).sort((a,b)=>far(b)-far(a))[0];if(!old)return;n=old.n;
+  }else emptyBoxes(n);
+  portT=0;const q={n,x:p.boat[0],y:TOP,z:p.boat[1],yaw:((p.boat[2]%TAU)+TAU)%TAU,fuel:1,o2:1,light:false,rods:old?old.rods:0,rack:old?old.rack:[TANKS,TANKS,TANKS,TANKS]};
+  if(old)Object.assign(old,{x:q.x,y:q.y,z:q.z,yaw:q.yaw,vx:0,vy:0,vz:0,yawV:0,thr:0,fuel:1,o2:1,light:false});
+  saveSub(q);wrBig(n,1,0);for(let i=0;i<16;i++)wr(n,32+i,0);wr(n,0,1);scan();
+}
 const mySub=()=>[...SUBS.values()].find(s=>s.own===owner());
 function command(){
   scan();const s=mySub();
@@ -1203,7 +1219,7 @@ function engine(){ // the hum you hear and feel aboard
 let creakT=8,tint=0;
 function tick(dt){ // first thing in a frame
   if(!on)return;
-  scanT-=dt;if(scanT<=0){scanT=1;scan();readMarks();search();}
+  scanT-=dt;if(scanT<=0){scanT=1;scan();harbour();readMarks();search();}
   if(me)gone(SUBS.get(me.n));
   moveSubs(dt);floatOff();
   {const s=me&&SUBS.get(me.n);if(s){sweep(s,dt);if((flushT-=dt)<=0){flushT=10;if(s.mine)flush();else dirty.clear();}}}
@@ -1243,7 +1259,7 @@ function comeBack(){
   if(Math.hypot(P.x-want.px,P.y-want.py,P.z-want.pz)<12||want.sure){const bad=want.y<FLOOR||(blocked(solidsOf(s),want.x,want.y+0.05,want.z)&&want.y<TOW-0.5);board(s,...(bad?[0,FLOOR+0.01,-5]:[want.x,want.y,want.z]));me.g=false;}want=null;
 }
 return {
-  id:'sub',name:'Submarine',icon:'\u2693',about:'A big submarine for you and your friends. /sub brings one to deep water.',
+  id:'sub',std:true,name:'Submarine',icon:'sub',about:'A big submarine for you and your friends. /sub brings one to deep water.',
   enable(){if(on)return;on=true;scanT=0;try{const q=JSON.parse(localStorage.getItem(BEDKEY()));if(q&&fin(q.n,q.x,q.z))bed=q;}catch(e){}try{const q=JSON.parse(localStorage.getItem(KEY));if(q&&fin(q.n,q.x,q.y,q.z,q.px,q.py,q.pz)){want=q;scan();if(SUBS.has(q.n))comeBack();}}catch(e){}},
   disable(){if(!on)return;if(me)leave();on=false;for(const s of [...SUBS.keys()])dropSub(s);INK.clear();dirty.clear();hint.style.display=hud.style.display='none';xh.style.visibility='';if(hum)hum.g.gain.value=0;G.hulls([]);},
   mayStop(){return [...SUBS.values()].some(s=>aboard(s).length)?'Somebody is aboard a submarine':'';},
