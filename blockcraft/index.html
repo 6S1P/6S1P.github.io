@@ -51,10 +51,12 @@ window.PX=(()=>{
     sub:'.....####...../.....#......../....#####...../.############./##############/##.##.##.#####/##############/.############.',
     pick:'...######..../.....#####.../........###../.......++###./......++..##./.....++...###/....++.....##/...++......##/..++.......##/.++........##/++........../+...........'},
     turn=s=>{const r=s.split('/');return [...r[0]].map((_,x)=>r.map(l=>l[x]).reverse().join('')).join('/');};
+  const more={rain:'....####..../..########../.##########./############/.##########./............/..#...#...#./.#...#...#../............/...#...#..../..#...#.....',bolt:'....#####/...#####./...####../..####.../..######./.#######./....###../...###.../...##..../..##...../..#......',eye:'....######..../..##########../.####....####./###...##...###/###..####..###/###...##...###/.####....####./..##########../....######....'};
   const disc=(n,hole)=>{let s=[];for(let y=0;y<n;y++){let l='';for(let x=0;x<n;x++){const d=Math.hypot(x+0.5-n/2,y+0.5-n/2);l+=d>n/2-0.1?'.':d>hole?'#':'+';}s.push(l);}return s.join('/');};
   A.down=A.up.split('/').reverse().join('/');A.sneak=A.down+'/............/############/############';A.dive=A.fly.split('/').reverse().join('/');
   A.tri=turn(turn(turn(A.play)));A.back=turn(turn(A.play));A.stick=disc(20,8.4);A.knob=disc(8,3);
   A.a0=A.fly;A.a1=A.aur;A.a2=turn(A.a0);A.a3=turn(A.a1);A.a4=turn(A.a2);A.a5=turn(A.a3);A.a6=turn(A.a4);A.a7=turn(A.a5); // eight ways, clockwise from the top
+  Object.assign(A,more); // last, so that the letters of the others stay the same
   const made={},names=Object.keys(A),c={};names.forEach((n,i)=>c[n]=String.fromCharCode(0xE000+i));
   const of=n=>made[n]||(made[n]=(()=>{
     const r=A[n].split('/'),w=Math.max(...r.map(l=>l.length)),p={'#':'','=':'','+':''};
@@ -95,6 +97,7 @@ kbd{background:#31353d;border:1px solid #14161a;border-bottom:3px solid #101216;
 .play{font-size:16px;color:#fff;font-weight:bold;letter-spacing:2px;animation:pulse 1.3s infinite}
 @keyframes pulse{50%{opacity:.4}}
 #vcur{position:absolute;left:0;top:0;width:17px;height:23px;display:none;pointer-events:none;z-index:40;background:#fff;clip-path:polygon(0 0,0 76%,30% 62%,50% 100%,66% 93%,47% 57%,84% 52%);filter:drop-shadow(1px 1px 0 #000) drop-shadow(-1px 0 0 #000) drop-shadow(0 -1px 0 #000)}
+.spec #hotbar,.spec #blockname,.spec #bInv{display:none!important}
 .icell.hov{border-color:#fff;background:rgba(255,255,255,.10)}
 .slot.hov{border-color:#cfd3da}
 #hint{position:absolute;top:38%;left:50%;transform:translateX(-50%);color:#fff;font-size:13px;font-weight:bold;text-shadow:2px 2px 0 #000;display:none;animation:pulse 1.3s infinite}
@@ -110,6 +113,10 @@ kbd{background:#31353d;border:1px solid #14161a;border-bottom:3px solid #101216;
 #invbody>.igrid:first-child{margin:10px auto 0}
 .igrid.main{margin:10px auto 0}
 .igrid.plist{max-height:min(46vh,300px);overflow-y:auto;margin:10px auto 0;padding-right:6px}
+#bagQ{float:right;width:168px;height:30px;box-sizing:border-box;margin:0 6px 0 10px;padding:0 9px;background:rgba(0,0,0,.45);border:2px solid #565b66;border-radius:3px;color:#fff;font:bold 13px 'Courier New',monospace;outline:none;user-select:text;-webkit-user-select:text}#bagQ:focus{border-color:#7ec850}#bagQ::placeholder{color:#7d838e}
+.btabs{display:grid;grid-template-columns:repeat(9,44px);gap:3px;width:fit-content;margin:12px auto 0;padding-right:6px}.btab{height:40px;display:flex;align-items:center;justify-content:center;color:#cfd3da;font-size:12px;font-weight:bold;background:rgba(0,0,0,.2)}.btab canvas{width:32px!important;height:32px!important}.btab.cur{border-color:#7ec850;background:rgba(126,200,80,.16)}
+#invbody>.btabs+.plist{margin-top:6px;height:min(46vh,300px);align-content:start}.none{grid-column:1/-1;padding:14px 4px;color:#8b919c;font-size:12px}
+.touchy #inv.typing{align-items:flex-start}
 .irow{display:flex;align-items:center;justify-content:center;gap:18px;margin-top:10px;min-height:138px}
 .icell{position:relative;width:44px;height:44px;background:rgba(0,0,0,.38);border:2px solid #565b66;border-radius:3px;padding:4px;cursor:pointer}
 .icell.cur{border-color:#aab0bb}
@@ -306,6 +313,7 @@ kbd .px{max-width:1.1em}.touchy #settings .panel{max-height:calc(100vh - 14px);o
     <div class="play"><i data-px="play"></i> CLICK TO CONTINUE</div></div></div>
   <div id="inv">
     <div class="ipanel">
+      <input id="bagQ" type="text" maxlength="40" placeholder="search" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="search">
       <div class="ititle" id="ititle"></div>
       <div class="ihint" id="ihint"></div>
       <div id="invbody"></div>
@@ -395,7 +403,7 @@ kbd .px{max-width:1.1em}.touchy #settings .panel{max-height:calc(100vh - 14px);o
 <script>
 // Loads the game. github.io is very slow on some networks, so the same files are also fetched from faster mirrors.
 // tools/stamp.mjs fills in COMMIT and HASH when publishing; the browser refuses a mirrored file whose hash differs.
-const COMMIT='2da05846ad3fb45856b73fa6d630250efcca1cff',HASH={"three.min.js":"sha384-CI3ELBVUz9XQO+97x6nwMDPosPR5XvsxW2ua7N1Xeygeh1IxtgqtCkGfQY9WWdHu","net.js":"sha384-EJ6V4aR2UlEWlTLdCrOPhzXyJ4FOPivfzteEj2SpKRQVqZMcn5TQfsFmcjCeCrvE","submarine.js":"sha384-DSqXFGxmfMY+yaFZw4p/EbmreXN7C7OGdALjQ3dhBurriXG8OUxcZr43dh7QGQ3b","game.js":"sha384-zEzJ6L6wmnQnziRIQVl1tNGn5CarLS2QdhKujEooNUAPWVIp8GRki/76JDIl6fu3","secp256k1.js":"sha384-tvICOhOIwMzsjBtbBp9oQkfROFau+vOfOHddfDpm2+45gbv696xEnfdsNhnFGjoD"},BUILT=1798096695501;
+const COMMIT='3f3f90ad4de22ef5273a0512e516cacedb7145c8',HASH={"three.min.js":"sha384-CI3ELBVUz9XQO+97x6nwMDPosPR5XvsxW2ua7N1Xeygeh1IxtgqtCkGfQY9WWdHu","net.js":"sha384-EJ6V4aR2UlEWlTLdCrOPhzXyJ4FOPivfzteEj2SpKRQVqZMcn5TQfsFmcjCeCrvE","submarine.js":"sha384-YgT4IzoAYgwm/QmgXgq050xsxcsY6ezGfFIX0bNA4qsJc6MUCcan9WOjlF0Z5P+q","game.js":"sha384-UVZ8xYwnVUuP0fBpLNfGZu5HfW7y6ZK49b/ocByvqrTHUukQzrjlButT3lh6EdWy","secp256k1.js":"sha384-tvICOhOIwMzsjBtbBp9oQkfROFau+vOfOHddfDpm2+45gbv696xEnfdsNhnFGjoD"},BUILT=1798098078534;
 (async()=>{
   if(document.documentElement.className==='shell'){
     const f=document.createElement('iframe'),u=new URL(location.href),probe=document.createElement('div');f.id='sideways';f.title='Blockcraft';f.allow='fullscreen; autoplay; screen-wake-lock';
