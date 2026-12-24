@@ -52,6 +52,7 @@ window.PX=(()=>{
     pick:'...######..../.....#####.../........###../.......++###./......++..##./.....++...###/....++.....##/...++......##/..++.......##/.++........##/++........../+...........'},
     turn=s=>{const r=s.split('/');return [...r[0]].map((_,x)=>r.map(l=>l[x]).reverse().join('')).join('/');};
   const more={rain:'....####..../..########../.##########./############/.##########./............/..#...#...#./.#...#...#../............/...#...#..../..#...#.....',bolt:'....#####/...#####./...####../..####.../..######./.#######./....###../...###.../...##..../..##...../..#......',eye:'....######..../..##########../.####....####./###...##...###/###..####..###/###...##...###/.####....####./..##########../....######....'};
+  more.torp='.......#####/......######/.....#######/....########/...########./..########../##.#####.../######...../.####....../.#.##.......';
   const disc=(n,hole)=>{let s=[];for(let y=0;y<n;y++){let l='';for(let x=0;x<n;x++){const d=Math.hypot(x+0.5-n/2,y+0.5-n/2);l+=d>n/2-0.1?'.':d>hole?'#':'+';}s.push(l);}return s.join('/');};
   A.down=A.up.split('/').reverse().join('/');A.sneak=A.down+'/............/############/############';A.dive=A.fly.split('/').reverse().join('/');
   A.tri=turn(turn(turn(A.play)));A.back=turn(turn(A.play));A.stick=disc(20,8.4);A.knob=disc(8,3);
@@ -404,7 +405,7 @@ kbd .px{max-width:1.1em}.touchy #settings .panel{max-height:calc(100vh - 14px);o
 <script>
 // Loads the game. github.io is very slow on some networks, so the same files are also fetched from faster mirrors.
 // tools/stamp.mjs fills in COMMIT and HASH when publishing; the browser refuses a mirrored file whose hash differs.
-const COMMIT='5dd5c3d0c41e82dec2426d8f7fd8e9ec1e1cc231',HASH={"three.min.js":"sha384-CI3ELBVUz9XQO+97x6nwMDPosPR5XvsxW2ua7N1Xeygeh1IxtgqtCkGfQY9WWdHu","net.js":"sha384-EJ6V4aR2UlEWlTLdCrOPhzXyJ4FOPivfzteEj2SpKRQVqZMcn5TQfsFmcjCeCrvE","submarine.js":"sha384-+aEFjbGI4RePQkimhHTO7gID9W1br/Kj8cLHeQsLeNOOad6zHa/5bGjky3J4P/96","game.js":"sha384-wPuahb8GAULaiDIxtKybrlO6Iv/XL3MClmDozRJoEuwAiatFGuutyPcclkldpWHh","secp256k1.js":"sha384-tvICOhOIwMzsjBtbBp9oQkfROFau+vOfOHddfDpm2+45gbv696xEnfdsNhnFGjoD"},BUILT=1798100967864;
+const COMMIT='a6b0963cdc078b7b9a6fec2717ecf19d36950e27',HASH={"three.min.js":"sha384-CI3ELBVUz9XQO+97x6nwMDPosPR5XvsxW2ua7N1Xeygeh1IxtgqtCkGfQY9WWdHu","net.js":"sha384-EJ6V4aR2UlEWlTLdCrOPhzXyJ4FOPivfzteEj2SpKRQVqZMcn5TQfsFmcjCeCrvE","submarine.js":"sha384-5LMb6mo1gGznGsqCnXWRquM2zRL3Aaw3nC/nVLHuNjhv2/MBP9n04urtLfmuKZuq","game.js":"sha384-RY611eEokx6MtJZ73Zmk/qUeSCwnYHnTk0srsCQtXS1WrRTIzYHkIlBR+NcpC/TU","secp256k1.js":"sha384-tvICOhOIwMzsjBtbBp9oQkfROFau+vOfOHddfDpm2+45gbv696xEnfdsNhnFGjoD"},BUILT=1798102932422;
 (async()=>{
   if(document.documentElement.className==='shell'){
     const f=document.createElement('iframe'),u=new URL(location.href),probe=document.createElement('div');f.id='sideways';f.title='Blockcraft';f.allow='fullscreen; autoplay; screen-wake-lock';
