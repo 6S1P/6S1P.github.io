@@ -214,7 +214,7 @@ function furnish(M){ // everything that stands in the rooms; what is hard goes t
   for(const [x,z] of [[-2.05,0.78],[-1.15,0.78],[-2.05,1.22],[-1.15,1.22]])b(x-0.12,1.82,z-0.1,x+0.12,1.85,z+0.1,'white');b(-1.68,1.82,0.92,-1.56,2,1.04,'red');b(-1.5,1.82,1.0,-1.4,1.94,1.1,B.WOOLO);
   b(-1.62,3.3,0.96,-1.58,4,1.04,'dark');b(-1.78,3.14,0.82,-1.42,3.32,1.18,'brass');b(-1.7,3.1,0.9,-1.5,3.15,1.1,B.LAMP+1);
   b(0.62,3.82,-0.73,1.13,4,-0.22,'frame'); // here the periscope comes down
-  // torpedo room: three tubes to the left, the rack for six torpedoes to the right, the diving tanks on the wall behind
+  // torpedo room: three tubes to the left, the rack for three torpedoes to the right, the diving tanks on the wall behind
   TUBEK.forEach((k,i)=>{b(-0.5,1.94,k-0.06,-0.42,2,k+1.06,'brass');b(-0.5,3,k-0.06,-0.42,3.06,k+1.06,'brass');b(-0.5,2,k-0.06,-0.42,3,k,'brass');b(-0.5,2,k+1,-0.42,3,k+1.06,'brass');b(-0.5,3.2,k+0.2,-0.44,3.8,k+0.8,'dark',undefined,'1');});
   hard(1.65,1,3,2.5,1.8,4);
   hard(1.76,1,4.3,2.5,3.5,7.1);for(const z of [5,6.4]){b(1.7,1,z,1.8,4,z+0.14,'dark');for(const y of [1,1.84,2.68])b(1.7,y-0.02,z,2.5,y+0.07,z+0.14,'dark');}
@@ -425,7 +425,7 @@ function owner(){ // a number for this browser, so that your boat stays yours
 }
 function readSub(n){
   const x=(big(n,3)-OFF)/16,z=(big(n,5)-OFF)/16,y=rd(n,7)/32,yaw=rd(n,8)/32768*TAU;let who='';for(let i=0;i<16;i++){const c=rd(n,32+i);if(!c)break;who+=String.fromCharCode(c);}
-  return {x,y:y>TOP-1.2?TOP:y,z,yaw,fuel:rd(n,9)/10000,o2:rd(n,10)/10000,flags:rd(n,11),rods:Math.min(NRODS,rd(n,12)),rack:[0,1,2,3].map(i=>Math.min(TANKS,rd(n,16+i)-1)),torp:Math.min(RACKN,rd(n,20)),load:rd(n,21)&7,dmg:rd(n,22)&255,gates:rd(n,23)&7,w:[0,1,2,3].map(i=>Math.min(1,rd(n,24+i)/1000)),own:big(n,1),who};
+  return {x,y:y>TOP-1.2?TOP:y,z,yaw,fuel:rd(n,9)/10000,o2:rd(n,10)/10000,flags:rd(n,11),rods:Math.min(NRODS,rd(n,12)),rack:[0,1,2,3].map(i=>Math.min(TANKS,rd(n,16+i)-1)),torp:Math.min(RACKMAX,rd(n,20)),load:rd(n,21)&7,dmg:rd(n,22)&255,gates:rd(n,23)&7,w:[0,1,2,3].map(i=>Math.min(1,rd(n,24+i)/1000)),own:big(n,1),who};
 }
 function saveSub(s){
   if(!s||!fin(s.x,s.y,s.z,s.yaw))return;const n=s.n;wrBig(n,3,s.x*16+OFF);wrBig(n,5,s.z*16+OFF);wr(n,7,s.y*32);wr(n,8,(((s.yaw%TAU)+TAU)%TAU)/TAU*32767);wr(n,9,s.fuel*10000);wr(n,10,s.o2*10000);wr(n,11,s.light?1:0);wr(n,12,s.rods);for(let i=0;i<4;i++)wr(n,16+i,s.rack[i]+1);wr(n,20,s.torp||0);wr(n,21,s.load||0);wr(n,22,s.dmg||0);wr(n,23,s.gates||0);for(let i=0;i<4;i++)wr(n,24+i,s.w?s.w[i]*1000:0);s.savedAt=performance.now();
@@ -703,8 +703,8 @@ function reactor(s){
   SND.tone({f:180,dur:0.5,vol:0.25,slide:1.8});SND.noise({f:900,q:2,dur:0.2,vol:0.2});
 }
 function lights(s){if(!s.light&&!power(s)){G.toast('No power');return;}s.light=!s.light;G.NET.event({t:'sublight',b:s.n,o:s.light?1:0});SND.tone({f:s.light?900:600,dur:0.05,vol:0.2,type:'square',filter:2400});}
-// chests that belong to the boat: 0 food, 1 ore, 2 and 3 uranium
-const BOXN=4,boxOf=(s,i)=>({x:6300000+s.n,y:1+i,z:0,sub:s.n,box:i,title:['FOOD CHEST','ORE STORAGE','URANIUM STORAGE','URANIUM STORAGE'][i]}),BOXAT=[[-2,-0.5],[2.05,3.5],[2.05,10.5],[2.05,11.5]];
+// chests that belong to the boat: 0 food, 1 tools and ore, 2 and 3 uranium
+const BOXN=4,boxOf=(s,i)=>({x:6300000+s.n,y:1+i,z:0,sub:s.n,box:i,title:['FOOD CHEST','TOOLS AND ORE','URANIUM STORAGE','URANIUM STORAGE'][i]}),BOXAT=[[-2,-0.5],[2.05,3.5],[2.05,10.5],[2.05,11.5]];
 const boxOk=u=>!!me&&me.n===u.sub&&free()&&Math.hypot(me.x-BOXAT[u.box][0],me.z-BOXAT[u.box][1])<4;
 const emptyBoxes=n=>{for(let i=0;i<BOXN;i++){const c=boxOf({n},i);if(G.NET.chunk(3,c.x,c.z))for(let q=0;q<27;q++)if(G.boxGet(c,q))G.boxSet(c,q,null);}};
 // the stove: what you hold gets cooked, one after the other, while you stay near
@@ -998,7 +998,8 @@ function settle(s,dt){ // nobody aboard
 }
 
 // ---- torpedoes: from the bag onto the rack or into a tube, from the rack into a tube, and out ----
-const RACKN=6,TV=17,TLIFE=18,TORPS=[],NOISES=[],POPS=[];let job=null,torpN=Math.floor(Math.random()*1e6);
+const RACKN=3,RACKMAX=6,TV=17,TLIFE=18, // seconds until one that has met nothing goes off by itself
+  TORPS=[],NOISES=[],POPS=[];let job=null,torpN=Math.floor(Math.random()*1e6);
 const holds=t=>{const h=G.held();return !!h&&h.t===t;},loaded=(s,i)=>!!(s.load>>i&1),canLoad=(s,i)=>!loaded(s,i)&&!s.tubes[i].to&&!(s.tubes[i].w>0)&&!inTube(s,i);
 function startJob(s,k,i,need){
   if(job){job=null;G.toast('Stopped');return;}if(awash(s,2)){G.toast('The torpedo room is full of water: no loading');return;}
@@ -1063,9 +1064,9 @@ function bang(x,y,z){ // hurts who swims there, no block is ever harmed
   if(POPS.length<4){const m=new THREE.Mesh(popGeo||(popGeo=new THREE.SphereGeometry(1,10,7)),new THREE.MeshBasicMaterial({color:0xffd890,transparent:true,opacity:0.8,depthWrite:false,blending:THREE.AdditiveBlending,fog:false}));m.position.set(x,y,z);G.scene.add(m);POPS.push({m,t:0});}
 }
 let popGeo=null,torpGeo=null,trailT=0;
-function torpBox(M){ // two and a half blocks long, the nose at the front
-  M.box(-0.13,-0.2,-0.95,0.13,0.2,1,'steel');M.box(-0.2,-0.13,-0.95,0.2,0.13,1,'steel');M.box(-0.13,-0.2,-1.15,0.13,0.2,-0.95,'red');M.box(-0.2,-0.13,-1.15,0.2,0.13,-0.95,'red');M.box(-0.12,-0.12,-1.28,0.12,0.12,-1.15,'red');
-  M.box(-0.14,-0.21,-0.3,0.14,0.21,-0.18,'brass');M.box(-0.21,-0.14,-0.3,0.21,0.14,-0.18,'brass');M.box(-0.12,-0.12,1,0.12,0.12,1.16,'dark');M.box(-0.03,-0.21,1.08,0.03,0.21,1.24,'brass');M.box(-0.21,-0.03,1.08,0.21,0.03,1.24,'brass');
+function torpBox(M){ // nearly three blocks long, the nose at the front
+  M.box(-0.32,-0.19,-0.95,0.32,0.19,1,'steel');M.box(-0.19,-0.32,-0.95,0.19,0.32,1,'steel');M.box(-0.32,-0.19,-1.2,0.32,0.19,-0.95,'red');M.box(-0.19,-0.32,-1.2,0.19,0.32,-0.95,'red');M.box(-0.18,-0.2,-1.4,0.18,0.2,-1.2,'red');
+  M.box(-0.34,-0.21,-0.3,0.34,0.21,-0.1,'brass');M.box(-0.21,-0.34,-0.3,0.21,0.34,-0.1,'brass');M.box(-0.15,-0.19,1,0.15,0.19,1.25,'dark');M.box(-0.04,-0.32,1.15,0.04,0.32,1.4,'brass');M.box(-0.32,-0.04,1.15,0.32,0.04,1.4,'brass');
 }
 function moveTorps(dt){
   for(let i=TORPS.length-1;i>=0;i--){
@@ -1165,7 +1166,7 @@ let bubT=0;
 function drawDamage(s,m,dt){
   if(!m.gate){
     m.gate=DOORS.map(([z,x])=>{const q=part(lamp0,MATS.in,M=>{M.box(-0.5,0,-0.07,0.5,2,0.07,'steel');for(const e of [-0.09,0.07]){M.box(-0.5,0,e,0.5,0.1,e+0.02,'frame');M.box(-0.5,1.9,e,0.5,2,e+0.02,'frame');M.box(-0.5,0.1,e,-0.42,1.9,e+0.02,'frame');M.box(0.42,0.1,e,0.5,1.9,e+0.02,'frame');}M.pic('wheel',2,[-0.32,0.7,0],[0.32,1.34,0.13]);M.pic('wheel',3,[-0.32,0.7,-0.13],[0.32,1.34,0]);});q.position.set(x,1,z);m.inside.add(q);return q;});
-    m.rackT=[];for(let i=0;i<RACKN;i++){const q=i?m.rackT[0].clone():part(()=>0.92,MATS.in,torpBox);q.scale.setScalar(0.76);q.position.set(i&1?2.3:1.95,1.24+(i>>1)*0.84,5.72);m.inside.add(q);m.rackT.push(q);}
+    m.rackT=[];for(let i=0;i<RACKN;i++){const q=i?m.rackT[0].clone():part(()=>0.92,MATS.in,torpBox);q.position.set(2.14,1.4+i*0.84,5.7);m.inside.add(q);m.rackT.push(q);}
     m.flood=[];m.hole=[];
   }
   m.gate.forEach((q,i)=>{const a=s.gateA||(s.gateA=[1,1,1]);a[i]=lane(a[i],s.gates>>i&1?0:1,dt/0.45);q.visible=a[i]<1;q.position.x=DOORS[i][1]+a[i];});
@@ -1370,7 +1371,7 @@ USE.push({b:[-1,1.8,-9,1,2.08,-6.5],t:s=>crew(s).some(r=>r.j.st===7)?'Somebody i
   {b:[-2.5,1.5,-2.7,-2.15,2.1,-2.14],t:'Flush',f:s=>flushIt(s,true)},{b:[-2.3,1,-2.66,-1.93,1.5,-2.18],t:'Sit down',k:15,f:s=>sit(s,15)},{b:[-1.96,1.7,-3,-1.48,2.25,-2.7],t:'Wash your hands',f:s=>washIt(s,true)},
   {b:[0.6,3.5,-0.75,1.15,4,-0.2],t:s=>scoper(s)?'Somebody is at the periscope':'Periscope',f:s=>sit(s,16)},{b:[0.65,2.2,-0.7,1.1,4,-0.25],when:s=>s.peri>0.3,t:'Somebody is at the periscope',f:s=>sit(s,16)},
   {b:[2.2,1.9,-11,2.5,2.7,-10.2],t:s=>s.light?'Lights off':'Lights on (they need as much power as the engine)',f:lights},
-  ...[0,1,2,3].map(i=>({b:BOXB[i],t:['Food chest','Ore storage','Uranium storage','Uranium storage'][i],f:s=>G.openBox(boxOf(s,i))})),
+  ...[0,1,2,3].map(i=>({b:BOXB[i],t:['Food chest','Tools and ore','Uranium storage','Uranium storage'][i],f:s=>G.openBox(boxOf(s,i))})),
   {b:[-2.5,1,-1.87,-1.55,2.25,-1],t:()=>{const h=G.held(),o=h&&G.cooked(h.t);return cook?'Stop cooking':o?'Cook it':'Stove';},f:stove},
   ...[[11,1,2.2,-3],[12,2.3,3.7,-3],[13,1,2.2,-1],[14,2.3,3.7,-1]].map(([k,y0,y1,z])=>({b:[1.6,y0,z,2.5,y1,z+2],t:'Lie down',k,f:s=>lie(s,k)})),
   ...RACKS.map((x,i)=>({b:[x-0.22,1.5,8.6,x+0.22,2.8,9],t:s=>s.rack[i]>=0?'Take the diving tank ('+clock(s.rack[i])+' of air)':tank()||(G.held()&&G.held().t===G.TANK)?'Hang up your diving tank':'Empty rack',f:s=>rackClick(s,i)})),
@@ -1441,7 +1442,7 @@ function onPlayer(r,m){ // what somebody says about where they are aboard and, i
   const bath=h[12]&256?1:0;if(bath!==(s.bathTo||0)&&!fresh(s.bathAt)){if(s.bathDiff)s.bathTo=bath;s.bathDiff=!s.bathDiff;}else s.bathDiff=false;
   const hatch=h[12]&2?1:0;if(hatch!==s.hatchTo&&!fresh(s.hatchAt)){if(s.hatchDiff)s.hatchTo=surfaced(s)?hatch:0;s.hatchDiff=!s.hatchDiff;}else s.hatchDiff=false; // twice the same: not just an event still on its way
   const q=m.q;if(!Array.isArray(q)||q.length!==9||!fin(...q)||q[0]!==s.n)return; // torpedoes, holes, doors and water
-  s.torp=clamp(q[1]|0,0,RACKN);s.load=q[2]&7;const same=(k,v,t)=>{const d=k+'Diff';if(v===s[k]||fresh(t)){s[d]=false;return;}if(s[d]){s[k]=v;s.wet=true;}s[d]=!s[d];};same('dmg',q[3]&255,s.dmgAt);same('gates',q[4]&7,s.gateAt);
+  s.torp=clamp(q[1]|0,0,RACKMAX);s.load=q[2]&7;const same=(k,v,t)=>{const d=k+'Diff';if(v===s[k]||fresh(t)){s[d]=false;return;}if(s[d]){s[k]=v;s.wet=true;}s[d]=!s[d];};same('dmg',q[3]&255,s.dmgAt);same('gates',q[4]&7,s.gateAt);
   for(let i=0;i<4;i++){const v=clamp(q[5+i],0,1),d=v-s.w[i];if(Math.abs(d)>0.3)s.w[i]=v;else if(Math.abs(d)>0.03)s.w[i]+=d*0.3;if(v>0)s.wet=true;}
 }
 function send(m){ // goes out with my own place
@@ -1487,32 +1488,47 @@ function roomAt(x,z,yaw){ // is it deep enough under the whole boat?
 function nearestDeep(){ // rough: the map of the land is asked every 80 blocks, further and further out
   for(let r=80;r<=8000;r+=r<1600?80:160){const n=Math.max(8,Math.round(r*TAU/(r<1600?160:420)));for(let i=0;i<n;i++){const a=i/n*TAU,x=P.x+Math.cos(a)*r,z=P.z+Math.sin(a)*r;if(G.roughHeight(Math.round(x),Math.round(z))<G.SEA-30&&deepAt(x,z,24))return {x,z,r};}}return null;
 }
-// ---- the harbour: a boat only comes to the pier when somebody asks for it with /sub reset ----
+// ---- the harbour: a boat only comes to the pier when somebody asks for it with /sub spawn or /sub reset ----
 const PORTN=[1044,1045,1046,1047,1048,1049];let resetT=-1e9;
-const holdsAny=n=>{for(let i=0;i<BOXN;i++){const c=boxOf({n},i);if(G.NET.chunk(3,c.x,c.z))for(let q=0;q<27;q++)if(G.boxGet(c,q))return true;}return false;};
+const KIT=[G.WELD,G.SPEARG,G.PICK]; // what lies in the chest of the torpedo room of every new boat
+const holdsAny=n=>{for(let i=0;i<BOXN;i++){const c=boxOf({n},i);if(G.NET.chunk(3,c.x,c.z))for(let q=0;q<27;q++){const o=G.boxGet(c,q);if(o&&!(i===1&&o.t===KIT[q]&&o.n===1&&!o.d&&!o.e))return true;}}return false;}; // tools nobody has touched do not count
+function makeSub(n,x,z,yaw,own,who){ // a new boat: full of fuel and air, three torpedoes on the rack, the tubes empty, tools in the chest
+  emptyBoxes(n);KIT.forEach((t,i)=>G.boxSet(boxOf({n},1),i,{t,n:1,d:0}));
+  saveSub({n,x,y:TOP,z,yaw:((yaw%TAU)+TAU)%TAU,fuel:1,o2:1,light:false,rods:0,rack:[TANKS,TANKS,TANKS,TANKS],torp:RACKN,load:0});
+  wrBig(n,1,own);for(let i=0;i<16;i++)wr(n,32+i,i<who.length?Math.min(32767,who.charCodeAt(i)):0);wr(n,0,1);scan();
+}
+// two lie side by side at the pier, more of them further out and to the side, so that the first ones can still sail away
+const BERTHS=[[0,0],[0,-10],[44,-20],[88,-20],[132,-20]];
+const berthFree=(x,z)=>![...SUBS.values()].some(s=>{for(let q=-13;q<=18;q+=2){const [a,,b]=toWorld(s,0,0,q);if(Math.abs(a-x)<21&&Math.abs(b-z)<8)return true;}return false;});
+function spawn(){ // one more at the pier, for everybody; the others stay
+  if(G.DIM!==0){G.toast('There is no sea here');return;}
+  scan();const p=G.port,i=BERTHS.findIndex(([x,z])=>berthFree(p.boat[0]+x,p.boat[1]+z));if(i<0){G.toast('The harbour is full. Sail a submarine away first');return;}
+  let n=PORTN.find(n=>!rd(n,0));if(n===undefined){n=0;while(n<1044&&rd(n,0))n++;if(n>=1044){G.toast('There are too many submarines in this world');return;}}
+  const x=p.boat[0]+BERTHS[i][0],z=p.boat[1]+BERTHS[i][1];makeSub(n,x,z,p.boat[2],0,'');const s=SUBS.get(n);if(s)s.splash=1;
+  G.toast('A new submarine lies '+(i<2?'at the pier':'in the harbour')+(Math.hypot(P.x-x,P.z-z)>90?'. /tp pier takes you there':''));
+}
 function reset(){ // every submarine of the world goes, one new one that belongs to nobody lies at the pier
+  if(G.DIM!==0){G.toast('There is no sea here');return;}
   scan();const p=G.port,all=[];for(let n=0;n<1050;n++)if(rd(n,0))all.push(n);
   const full=all.filter(holdsAny).length,who=[...SUBS.values()].flatMap(s=>crew(s).map(r=>r.name)),t=performance.now();
   if((full||who.length)&&t-resetT>20000){resetT=t;G.toast((who.length?who.join(', ')+(who.length>1?' are':' is')+' aboard. ':'')+(full?'There are things in the chests of '+(full>1?full+' submarines':'a submarine')+', they would be gone. ':'')+'Type /sub reset again to do it');return;}
   resetT=-1e9;const n=PORTN.find(n=>!all.includes(n))||PORTN[0]; // a new number if there is one: nobody aboard an old boat is taken along
-  for(const o of all){emptyBoxes(o);wr(o,0,0);dropSub(o);}emptyBoxes(n);
-  const q={n,x:p.boat[0],y:TOP,z:p.boat[1],yaw:((p.boat[2]%TAU)+TAU)%TAU,fuel:1,o2:1,light:false,rods:0,rack:[TANKS,TANKS,TANKS,TANKS]};
-  saveSub(q);wrBig(n,1,0);for(let i=0;i<16;i++)wr(n,32+i,0);wr(n,0,1);scan();G.toast('One new submarine lies at the pier'+(all.length?', the '+(all.length>1?all.length+' others are':'other one is')+' gone':''));
+  for(const o of all){emptyBoxes(o);wr(o,0,0);dropSub(o);}
+  makeSub(n,p.boat[0],p.boat[1],p.boat[2],0,'');G.toast('One new submarine lies at the pier'+(all.length?', the '+(all.length>1?all.length+' others are':'other one is')+' gone':''));
 }
-const mySub=()=>[...SUBS.values()].find(s=>s.own===owner());
+const mySub=()=>[...SUBS.values()].filter(s=>s.own===owner()).sort((a,b)=>Math.hypot(a.x-P.x,a.z-P.z)-Math.hypot(b.x-P.x,b.z-P.z))[0]; // the nearest one, if there are several
 function command(p){
-  if(p&&(p[1]||'').toLowerCase()==='reset'){reset();return;}
-  scan();const s=mySub();
+  const sort=(p&&p[1]||'').toLowerCase();if(sort==='reset'){reset();return;}if(sort==='spawn'){spawn();return;}
+  scan();const s=sort==='summon'?null:mySub(); // summon: a new one here, also for somebody who has one already
   if(s){const d=Math.hypot(s.x-P.x,s.z-P.z);if(me&&me.n===s.n)G.toast('You are aboard your submarine');else G.toast('Your submarine: '+G.toward(s.x,s.z)+(depthOf(s)>0?', '+depthOf(s)+' m deep':', at the surface')+(d<60&&surfaced(s)?'. Swim to it and climb on':''));return;}
   if(G.DIM!==0){G.toast('There is no sea here');return;}
-  if(me||G.dead)return;
+  if(me&&sort==='summon')G.toast('You are aboard a submarine. Leave it first');if(me||G.dead)return;
   let spot=null;const f=G.yaw;
   for(const r of [16,22,30,40,52])for(const a of [0,0.5,-0.5,1,-1,1.6,-1.6,2.4,-2.4,3.1]){if(spot)break;const x=P.x-Math.sin(f+a)*r,z=P.z-Math.cos(f+a)*r;for(const w of [f+Math.PI/2,f,f+0.8,f-0.8])if(roomAt(x,z,w)&&![...SUBS.values()].some(q=>Math.hypot(q.x-x,q.z-z)<38)){spot={x,z,yaw:w};break;}}
   if(!spot){const d=nearestDeep();G.toast(d?'The water here is not deep enough. Deep sea: '+G.toward(d.x,d.z):'The water here is not deep enough');return;}
   let n=0;while(n<1050&&rd(n,0))n++;if(n>=1050){G.toast('There are too many submarines in this world');return;}
-  const q={n,x:spot.x,y:TOP,z:spot.z,yaw:((spot.yaw%TAU)+TAU)%TAU,fuel:1,o2:1,light:false,rods:0,rack:[TANKS,TANKS,TANKS,TANKS]};emptyBoxes(n);
-  saveSub(q);wrBig(n,1,owner());const nm=G.name.slice(0,16);for(let i=0;i<16;i++)wr(n,32+i,i<nm.length?Math.min(32767,nm.charCodeAt(i)):0);wr(n,0,1);
-  scan();const b=SUBS.get(n);if(!b)return;b.splash=1;if(G.seated)G.getOut();P.fly=false;board(b,0,TOW+0.001,-0.1);G.setYaw(b.yaw+Math.PI,-0.75);
+  makeSub(n,spot.x,spot.z,spot.yaw,owner(),G.name.slice(0,16));
+  const b=SUBS.get(n);if(!b)return;b.splash=1;if(G.seated)G.getOut();P.fly=false;board(b,0,TOW+0.001,-0.1);G.setYaw(b.yaw+Math.PI,-0.75);
   SND.noise({f:400,q:0.4,dur:1.6,vol:0.5,type:'lowpass',sweep:0.4});G.toast('Your submarine! Click the hatch to open it, then climb down');G.sendPos(true);
 }
 
@@ -1591,6 +1607,6 @@ return {
   tick,walk,after,frame,act,seat,send,onPlayer,onEvent,save,
   inside:deepInside,scope,self,seated:()=>on&&!!me&&!!me.st,aboard:()=>on&&!!me,
   light(l){return deepInside()&&!scoping()?0.86-0.3*tint:l;},
-  test:{SUBS,clash,reset,places,echoes,get marks(){return MARKS;},get me(){return me;},get want(){return want;},toWorld,toLocal,inHull,captainOf,aboard,depthOf,saveSub,readSub,TOP,WL,COL,SEAT,board,leave,sit,standUp,toggleHatch,scan,mySub,rock,roomAt,nearestDeep,aimed,aimedSea,scoping,lens,SEATS,TUBES,TOW,HATCH,askTube,fromSea,solidsOf,blocked,known,flush,INK,RAYS,ZOOM,CW,CH,viewAt,addMark,get marks(){return MARKS;},get todo(){return todo.length;},get aim(){return aim;},breathe,ores,mined,boxOf,power,lungs,setOver,TANKS,rackClick,TORPS,NOISES,HOLEZ,holeAt,fire,launch,hears,loud,weaponClick,setGate,holed,tellHole,tubeUse,rackUse,sunk,stuck,awash,under,weldAim,steered,WSCR,WB,get job(){return job;},get weld(){return weld&&weldT;},reactor,stove,bunk,lights,get cook(){return cook;}}
+  test:{SUBS,clash,reset,places,echoes,get marks(){return MARKS;},get me(){return me;},get want(){return want;},toWorld,toLocal,inHull,captainOf,aboard,depthOf,saveSub,readSub,TOP,WL,COL,SEAT,board,leave,sit,standUp,toggleHatch,scan,mySub,rock,roomAt,nearestDeep,aimed,aimedSea,scoping,lens,SEATS,TUBES,TOW,HATCH,askTube,fromSea,solidsOf,blocked,known,flush,INK,RAYS,ZOOM,CW,CH,viewAt,addMark,get marks(){return MARKS;},get todo(){return todo.length;},get aim(){return aim;},breathe,ores,mined,boxOf,power,lungs,setOver,TANKS,rackClick,TORPS,NOISES,BANGS,HOLEZ,holeAt,fire,launch,hears,loud,weaponClick,setGate,holed,tellHole,tubeUse,rackUse,sunk,stuck,awash,under,weldAim,steered,WSCR,WB,get job(){return job;},get weld(){return weld&&weldT;},reactor,stove,bunk,lights,get cook(){return cook;}}
 };
 });

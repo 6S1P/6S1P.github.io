@@ -12119,7 +12119,7 @@ let cmdBuf='',cmdTabIdx=-1,cmdTabList=[],cmdTabStem='';
 let skySet=0; // /weather for everybody: 0 comes and goes by itself, 1 clear, 2 rain, 3 thunderstorm
 const SKIES=['auto','clear','rain','thunder'],SKYOF={auto:0,normal:0,reset:0,clear:1,sun:1,sunny:1,rain:2,rainy:2,thunder:3,storm:3,thunderstorm:3};
 const CMD_LIST=['gamemode','time','weather','tp','difficulty','seed','mod','help','kill'];
-const CMD_SPEC={difficulty:[['peaceful','normal']],gamemode:[['survival','creative','spectator']],weather:[SKIES],sub:[['reset']],
+const CMD_SPEC={difficulty:[['peaceful','normal']],gamemode:[['survival','creative','spectator']],weather:[SKIES],sub:[['summon','spawn','reset']],
   time:[['set'],['day','night','noon','midnight','sunrise','sunset']],get tp(){return [['pier','mountain',...[...REM.values()].map(r=>r.name)]];}};
 function cmdCandidates(buf){
   const parts=buf.replace(/^\//,'').split(' ');
@@ -13578,7 +13578,7 @@ const MODG={port:PORT,settled:()=>!!NET&&NET.stores.some(s=>s.ready), // settled
   calm(dt){rideTick(dt);P.glide=false;P.wind=undefined;P.rip=null;if(air<12&&(drownT-=dt)<=0){drownT=0.4;air=Math.min(12,air+1);}airEl.style.display='none';}, // breathing and healing where nothing else can happen to you
   pose:poseAvatar,sendPos:netSendPos,splash:(x,y,z)=>blockParticles(x,y,z,WATER),rainOff(){rainPts.visible=ripMesh.visible=false;},
   swimmers:(r=40)=>[...MOBS,...ghostMobs()].filter(m=>SEAKIND.has(m.kind)&&near(m.x,m.z,r)),places:seaPlaces,
-  TANK,URAN,URANI,TORP:TORPI,WELD:WELDT,blast,uranNear,give,giveOrDrop,useHeld,room,boxGet,boxSet,held:()=>SL[sel],get body(){return ARMOR[1];},wear(s){ARMOR[1]=s;armorChanged();invChanged();},clearHeld(){SL[sel]=null;invChanged();},changed:invChanged,
+  TANK,URAN,URANI,TORP:TORPI,WELD:WELDT,SPEARG,PICK:TOOL0+2,blast,uranNear,give,giveOrDrop,useHeld,room,boxGet,boxSet,held:()=>SL[sel],get body(){return ARMOR[1];},wear(s){ARMOR[1]=s;armorChanged();invChanged();},clearHeld(){SL[sel]=null;invChanged();},changed:invChanged,
   openBox(c){openInventory('chest',c);},cooked:t=>SMELT[t]&&FOOD[SMELT[t]]?SMELT[t]:0,takeOne(t){const i=SL[sel]&&SL[sel].t===t?sel:SL.findIndex(q=>q&&q.t===t);if(i<0)return false;if(--SL[i].n<=0)SL[i]=null;invChanged();return true;},
   get holding(){return placeHeld||mineHeld;},get spawnPt(){return spawnPt;},kill(){if(!survival||dead)return;if(invOpen)closeInventory();P.fly=false;iframe=0;damagePlayer(999,undefined,undefined,true);},flash(v){flash=Math.max(flash,v);},
   choke(dt){rideTick(dt);P.glide=false;P.wind=undefined;P.rip=null;if(!survival||fxL(8))return;if((drownT-=dt)<=0){drownT=1;air--;if(air<0){air=0;iframe=0;damagePlayer(2,undefined,undefined,true);SND.noise({f:600,q:0.7,dur:0.3,vol:0.25,type:'lowpass'});}}airRow();}, // no air to breathe
