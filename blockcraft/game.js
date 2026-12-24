@@ -11399,12 +11399,11 @@ canvas.addEventListener('mousedown',e=>{
   if(cmdOpen){if(signAt||(bookAt&&locked))e.preventDefault();return;}
   if(goalsOpen){closeGoals();return;}
   if(mapOpen&&!isTouch){if(e.button===0&&locked)setFlag();else if(e.button===0){fbX=e.clientX;fbY=e.clientY;fbDrag=false;fbDown=true;}return;}
-  if(locked){
-    if(e.button===0){mineHeld=tapMine=true;tB=0;}
-    if(e.button===2){placeHeld=tapPlace=true;tP=0;}
-  }else if(fallback){
-    if(e.button===0){fbX=e.clientX;fbY=e.clientY;fbDrag=false;fbDown=true;mineHeld=tapMine=true;}
-    if(e.button===2)placeHeld=tapPlace=true;
+  if(e.button)e.preventDefault(); // the middle one would scroll, the ones at the side go back a page
+  if(locked)mouseDown(e.button);
+  else if(fallback){
+    if(e.button===0){fbX=e.clientX;fbY=e.clientY;fbDrag=false;fbDown=true;}
+    mouseDown(e.button);
   }else if(!isTouch){
     grabMouse();
   }
@@ -11412,9 +11411,10 @@ canvas.addEventListener('mousedown',e=>{
 window.addEventListener('mouseup',e=>{
   if(e.button===0){
     if(mapOpen&&fallback&&fbDown&&!fbDrag){mapX+=(e.clientX-innerWidth/2)/mapZoom;mapZ+=(e.clientY-innerHeight/2)/mapZoom;mapPan=true;setFlag();}
-    fbDown=false;mineHeld=false;
+    fbDown=false;
   }
-  if(e.button===2)placeHeld=false;
+  if(e.button>2&&(locked||keysP.style.display==='flex'))e.preventDefault();
+  mouseUp(e.button);
 });
 let fbX=0,fbY=0,fbDrag=false,fbDown=false;
 window.addEventListener('mousemove',e=>{
@@ -11444,6 +11444,79 @@ window.addEventListener('wheel',e=>{
 },{passive:false});
 let wheelT=0,wheelSum=0;
 
+// ---- which key does what. The rest of the game only knows the usual keys: a changed one is turned into the usual one before anybody else hears of it ----
+// Dig, pick and place are M0, M1 and M2 (the buttons of a mouse); what they do can also lie on a key, and the other way round.
+const ACTS=[['MOVE',[['KeyW','Forward'],['KeyS','Back'],['KeyA','Left'],['KeyD','Right'],['Space','Jump, up'],['ShiftLeft','Run, get off'],['KeyC','Sneak, down'],['KeyF','Fly']]],
+  ['HANDS',[['M0','Dig, hit'],['M2','Place, use'],['M1','Pick block'],['KeyQ','Dig, second key'],['KeyR','Place, second key'],['KeyG','Throw item'],['KeyE','Your things']]],
+  ['LOOK',[['KeyV','See yourself'],['KeyM','Map'],['KeyL','Goals'],['KeyT','Chat'],['Slash','Command'],['KeyO','Settings'],['KeyN','Sound on, off'],['F2','Screenshot']]],
+  ['ITEM BAR',range(1,9).map(i=>['Digit'+i,'Place '+i])]],USUAL=ACTS.flatMap(q=>q[1].map(a=>a[0])),FIRST={KeyV:'F3'}; // FIRST: actions that lie on another key from the start
+const KEYOF={},ACTOF={},HELD=new Map();let waitKey=null; // action -> key, key -> action, key that is down -> what it did when it went down
+function bindKeys(o){for(const a of USUAL)KEYOF[a]=FIRST[a]||a;if(o)for(const a of USUAL)if(typeof o[a]==='string'&&/^\w{2,20}$/.test(o[a]))KEYOF[a]=o[a];
+  if(new Set(Object.values(KEYOF)).size<USUAL.length)for(const a of USUAL)KEYOF[a]=FIRST[a]||a; // two on one key: start again
+  for(const k in ACTOF)delete ACTOF[k];for(const a of USUAL)ACTOF[KEYOF[a]]=a;}
+{let o=null;try{o=JSON.parse(kept('keys'));}catch(e){}bindKeys(o&&typeof o==='object'?o:null);}
+const actOf=k=>ACTOF[k]||(k==='ShiftRight'?actOf('ShiftLeft'):USUAL.includes(k)?'None':k),asKey=a=>a==='M0'?'KeyQ':a==='M2'?'KeyR':a;
+const keyName=k=>({M0:'Left click',M1:'Middle click',M2:'Right click',M3:'Mouse 4',M4:'Mouse 5',ShiftLeft:'Shift',ShiftRight:'Right Shift',Slash:'/',Backslash:'\\',Comma:',',Period:'.',Semicolon:';',Quote:"'",BracketLeft:'[',BracketRight:']',Minus:'-',Equal:'=',Backquote:'`',ArrowUp:'Up',ArrowDown:'Down',ArrowLeft:'Left',ArrowRight:'Right',CapsLock:'Caps Lock'})[k]||k.replace(/^Key|^Digit/,'').replace(/^Numpad/,'Num ');
+const keysP=$('keysP');
+function showKeys(say){
+  const l=$('keyList');l.textContent='';
+  for(const [name,q] of ACTS){const c=document.createElement('div'),h=document.createElement('b');h.textContent=name;c.appendChild(h);
+    for(const [a,text] of q){const r=document.createElement('div'),s=document.createElement('span'),k=document.createElement('div');r.className='krow';s.textContent=text;k.className='key'+(waitKey===a?' wait':KEYOF[a]!==(FIRST[a]||a)?' own':'');k.dataset.act=a;k.textContent=waitKey===a?'...':keyName(KEYOF[a]);r.append(s,k);c.appendChild(r);}
+    l.appendChild(c);}
+  $('keySay').textContent=say||(waitKey?'press a key or a mouse button, Esc leaves it as it is':'click a key to change it');
+}
+function takeKey(k){ // the key for the action that waits; whoever had it gets the old one
+  const a=waitKey;waitKey=null;
+  if(/^(Control|Alt|Meta|OS)|^(F5|F11|F12|ContextMenu|Unidentified|)$/.test(k)){showKeys('the browser needs that key itself, take another one');return;}
+  const b=actOf(k)==='None'?null:ACTOF[k],old=KEYOF[a];KEYOF[a]=k;if(b&&b!==a)KEYOF[b]=old;
+  bindKeys({...KEYOF});keep('keys',JSON.stringify(KEYOF));HELD.clear();keys={};
+  showKeys(b&&b!==a?'changed places with: '+ACTS.flatMap(q=>q[1]).find(q=>q[0]===b)[1]:'');
+}
+function openKeys(){waitKey=null;keysP.style.display='flex';showKeys();}
+function closeKeys(){waitKey=null;keysP.style.display='none';}
+$('keyBtn').addEventListener('click',openKeys);$('keyOk').addEventListener('click',closeKeys);
+$('keyAll').addEventListener('click',()=>{waitKey=null;bindKeys(null);keep('keys','');HELD.clear();showKeys('all keys are as usual');});
+keysP.addEventListener('mousedown',e=>{
+  if(waitKey){e.preventDefault();e.stopPropagation();if(e.target.closest('.lbtn'))return;takeKey('M'+e.button);return;}
+  const k=e.target.closest('.key');if(k&&e.button===0){waitKey=k.dataset.act;showKeys();}
+});
+keysP.addEventListener('contextmenu',e=>e.preventDefault());
+window.addEventListener('keydown',e=>{
+  if(!e.isTrusted)return; // made by the game itself: already the usual key
+  if(keysP.style.display==='flex'){e.preventDefault();e.stopImmediatePropagation();if(e.repeat)return;if(e.code==='Escape'){if(waitKey){waitKey=null;showKeys();}else closeKeys();}else if(waitKey)takeKey(e.code);return;}
+  if(cmdOpen||e.target&&/^(INPUT|TEXTAREA)$/.test(e.target.tagName)&&e.target.type!=='range')return; // somebody writes
+  const a=asKey(actOf(e.code));HELD.set(e.code,a);if(a===e.code)return;
+  if(a==='M1'&&playing&&!e.repeat)pickBlock();
+  if(!e.ctrlKey&&!e.metaKey&&!e.altKey)e.preventDefault();
+  Object.defineProperty(e,'code',{value:a});
+},true);
+window.addEventListener('keyup',e=>{const a=e.isTrusted&&HELD.get(e.code);if(!a)return;HELD.delete(e.code);if(a!==e.code)Object.defineProperty(e,'code',{value:a});},true);
+function mouseDown(b){ // a mouse button in the game
+  const a=actOf('M'+b);HELD.set('M'+b,a);
+  if(a==='M0'){mineHeld=tapMine=true;tB=0;}else if(a==='M2'){placeHeld=tapPlace=true;tP=0;}else if(a==='M1')pickBlock();
+  else if(USUAL.includes(a))window.dispatchEvent(new KeyboardEvent('keydown',{code:a}));
+}
+function mouseUp(b){
+  const a=HELD.get('M'+b);HELD.delete('M'+b);if(a==='M0')mineHeld=false;else if(a==='M2')placeHeld=false;else if(a&&USUAL.includes(a)&&a!=='M1')window.dispatchEvent(new KeyboardEvent('keyup',{code:a}));
+}
+// ---- pick block: the block one looks at comes into the hand; in survival only if one has it ----
+const PICKS=new Set(INV_BLOCKS);
+function pickOf(t){
+  if(PICKS.has(t))return t;
+  if(isCrop(t))return t<WHEAT+8?SEEDS:t<POTC?CARROT:t<MSTEM?POTATO:t<PSTEM?MSEEDS:PSEEDS;
+  if(t>=BUSH&&t<BUSH+4)return BERRY;if(isCake(t))return CAKE;if(t>=BNEST&&t<BHIVE)return BNEST;if(isVine(t))return VINEI;
+  if(t===WART+1)return WARTI;if(t===WSPONGE)return SPONGE;if(t>=CANDL&&t<CANDL+4)return CANDL;if(t>COPB+4&&t<COPB+8)return t-4;if(t>=PHEAD&&t<PHEAD+6)return PISTON+8; // waxed copper: as green, but without wax
+  const d=dropOf(t);return PICKS.has(d)?d:0;
+}
+function pickBlock(){
+  const h=rayFromCamera(),t=h?pickOf(h.b):0;if(!t||dead)return;
+  let i=SL.findIndex((s,j)=>j<9&&s&&s.t===t);if(i>=0){select(i);return;}
+  const j=SL.findIndex(s=>s&&s.t===t);if(j<0&&survival)return;
+  i=SL[sel]?SL.findIndex((s,q)=>q<9&&!s):sel;if(i<0)i=sel; // an empty place in the bar, else the one in the hand
+  if(j>=0){const s=SL[i];SL[i]=SL[j];SL[j]=s;}
+  else{if(SL[i]){const q=SL.findIndex((s,q)=>q>8&&!s);if(q>0)SL[q]=SL[i];}SL[i]=mk(t,1);}
+  invChanged();select(i);
+}
 const shiftOf=e=>e.shiftKey;
 let tapSpace=false; // a tap shorter than a frame counts too
 let lastSpaceT=0,lastWT=0,sprintLatch=false;
@@ -11523,7 +11596,7 @@ window.addEventListener('keyup',e=>{
   if(e.code==='KeyQ')mineHeld=false;
   if(e.code==='KeyR')placeHeld=false;
 });
-window.addEventListener('blur',()=>{keys={};mineHeld=placeHeld=false;});
+window.addEventListener('blur',()=>{keys={};HELD.clear();mineHeld=placeHeld=false;});
 
 // --- touch controls ----------------------------------------------------------
 // Left thumb: a stick that appears where it lands; pushed far forward it runs. Elsewhere a drag looks around, a tap uses or places
@@ -12221,6 +12294,34 @@ const rainMat=new THREE.PointsMaterial({color:0x8fb0d8,size:0.13,transparent:tru
 const rainPts=new THREE.Points(rainGeo,rainMat);
 rainPts.visible=false;rainPts.frustumCulled=false;
 scene.add(rainPts);
+// Every drop knows where it ends: on the first thing below it, or on the water. A drop that would begin under a roof, in rock or in the water is not drawn.
+const RDROPS=Array.from({length:RAINN},()=>({y:-999,end:0,wet:false,on:false,old:false}));
+const RIPN=80,RIPS=[],ripPos=new Float32Array(RIPN*18),ripGeo=new THREE.BufferGeometry(); // the rings that every fourth drop leaves on the water
+for(let i=0;i<RIPN;i++)RIPS.push({x:0,y:0,z:0,t:0});let ripNext=0;
+ripGeo.setAttribute('position',new THREE.BufferAttribute(ripPos,3));
+ripGeo.setAttribute('uv',new THREE.BufferAttribute(new Float32Array(Array.from({length:RIPN},()=>[0,0,0,1,1,1,0,0,1,1,1,0]).flat()),2));
+const ripTex=(()=>{const cv=document.createElement('canvas');cv.width=cv.height=8;const g=cv.getContext('2d');g.fillStyle='#fff';for(const q of [[2,0,4,1],[2,7,4,1],[0,2,1,4],[7,2,1,4],[1,1,1,1],[6,1,1,1],[1,6,1,1],[6,6,1,1]])g.fillRect(...q);const t=new THREE.CanvasTexture(cv);t.magFilter=t.minFilter=THREE.NearestFilter;t.generateMipmaps=false;return t;})();
+const ripMat=new THREE.MeshBasicMaterial({map:ripTex,color:0xb8d4ee,transparent:true,opacity:0,depthWrite:false,side:THREE.DoubleSide}),ripMesh=new THREE.Mesh(ripGeo,ripMat);
+ripMesh.visible=false;ripMesh.frustumCulled=false;ripMesh.renderOrder=3;scene.add(ripMesh);
+function dropFrom(i,cx,cy,cz,y){ // a new drop somewhere above, and where it will end
+  const d=RDROPS[i],x=rainPos[i*3]=cx+(Math.random()-0.5)*28,z=rainPos[i*3+2]=cz+(Math.random()-0.5)*28;d.y=y;dropEnd(d,x,z,cy);
+}
+function dropEnd(d,x,z,cy){
+  const a=Math.floor(x),b=Math.floor(z),y0=Math.floor(d.y),t0=y0<WH?getBlock(a,y0,b):AIR;d.wet=false;d.end=cy-9;
+  d.on=getLight(a,y0,b)>>4===15&&!isSolid(t0)&&!isFluid(t0)&&!isWet(t0);
+  if(d.on)for(let y=Math.min(WH,y0)-1;y>cy-10&&y>=0;y--){
+    const t=getBlock(a,y,b);if(isWaterAny(t)){d.end=y+waterLvl(t)/8*0.875;d.wet=true;return;}
+    if(isSolid(t)||isFluid(t)){d.end=y+1;return;}
+  }
+}
+function updateRipples(dt){
+  let any=false;
+  for(let i=0;i<RIPN;i++){
+    const r=RIPS[i],o=i*18;if(r.t<=0)continue;r.t-=dt;any=true;const s=r.t<=0?0:0.07+(0.35-r.t)*0.6;
+    for(let k=0;k<6;k++){const a=k===0||k===1||k===3?-s:s,b=k===0||k===3||k===5?-s:s;ripPos[o+k*3]=r.x+a;ripPos[o+k*3+1]=r.y;ripPos[o+k*3+2]=r.z+b;}
+  }
+  ripMesh.visible=any;if(any)ripGeo.attributes.position.needsUpdate=true;
+}
 const stormNow=()=>rainNow()&&hash2(Math.floor(Date.now()/150000),9137)<0.4; // the same for everybody
 let wadeD=0,gloom=0,stormLvl=0,flash=0,boltS=0,skyBio=0,skyBioT=0;
 const NAIR=[[0.24,0.07,0.05],[0.3,0.03,0.04],[0.06,0.11,0.14],[0.09,0.15,0.16]],NATM=[0.24,0.07,0.05];let nBio=0,nBioT=0;
@@ -12283,25 +12384,23 @@ function updateWeather(dt){
   }
   const want=(raining&&DIM===0)?1:0;
   rainLvl+=(want-rainLvl)*Math.min(1,dt*1.2);
+  updateRipples(dt);
   if(rainLvl<0.02){rainPts.visible=false;return;}
   rainPts.visible=true;
   const cx=camera.position.x,cy=camera.position.y,cz=camera.position.z;
-  const sky=getLight(Math.floor(P.x),Math.floor(P.y+P.eye),Math.floor(P.z))>>4;
-  const cover=sky>=6?1:0.12;
   if((skyBioT-=dt)<=0){skyBioT=1;skyBio=biomeAt(Math.floor(P.x),Math.floor(P.z));}
   const snow=skyBio===B_TUNDRA,fall=snow?4.5:21;
   rainMat.color.copy(snow?snowCol:wetCol);
-  rainMat.opacity=skyBio===B_DESERT?0:(snow?0.9:0.7)*rainLvl*cover;
+  rainMat.opacity=skyBio===B_DESERT?0:(snow?0.9:0.7)*rainLvl;ripMat.opacity=rainMat.opacity*0.75;
   for(let i=0;i<RAINN;i++){
-    rainPos[i*3+1]-=fall*dt;if(snow)rainPos[i*3]+=Math.sin(rainPos[i*3+1]+i)*dt;
-    if(rainPos[i*3+1]<cy-9){
-      rainPos[i*3]=cx+(Math.random()-0.5)*28;
-      rainPos[i*3+1]=cy+8+Math.random()*3;
-      rainPos[i*3+2]=cz+(Math.random()-0.5)*28;
-    }
-    if(Math.abs(rainPos[i*3]-cx)>16)rainPos[i*3]=cx+(Math.random()-0.5)*28;
-    if(Math.abs(rainPos[i*3+2]-cz)>16)rainPos[i*3+2]=cz+(Math.random()-0.5)*28;
+    const d=RDROPS[i],o=i*3;d.y-=fall*dt;if(snow)rainPos[o]+=Math.sin(d.y+i)*dt;
+    if(d.y<d.end||d.y<cy-9||d.y>cy+12){
+      if(i%4===0&&d.on&&d.wet&&!snow&&skyBio!==B_DESERT&&d.y<d.end&&d.y>d.end-3){const r=RIPS[ripNext];ripNext=(ripNext+1)%RIPN;r.x=rainPos[o];r.y=d.end+0.02;r.z=rainPos[o+2];r.t=0.35;}
+      dropFrom(i,cx,cy,cz,d.old?cy+8+Math.random()*3:cy-8+Math.random()*19);d.old=true;
+    }else if(Math.abs(rainPos[o]-cx)>16||Math.abs(rainPos[o+2]-cz)>16)dropFrom(i,cx,cy,cz,d.y);
+    rainPos[o+1]=d.on&&d.y>d.end?d.y:-999;
   }
+  if(isWaterAny(getBlock(Math.floor(cx),Math.floor(cy),Math.floor(cz))))rainPts.visible=false; // from below one only sees the rings
   rainGeo.attributes.position.needsUpdate=true;
   if(raining&&Math.random()<dt*0.012){
     thunder(P.x+RND(-200,200),P.z+RND(-200,200),0);
@@ -13342,7 +13441,7 @@ const MODG={port:PORT,settled:()=>!!NET&&NET.stores.some(s=>s.ready), // settled
   get myH(){return P.h;},get myEye(){return P.eye;},swim(on){if(on){P.swim=true;P.h=SWH;P.eye=SWE;P.swimT=0.5;}else standNow();},camAt(){if(!third)camera.position.set(P.x,P.y+P.eye-(P.low||0),P.z);},fov(v,dt){curFov+=(v-curFov)*Math.min(1,dt*6);setFov();},
   shake(v){shakeT=Math.max(shakeT,v);},shakeNow(dt){return shakeT=Math.max(0,shakeT-dt*1.4);},hurt(d){damagePlayer(d,undefined,undefined,true);},
   calm(dt){rideTick(dt);P.glide=false;P.wind=undefined;P.rip=null;if(air<12&&(drownT-=dt)<=0){drownT=0.4;air=Math.min(12,air+1);}airEl.style.display='none';}, // breathing and healing where nothing else can happen to you
-  pose:poseAvatar,sendPos:netSendPos,splash:(x,y,z)=>blockParticles(x,y,z,WATER),rainOff(){rainPts.visible=false;},
+  pose:poseAvatar,sendPos:netSendPos,splash:(x,y,z)=>blockParticles(x,y,z,WATER),rainOff(){rainPts.visible=ripMesh.visible=false;},
   swimmers:(r=40)=>[...MOBS,...ghostMobs()].filter(m=>SEAKIND.has(m.kind)&&near(m.x,m.z,r)),places:seaPlaces,
   TANK,URAN,URANI,uranNear,give,giveOrDrop,useHeld,room,boxGet,boxSet,held:()=>SL[sel],get body(){return ARMOR[1];},wear(s){ARMOR[1]=s;armorChanged();invChanged();},clearHeld(){SL[sel]=null;invChanged();},changed:invChanged,
   openBox(c){openInventory('chest',c);},cooked:t=>SMELT[t]&&FOOD[SMELT[t]]?SMELT[t]:0,takeOne(t){const i=SL[sel]&&SL[sel].t===t?sel:SL.findIndex(q=>q&&q.t===t);if(i<0)return false;if(--SL[i].n<=0)SL[i]=null;invChanged();return true;},
