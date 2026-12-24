@@ -11,6 +11,55 @@
 {let f=null;try{f=window.frameElement;}catch(e){}
 if(!(f&&f.id==='sideways')&&'ontouchstart' in window&&matchMedia('(pointer:coarse)').matches)document.documentElement.className='shell';}
 </script>
+<script>
+// Our own pixel pictures for buttons and texts: no emojis, which every phone draws differently. # full, = lighter, + half.
+window.PX=(()=>{
+  const A={
+    up:'.....##...../....####..../...######.../..###..###../.###....###./###......###/##........##',
+    fly:'....##..../...####.../..######../.########./....##..../....##..../....##..../....##....',
+    aur:'..######/...#####/....####/...#####/..###.##/.###...#/###...../##......',
+    play:'##...../####.../######./#######/#######/######./####.../##.....',
+    x:'##....##/###..###/.######./..####../..####../.######./###..###/##....##',
+    pause:'###..###/###..###/###..###/###..###/###..###/###..###/###..###/###..###',
+    dots:'##.##.##/##.##.##',
+    chat:'.###########./#############/#############/##.###.###.##/#############/#############/.###########./..###......../..##........./..#..........',
+    star:'.....#...../.....#...../....###..../....###..../###########/.#########./..#######../...#####.../...#####.../..###.###../..#.....#..',
+    map:'##........##/####==####../####====####/####====####/#.##====####/##.#.=.=.#.#/####====#.##/####====####/####====####/..##....####',
+    run:'......##../......##../..#####.../.#.###.#../.#.###..##/...###..../...####.../..##..##../###....##./#......##./........#.',
+    out:'######....../##........../##.....##.../##......##../##.#########/##.#########/##......##../##.....##.../##........../######......',
+    shield:'####..####/##########/#++++#####/#++++#####/#++++#####/#####++++#/.####+++#./.####+++#./..######../...####.../....##....',
+    dig:'..#####..../.....####../.......###./......+###./.....++.##./....++...##/...++....##/..++.....##/.++.......#/++........./+..........',
+    put:'.....##...../...######.../.##########./+..######..=/+++..##..===/+++++..=====/+++++..=====/+++++..=====/.++++..====./...++..==...',
+    gear:'....####..../.##.####.##./.##########./..########../####....####/###......###/###......###/####....####/..########../.##########./.##.####.##./....####....',
+    pen:'.......##./......####/.....++###/....++++#./...++++.../..++++..../.++++...../#+++....../##+......./###.......',
+    man:'..####../..####../..####../...##.../.######./########/##.##.##/##.##.##/..####../..#..#../..#..#../..#..#..',
+    swap:'.......#..../.......###../###########./.......###../.......#..../....#......./..###......./.###########/..###......./....#.......',
+    dice:'.#######./#..###..#/#..###..#/#########/####.####/#########/#..###..#/#..###..#/.#######.',
+    flag:'##....../#######./########/#######./######../##....../##....../##....../##......',
+    dot:'.####./######/######/######/######/.####.',ring:'.####./#....#/#....#/#....#/#....#/.####.',
+    food:'...####.../..######../.########./.########./.########./..######../...####+../.......++./.......+##/........##',
+    make:'......##..../......####../###########./############/###########./......####../......##....',
+    again:'..#####..#/.##...##.#/##.....###/#.....####/#........./#........./#........#/##......##/.##....##./..######..',
+    note:'..######/..######/..#....#/..#....#/..#....#/###..###/###..###/##...##.',
+    sub:'.....####...../.....#......../....#####...../.############./##############/##.##.##.#####/##############/.############.',
+    pick:'...######..../.....#####.../........###../.......++###./......++..##./.....++...###/....++.....##/...++......##/..++.......##/.++........##/++........../+...........'},
+    turn=s=>{const r=s.split('/');return [...r[0]].map((_,x)=>r.map(l=>l[x]).reverse().join('')).join('/');};
+  const disc=(n,hole)=>{let s=[];for(let y=0;y<n;y++){let l='';for(let x=0;x<n;x++){const d=Math.hypot(x+0.5-n/2,y+0.5-n/2);l+=d>n/2-0.1?'.':d>hole?'#':'+';}s.push(l);}return s.join('/');};
+  A.down=A.up.split('/').reverse().join('/');A.sneak=A.down+'/............/############/############';A.dive=A.fly.split('/').reverse().join('/');
+  A.tri=turn(turn(turn(A.play)));A.back=turn(turn(A.play));A.stick=disc(20,8.4);A.knob=disc(8,3);
+  A.a0=A.fly;A.a1=A.aur;A.a2=turn(A.a0);A.a3=turn(A.a1);A.a4=turn(A.a2);A.a5=turn(A.a3);A.a6=turn(A.a4);A.a7=turn(A.a5); // eight ways, clockwise from the top
+  const made={},names=Object.keys(A),c={};names.forEach((n,i)=>c[n]=String.fromCharCode(0xE000+i));
+  const of=n=>made[n]||(made[n]=(()=>{
+    const r=A[n].split('/'),w=Math.max(...r.map(l=>l.length)),p={'#':'','=':'','+':''};
+    r.forEach((l,y)=>{for(let x=0;x<l.length;){let e=x;while(e<l.length&&l[e]===l[x])e++;if(l[x] in p)p[l[x]]+='M'+x+' '+y+'h'+(e-x)+'v1h-'+(e-x)+'z';x=e;}});
+    return '<svg class="px" viewBox="0 0 '+w+' '+r.length+'" style="--w:'+w+';--h:'+r.length+'" aria-hidden="true">'+[['#',1],['=',0.78],['+',0.5]].map(([k,o])=>p[k]?'<path d="'+p[k]+'"'+(o<1?' opacity="'+o+'"':'')+'/>':'').join('')+'</svg>';
+  })());
+  // text with pictures in it: PX.c.star is one letter that stands for the star
+  const html=s=>s.replace(/[&<>"]/g,q=>'&#'+q.charCodeAt(0)+';').replace(/[\ue000-\ue0ff]/g,q=>of(names[q.charCodeAt(0)-0xE000]||'x'));
+  const text=(e,s)=>{if(e.pxT===s&&e.pxN&&e.pxN===e.firstChild)return;if(/[\ue000-\ue0ff]/.test(s))e.innerHTML=html(s);else e.textContent=s;e.pxT=s;e.pxN=e.firstChild;};
+  return {of,c,html,text,fill:r=>{for(const e of r.querySelectorAll('[data-px]'))e.outerHTML=of(e.dataset.px);}};
+})();
+</script>
 <style>
 *{margin:0;padding:0;box-sizing:border-box}
 html,body{width:100%;height:100%;overflow:hidden;background:#000;font-family:'Courier New',ui-monospace,monospace;user-select:none;-webkit-user-select:none;touch-action:none;-webkit-touch-callout:none;-webkit-tap-highlight-color:transparent;overscroll-behavior:none}
@@ -73,18 +122,30 @@ kbd{background:#31353d;border:1px solid #14161a;border-bottom:3px solid #101216;
 #touch{position:absolute;inset:0;display:none}
 /* a phone: the stick comes to the left thumb, the buttons lie under the right one */
 #joyZone{z-index:-1;position:absolute;left:0;bottom:0;width:42%;height:70%;pointer-events:auto}
-#joy{position:absolute;left:calc(26px + var(--sl));bottom:calc(34px + var(--sb));width:112px;height:112px;border:2px solid rgba(255,255,255,.3);border-radius:50%;background:rgba(255,255,255,.06);opacity:.75}
-#joy.on{opacity:1}#joy.run{border-color:#9cf23c}
-#joy i{position:absolute;left:50%;top:-27px;width:0;height:0;margin-left:-10px;border:10px solid transparent;border-top:0;border-bottom:13px solid rgba(255,255,255,.35);display:none}#joy.on i{display:block}#joy.run i{border-bottom-color:#9cf23c}
-#nub{position:absolute;left:50%;top:50%;width:46px;height:46px;margin:-23px 0 0 -23px;border-radius:50%;background:rgba(255,255,255,.42)}
-#touch button{border-radius:50%;border:2px solid rgba(255,255,255,.4);background:rgba(20,26,34,.32);color:#fff;font-family:inherit;padding:0;display:flex;align-items:center;justify-content:center;pointer-events:auto}
-#touch svg{width:56%;height:56%;fill:none;stroke:#fff;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;pointer-events:none;filter:drop-shadow(0 1px 1px rgba(0,0,0,.6))}
-#touch button.down,#touch button.on{background:rgba(255,255,255,.42)}
-#tbtns{position:absolute;right:calc(16px + var(--sr));bottom:calc(18px + var(--sb));display:grid;grid-template-columns:62px 62px;gap:12px;pointer-events:none}
-#tbtns button{width:62px;height:62px}#bInv{grid-column:2}
-#ttop{position:absolute;right:calc(14px + var(--sr));top:calc(10px + var(--st));display:flex;gap:9px;z-index:21}#ttop button{width:42px;height:42px}
-#touch.goal #ttop{z-index:23}#touch.goal #ttop button:not(#bGoal),.menu #ttop,.menu #tbtns,.menu #joy{display:none}#touch.map #joyZone,#touch.map #joy,#touch.map #tbtns{display:none}#touch.map #bMap,#touch.goal #bGoal{background:rgba(255,255,255,.45)}
-.touchy.seat #joyZone{top:auto;bottom:0;left:0;width:200px;height:min(300px,78%)}.touchy.scope #joyZone{display:none}.seat #tbtns,.seat.scope #joy,.win #joy,.win #joyZone,.win #ttop,.win #tbtns button:not(#bInv){display:none}
+.px{display:inline-block;height:.78em;width:auto;vertical-align:-.04em;fill:currentColor;shape-rendering:crispEdges;overflow:visible}
+.tb,#pad i{position:absolute;width:54px;height:54px;padding:0;border:2px solid rgba(12,13,16,.75);border-radius:0;background:rgba(74,78,86,.46);box-shadow:inset 2px 2px 0 rgba(255,255,255,.3),inset -2px -2px 0 rgba(0,0,0,.28);color:#fff;font-family:inherit;display:flex;align-items:center;justify-content:center;pointer-events:auto;--p:3px}
+.tb .px,#pad .px{width:calc(var(--w)*var(--p));height:calc(var(--h)*var(--p));filter:drop-shadow(0 2px 0 rgba(0,0,0,.42));pointer-events:none}
+.tb.down,.tb.on,#pad i.on{background:rgba(196,202,212,.55);box-shadow:inset 2px 2px 0 rgba(0,0,0,.28),inset -2px -2px 0 rgba(255,255,255,.3)}.tb.on{border-color:#fff}
+#joy{position:absolute;left:calc(24px + var(--sl));bottom:calc(26px + var(--sb));width:120px;height:120px;opacity:.62;color:rgba(255,255,255,.55);pointer-events:none}
+#joy>.px{position:absolute;inset:0;width:100%;height:100%}#joy.on{opacity:1}#joy.run{color:rgba(156,242,60,.75)}#joy .px path[opacity]{fill:#14161a;opacity:.34}
+#nub{position:absolute;left:36px;top:36px;width:48px;height:48px;color:#e9ecf1}#nub .px{width:100%;height:100%;display:block}#nub .px path[opacity]{fill:#c3c9d3;opacity:1}
+#pad{position:absolute;display:none;left:calc(14px + var(--sl));bottom:calc(14px + var(--sb));width:158px;height:158px;pointer-events:auto}
+#pad i{position:absolute;width:50px;height:50px;pointer-events:none}#pad i:nth-child(1),#pad i:nth-child(3){display:none;opacity:.8}#pad.fwd i:nth-child(1),#pad.fwd i:nth-child(3){display:flex}
+#bJump{width:64px;height:64px;right:calc(16px + var(--sr));bottom:calc(82px + var(--sb));--p:4px}
+#bGuard{right:calc(21px + var(--sr));bottom:calc(16px + var(--sb))}
+#bRun{left:calc(24px + var(--sl));bottom:calc(158px + var(--sb));width:46px;height:46px}
+#bMine,#bPlace{display:none;right:calc(92px + var(--sr))}#bMine{bottom:calc(87px + var(--sb))}#bPlace{bottom:calc(150px + var(--sb))}.cross #bMine,.cross #bPlace{display:flex}
+#bInv{left:calc(50% + 227px);bottom:calc(8px + var(--sb)*.6);width:46px;height:46px}
+#bX{display:none;right:calc(10px + var(--sr));top:calc(8px + var(--st));width:44px;height:44px;z-index:23}
+#ttop{position:absolute;left:50%;transform:translateX(-50%);top:calc(6px + var(--st));display:flex;gap:4px;z-index:21}#ttop .tb{position:relative;width:40px;height:40px;--p:2px}#bGoal{color:#ffd75e}
+.dead #ttop,.dead #tbtns,.dead #joy,.dead #pad,.menu #ttop,.menu #tbtns,.menu #joy,.menu #pad,#touch.goal #ttop,#touch.map #ttop,.win #ttop,.win #tbtns,.win #joy,.win #joyZone,.win #pad,#touch.map #joyZone,#touch.map #joy,#touch.map #pad,#touch.map #tbtns,#touch.goal #tbtns{display:none!important}
+#touch.map #bX,#touch.goal #bX,.win #bX{display:flex}
+.arrows #joy,.arrows #joyZone{display:none}.arrows #pad{display:block}.arrows #bRun{left:calc(14px + var(--sl));bottom:calc(182px + var(--sb))}.arrows #bGuard.walk{display:none}
+.touchy.seat #joyZone{top:auto;bottom:0;left:0;width:200px;height:min(300px,78%)}.touchy.scope #joyZone,.seat #tbtns,.seat.scope #joy,.seat.scope #pad{display:none}
+.touchy:not(.cross):not(.aims) #xh{opacity:0}
+#dig{position:absolute;display:none;width:104px;height:104px;margin:-52px 0 0 -52px;border-radius:50%;pointer-events:none;background:conic-gradient(#fff calc(var(--k,0)*1turn),rgba(0,0,0,.38) 0);-webkit-mask:radial-gradient(closest-side,transparent 82%,#000 84%);mask:radial-gradient(closest-side,transparent 82%,#000 84%)}
+kbd .px{max-width:1.1em}.touchy #settings .panel{max-height:calc(100vh - 14px);overflow-y:auto;margin:7px;padding:10px 24px 12px}.touchy #settings .sub{margin-bottom:4px}.touchy #settings .setrow{margin:2px 0}
+.modicon .px{width:44px;height:auto}.arrow .px{height:20px;vertical-align:middle}
 #cmdgo{display:none}
 .touchy #hud{left:calc(12px + var(--sl));top:calc(8px + var(--st))}.touchy #players{left:calc(12px + var(--sl))}.touchy #chat{left:calc(12px + var(--sl));top:25%;max-width:min(46vw,380px);font-size:12px}
 .touchy #hotbar{bottom:calc(8px + var(--sb)*.6)}.touchy .slot .num{display:none}
@@ -97,7 +158,7 @@ kbd{background:#31353d;border:1px solid #14161a;border-bottom:3px solid #101216;
 .touchy .setrow input[type=range]{height:34px;touch-action:none}
 .touchy #recipes,.touchy .plist,.touchy #gbox,.touchy .panel,.touchy #inv{touch-action:pan-y}
 .touchy #tip{max-width:60vw;white-space:normal}
-.touchy #hud{white-space:pre-wrap;max-width:calc(100vw - 236px - var(--sl) - var(--sr))}.touchy #players{top:calc(62px + var(--st))}.touchy .toast{font-size:12px;padding:4px 10px}.touchy #toasts{top:calc(60px + var(--st))}
+.touchy #hud{white-space:pre-wrap;max-width:calc(50vw - 104px - var(--sl))}.touchy #bossbar{top:calc(54px + var(--st))}.touchy #players{top:calc(62px + var(--st))}.touchy .toast{font-size:12px;padding:4px 10px}.touchy #toasts{top:calc(60px + var(--st))}
 #sleepFade{position:absolute;inset:0;background:#000;opacity:0;pointer-events:none}
 .slot .cnt{position:absolute;bottom:0;right:3px;font-size:10px;font-weight:bold;color:#fff;text-shadow:1px 1px 0 #000}
 .icell .cnt{position:absolute;bottom:0;right:3px;font-size:10px;font-weight:bold;color:#fff;text-shadow:1px 1px 0 #000}
@@ -132,7 +193,6 @@ kbd{background:#31353d;border:1px solid #14161a;border-bottom:3px solid #101216;
 #modeBtn,#nameBtn,#lookBtn{margin:0 0 14px;padding:6px 14px;background:#31353d;border:1px solid #14161a;border-bottom:3px solid #101216;border-radius:4px;color:#cfd3da;font-size:13px;cursor:pointer;display:inline-block}
 #modeBtn:hover,#nameBtn:hover,#lookBtn:hover{background:#3c414b}
 #modeBtn b,#nameBtn b{color:#7ec850}
-#oldBtn{display:inline-block;margin:0 0 8px;padding:3px 8px;color:#9fb4cc;font-size:12.5px;cursor:pointer}#oldBtn:hover{color:#d5e4f5}
 #players{position:absolute;top:54px;left:12px;color:#fff;font-size:12px;font-weight:bold;text-shadow:1px 1px 0 #000;line-height:1.5;opacity:.9}
 #players .on{color:#7ec850}
 #players .off{color:#ffb066}
@@ -187,9 +247,9 @@ kbd{background:#31353d;border:1px solid #14161a;border-bottom:3px solid #101216;
 #cmdbar input{user-select:text;-webkit-user-select:text}
 #cmdhint{position:absolute;bottom:40px;left:8px;color:#8b919c;font-size:12px;text-shadow:1px 1px 0 #000;white-space:pre;pointer-events:none}
 /* a small phone lying on its side: the bar must fit between the two thumbs, windows must fit in height */
-@media(max-width:800px) and (max-height:480px){.touchy #hotbar,.touchy #hearts,.touchy #food,.touchy #armor,.touchy #xp,.touchy #lvl,.touchy #airRow{zoom:.84}}
-@media(max-width:700px) and (max-height:480px){.touchy #hotbar,.touchy #hearts,.touchy #food,.touchy #armor,.touchy #xp,.touchy #lvl,.touchy #airRow{zoom:.7}}
-@media(max-width:600px) and (max-height:480px){.touchy #hotbar,.touchy #hearts,.touchy #food,.touchy #armor,.touchy #xp,.touchy #lvl,.touchy #airRow{zoom:.56}.touchy #tbtns{grid-template-columns:54px 54px;gap:9px;right:calc(10px + var(--sr))}.touchy #tbtns button{width:54px;height:54px}}
+@media(max-width:800px) and (max-height:480px){.touchy #hotbar,.touchy #hearts,.touchy #food,.touchy #armor,.touchy #xp,.touchy #lvl,.touchy #airRow,.touchy #bInv{zoom:.84}}
+@media(max-width:700px) and (max-height:480px){.touchy #hotbar,.touchy #hearts,.touchy #food,.touchy #armor,.touchy #xp,.touchy #lvl,.touchy #airRow,.touchy #bInv{zoom:.7}}
+@media(max-width:600px) and (max-height:480px){.touchy #hotbar,.touchy #hearts,.touchy #food,.touchy #armor,.touchy #xp,.touchy #lvl,.touchy #airRow,.touchy #bInv{zoom:.61}}
 @media(max-height:480px){.touchy .arm{grid-template-columns:repeat(3,44px)!important}.touchy #inv{gap:10px}.touchy #inv .ipanel{padding:8px 12px 10px;max-height:calc(100vh - 8px);overflow-y:auto}.touchy .irow{min-height:0;margin-top:6px}.touchy #recipes{max-height:62vh}.touchy .igrid.main{margin-top:6px}.touchy .igrid.plist{max-height:52vh}}
 @media(max-height:400px){.touchy #inv .ipanel{zoom:.86;max-height:calc(100vh / .86 - 10px)}}
 @media(max-height:350px){.touchy #inv .ipanel{zoom:.74;max-height:calc(100vh / .74 - 10px)}}
@@ -216,11 +276,11 @@ kbd{background:#31353d;border:1px solid #14161a;border-bottom:3px solid #101216;
   <div id="bossbar"><div id="bossfill"></div><span>Ender Dragon</span></div>
   <div id="death"><div class="panel"><h1 style="color:#e05050">YOU DIED</h1>
     <div class="sub" id="deathTxt"></div>
-    <div class="play">&#9654; CLICK TO RESPAWN</div></div></div>
+    <div class="play"><i data-px="play"></i> CLICK TO RESPAWN</div></div></div>
   <div id="winP"><div class="panel"><h1 style="color:#ffd75e">THE END</h1>
     <div class="sub">You defeated the Ender Dragon and beat the game!</div>
     <div class="sub" id="winTxt"></div>
-    <div class="play">&#9654; CLICK TO CONTINUE</div></div></div>
+    <div class="play"><i data-px="play"></i> CLICK TO CONTINUE</div></div></div>
   <div id="inv">
     <div class="ipanel">
       <div class="ititle" id="ititle"></div>
@@ -234,44 +294,48 @@ kbd{background:#31353d;border:1px solid #14161a;border-bottom:3px solid #101216;
   <div id="hotbar"></div>
   <div id="touch">
     <div id="joyZone"></div>
-    <div id="joy"><i></i><div id="nub"></div></div>
+    <div id="joy"><i data-px="stick"></i><div id="nub"><i data-px="knob"></i></div></div>
+    <div id="pad"></div>
+    <div id="dig"></div>
     <div id="tbtns">
-      <button id="bInv" aria-label="inventory"><svg viewBox="0 0 24 24"><rect x="3" y="7" width="18" height="13" rx="2"/><path d="M8 7V5a4 4 0 0 1 8 0v2M3 12h18M10 12v3h4v-3"/></svg></button>
-      <button id="bMine" aria-label="dig or hit"><svg viewBox="0 0 24 24"><path d="M4 20 15 9M8 4c5-1 10 3 12 11-3-4-6-6-8-7C10 6 9 5 8 4z"/></svg></button>
-      <button id="bPlace" aria-label="use or place"><svg viewBox="0 0 24 24"><path d="M12 3 20 7.5v9L12 21 4 16.500v-9zM4 7.500 12 12l8-4.500M12 12v9"/></svg></button>
-      <button id="bGuard" aria-label="sneak or down"><svg viewBox="0 0 24 24"></svg></button>
-      <button id="bJump" aria-label="jump or up"><svg viewBox="0 0 24 24"></svg></button>
+      <button class="tb" id="bRun" aria-label="run"><i data-px="run"></i></button>
+      <button class="tb" id="bJump" aria-label="jump or up"><i data-px="up"></i></button>
+      <button class="tb" id="bGuard" aria-label="sneak or down"><i data-px="sneak"></i></button>
+      <button class="tb" id="bMine" aria-label="dig or hit"><i data-px="dig"></i></button>
+      <button class="tb" id="bPlace" aria-label="use or place"><i data-px="put"></i></button>
+      <button class="tb" id="bInv" aria-label="inventory"><i data-px="dots"></i></button>
     </div>
     <div id="ttop">
-      <button id="bGoal" aria-label="goals"><svg viewBox="0 0 24 24" style="stroke:#ffd75e"><path d="m12 3 2.700 5.800 6.300.7-4.700 4.300 1.300 6.200L12 16.900 6.400 20l1.300-6.200L3 9.500l6.300-.7z"/></svg></button>
-      <button id="bMap" aria-label="map"><svg viewBox="0 0 24 24"><path d="M3 6l6-2 6 2 6-2v14l-6 2-6-2-6 2zM9 4v14M15 6v14"/></svg></button>
-      <button id="bChat" aria-label="chat"><svg viewBox="0 0 24 24"><path d="M4 5h16v11H11l-5 4v-4H4z"/></svg></button>
-      <button id="bMenu" aria-label="menu"><svg viewBox="0 0 24 24"><path d="M9 5v14M15 5v14"/></svg></button>
+      <button class="tb" id="bGoal" aria-label="goals"><i data-px="star"></i></button>
+      <button class="tb" id="bMap" aria-label="map"><i data-px="map"></i></button>
+      <button class="tb" id="bChat" aria-label="chat"><i data-px="chat"></i></button>
+      <button class="tb" id="bMenu" aria-label="menu"><i data-px="pause"></i></button>
     </div>
+    <button class="tb" id="bX" aria-label="close"><i data-px="x"></i></button>
   </div>
   <div id="settings"><div class="panel" style="min-width:380px">
-      <h1 style="font-size:22px">&#9881; SETTINGS</h1>
+      <h1 style="font-size:22px"><i data-px="gear"></i> SETTINGS</h1>
       <div class="sub">tune your world &middot; <kbd>O</kbd> toggles this</div>
       <div class="setrow"><div>Render distance</div><input id="rdRange" type="range" min="2" max="16" step="1"><div class="setval" id="rdVal"></div></div>
       <div class="setrow"><div>Far land</div><input id="fogRange" type="range" min="0" max="6" step="1"><div class="setval" id="fogVal"></div></div>
       <div class="setrow"><div>Mouse sensitivity</div><input id="sensRange" type="range" min="4" max="30" step="1"><div class="setval" id="sensVal"></div></div>
-      <div id="musBtn">MUSIC: <b>ON</b></div> <div id="setBtn2">&#10005; CLOSE</div>
+      <div id="musBtn">MUSIC: <b>ON</b></div> <div id="setBtn2"><i data-px="x"></i> CLOSE</div>
   </div></div>
   <div id="lookP"><div class="panel">
       <h1 style="font-size:22px">YOUR LOOK</h1>
       <div class="sub">everybody sees you like this &middot; <kbd>V</kbd> in the game to see yourself</div>
       <div class="lcols"><canvas id="lookCv"></canvas><div id="lookRows"></div></div>
-      <div class="lbtn" id="lookRnd">&#127922; RANDOM</div> <div class="lbtn" id="lookOk">DONE</div>
+      <div class="lbtn" id="lookRnd"><i data-px="dice"></i> RANDOM</div> <div class="lbtn" id="lookOk">DONE</div>
   </div></div>
   <canvas id="map"></canvas>
   <div id="goalP"><div class="gbox" id="gbox"></div></div>
   <div id="signed"><div class="board"><input maxlength="15"><input maxlength="15"><input maxlength="15"><input maxlength="15"><div class="shint">Enter: next line, on the last line: done</div><div id="signOk">DONE</div></div></div>
-  <div id="bookP"><div class="page"><div id="bookN"></div><textarea id="bookIn" maxlength="210" spellcheck="false"></textarea><div class="prow"><div id="bookL">&#9664;</div><div id="bookOk">DONE</div><div id="bookR">&#9654;</div></div></div></div>
+  <div id="bookP"><div class="page"><div id="bookN"></div><textarea id="bookIn" maxlength="210" spellcheck="false"></textarea><div class="prow"><div id="bookL"><i data-px="back"></i></div><div id="bookOk">DONE</div><div id="bookR"><i data-px="play"></i></div></div></div></div>
   <div id="cmdbar"><div id="cmdhint"></div><div class="crow"><input id="cmdinput" type="text" autocomplete="off" autocapitalize="off" enterkeyhint="send" spellcheck="false"><div id="cmdgo">SEND</div></div></div>
   <div id="err"></div>
   <div id="overlay">
     <div class="panel">
-      <h1>&#9935; BLOCKCRAFT</h1>
+      <h1><i data-px="pick"></i> BLOCKCRAFT</h1>
       <div class="sub">one shared world &middot; everyone on this page is in it</div>
       <div class="ctl">
         <div><kbd>Mouse</kbd> <kbd>L</kbd> <kbd>R</kbd></div><div>look &middot; hold to mine &middot; place</div>
@@ -287,17 +351,17 @@ kbd{background:#31353d;border:1px solid #14161a;border-bottom:3px solid #101216;
         <div><kbd>M</kbd> <kbd>L</kbd> <kbd>T</kbd> <kbd>N</kbd></div><div>world map &middot; goals &middot; chat &middot; sound on / off</div>
         <div><kbd>F2</kbd> <kbd>Esc</kbd></div><div>screenshot &middot; pause</div>
       </div>
-      <div class="lbtnrow"><div id="nameBtn">NAME: <b></b> &#9998;</div> <div id="lookBtn">&#128100; YOUR LOOK</div> <div id="modeBtn">MODE: <b>SURVIVAL</b> &#8644;</div> <div id="setBtn">&#9881; SETTINGS</div></div>
-      <a id="oldBtn" href="old/" onclick="this.href='old/'+location.search">&#127758; go to the old world</a>
+      <div class="lbtnrow"><div id="nameBtn">NAME: <b></b> <i data-px="pen"></i></div> <div id="lookBtn"><i data-px="man"></i> YOUR LOOK</div> <div id="modeBtn">MODE: <b>SURVIVAL</b> <i data-px="swap"></i></div> <div id="setBtn"><i data-px="gear"></i> SETTINGS</div></div>
       <div class="play" id="playTxt">loading...</div>
     </div>
   </div>
 </div>
 
+<script>PX.fill(document);</script>
 <script>
 // Loads the game. github.io is very slow on some networks, so the same files are also fetched from faster mirrors.
 // tools/stamp.mjs fills in COMMIT and HASH when publishing; the browser refuses a mirrored file whose hash differs.
-const COMMIT='7b09d36cb6f974309a572333885cc17433d96ac5',HASH={"three.min.js":"sha384-CI3ELBVUz9XQO+97x6nwMDPosPR5XvsxW2ua7N1Xeygeh1IxtgqtCkGfQY9WWdHu","net.js":"sha384-EJ6V4aR2UlEWlTLdCrOPhzXyJ4FOPivfzteEj2SpKRQVqZMcn5TQfsFmcjCeCrvE","submarine.js":"sha384-lPje4/D3Hu+MpSeTz9Ui/nDHgS5TUgV+B82BlOsRU2/5SLCh3FK0Mqle6pW0zYcf","game.js":"sha384-r3hhcZBOCSmQ8Vj3HNufpe91uPPH15vmgR2sJRPBb8EEyZrC3PyrA4bu+lcZwSL2","secp256k1.js":"sha384-tvICOhOIwMzsjBtbBp9oQkfROFau+vOfOHddfDpm2+45gbv696xEnfdsNhnFGjoD"},BUILT=1798087110766;
+const COMMIT='de9fd2f55286949e61a93f628472b00cc2ff0efb',HASH={"three.min.js":"sha384-CI3ELBVUz9XQO+97x6nwMDPosPR5XvsxW2ua7N1Xeygeh1IxtgqtCkGfQY9WWdHu","net.js":"sha384-EJ6V4aR2UlEWlTLdCrOPhzXyJ4FOPivfzteEj2SpKRQVqZMcn5TQfsFmcjCeCrvE","submarine.js":"sha384-aP6IvxZhw2iGOKOPKiOjGxGlZgYgUVFpTCrEAUws0lmySaKTjqhMpXAT71lQA0xQ","game.js":"sha384-HjT26Ct52ZolssEiY5cFuauDOtk5mtyKK1UiK/Dm1BLnKeGig0bX6P1rsK6yXJyn","secp256k1.js":"sha384-tvICOhOIwMzsjBtbBp9oQkfROFau+vOfOHddfDpm2+45gbv696xEnfdsNhnFGjoD"},BUILT=1798088184884;
 (async()=>{
   if(document.documentElement.className==='shell'){
     const f=document.createElement('iframe'),u=new URL(location.href),probe=document.createElement('div');f.id='sideways';f.title='Blockcraft';f.allow='fullscreen; autoplay; screen-wake-lock';
@@ -364,7 +428,7 @@ const COMMIT='7b09d36cb6f974309a572333885cc17433d96ac5',HASH={"three.min.js":"sh
       setTimeout(()=>keep(),4000);setInterval(()=>{if(!document.hidden)keep();},600000);
     }
   }catch(e){
-    say('\u21bb could not download the game, click to retry');
+    PX.text(document.getElementById('playTxt'),PX.c.again+' could not download the game, click to retry');
     document.getElementById('overlay').addEventListener('click',()=>location.reload());
   }
 })();
