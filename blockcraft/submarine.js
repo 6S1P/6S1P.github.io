@@ -1034,21 +1034,20 @@ function away(s,i){ // the noise of the shot is heard far away, as loud as a boa
   if(i!==undefined&&s.shot)s.shot[i]=1.4;const [x,y,z]=toWorld(s,-4.2,2.5,TUBES[i||0]),d=Math.hypot(x-P.x,y-P.y,z-P.z);NOISES.push({x,z,t:performance.now()});if(NOISES.length>20)NOISES.shift();
   if(d<70){const v=1/(1+d*0.05);SND.noise({f:500,q:0.5,dur:1.1,vol:0.55*v,type:'lowpass',sweep:0.4});SND.tone({f:75,dur:0.6,vol:0.5*v,slide:0.5});G.sound.bubbles(18,0.09*v,0.1);if(d<20)G.shake(0.25);}
 }
+const depthAt=y=>Math.max(0,Math.round(TOP-y+2.4)); // the depth on the screens for a height in the sea: the same number as that of a boat means its middle
 function launch(s,i){
-  const [x,y,z]=toWorld(s,-4.2,2.5,TUBES[i]),t={id:G.MYID,mine:true,n:s.n,k:++torpN,x,y,z,a:s.yaw+Math.PI/2,p:0,y0:y,want:s.yaw,aim:null,dx:s.vx,dz:s.vz,t:0,arm:false,chk:0,up:0};TORPS.push(t);away(s,i);tellTorp(t,i);
+  const [x,y,z]=toWorld(s,-4.2,2.5,TUBES[i]),t={id:G.MYID,mine:true,n:s.n,k:++torpN,x,y,z,a:s.yaw+Math.PI/2,p:0,y0:y,want:s.yaw,aim:null,dx:s.vx,dz:s.vz,t:0,arm:false,chk:0,up:0};if(s.ord&&s.ord.y!==null)t.y0=s.ord.y;TORPS.push(t);away(s,i);tellTorp(t,i);
 }
 const steered=()=>{for(let i=TORPS.length-1;i>=0;i--)if(TORPS[i].mine)return TORPS[i];return null;};
 const inBoat=(s,x,y,z)=>{const l=toLocal(s,x,y,z);return (Math.abs(l[0])<3.8&&l[1]>-1.2&&l[1]<5.2&&l[2]>-13.3&&l[2]<18.2)||(Math.abs(l[0])<1.7&&l[1]>=5.2&&l[1]<TOW+0.4&&l[2]>-1.2&&l[2]<4.2)?l:null;};
-function runTorp(t,dt){ // true: it is over
+function runTorp(t,dt){ // true: it is over. It goes only where it is steered and looks for nothing by itself; it just climbs over the sea floor
   t.t+=dt;const src=SUBS.get(t.n);if(!t.arm&&(!src||Math.hypot(t.x-src.x,t.z-src.z)>26))t.arm=true;if(t.t>TLIFE){pop(t);return true;}
-  let foe=null,fd=48;if(t.t>1.2)for(const s of SUBS.values()){if(s.n===t.n)continue;const dx=s.x-t.x,dz=s.z-t.z,d=Math.hypot(dx,dz);if(d<fd&&Math.abs(angDiff(Math.atan2(-dx,-dz),t.a))<1){fd=d;foe=s;}}
   if(t.aim){const dx=t.aim[0]-t.x,dz=t.aim[1]-t.z;if(Math.hypot(dx,dz)<6)t.aim=null;else t.want=Math.atan2(-dx,-dz);}
-  if(foe&&fd<16)t.want=Math.atan2(t.x-foe.x,t.z-foe.z); // the last bit by itself
   if(t.t>0.5)t.a+=clamp(angDiff(t.want,t.a),-1.3*dt,1.3*dt);
-  if((t.chk-=dt)<=0){t.chk=0.12;const X=t.x-Math.sin(t.a)*9,Z=t.z-Math.cos(t.a)*9;t.up=G.topAt(Math.floor(X),Math.floor(Z)).h+2.5>t.y?1:0; // it climbs over what the sea floor puts in its way
+  if((t.chk-=dt)<=0){t.chk=0.12;const X=t.x-Math.sin(t.a)*9,Z=t.z-Math.cos(t.a)*9;t.up=G.topAt(Math.floor(X),Math.floor(Z)).h+2.5>t.y?1:0;t.fl=0;for(const r of [3,9,15,21])t.fl=Math.max(t.fl,G.topAt(Math.floor(t.x-Math.sin(t.a)*r),Math.floor(t.z-Math.cos(t.a)*r)).h+4); // it climbs over what the sea floor puts in its way
     if(t.t>0.6){for(const m of G.swimmers(300))if(m.kind!=='fish'&&m.kind!=='tuna'&&Math.hypot(m.x-t.x,m.y+0.4-t.y,m.z-t.z)<1.8){pop(t);return true;}
       for(const r of G.REM.values())if(r.active&&!r.dead&&r.dim===0&&!r.j&&Math.hypot(r.x-t.x,r.y+0.8-t.y,r.z-t.z)<1.6){pop(t);return true;}}}
-  const goal=foe?Math.atan2(foe.y+2.4-t.y,Math.max(4,fd-3)):t.up?0.6:clamp((t.y0-t.y)*0.12,-0.3,0.3);t.p+=clamp(clamp(goal,-0.8,0.8)-t.p,-1.5*dt,1.5*dt);
+  const goal=t.up?0.6:clamp((Math.max(t.y0,t.fl||0)-t.y)*0.12,-0.7,0.7);t.p+=clamp(clamp(goal,-0.8,0.8)-t.p,-1.5*dt,1.5*dt);
   const v=TV*Math.min(1,0.45+t.t*0.5),c=Math.cos(t.p),n=Math.ceil(v*dt/0.5)||1,e=Math.exp(-1.5*t.t);
   for(let i=0;i<n;i++){
     const q=dt/n;t.x+=(-Math.sin(t.a)*c*v+t.dx*e)*q;t.z+=(-Math.cos(t.a)*c*v+t.dz*e)*q;t.y=Math.min(WL-0.7,t.y+Math.sin(t.p)*v*q);
@@ -1099,13 +1098,13 @@ function weaponSweep(s,dt){
   const o=s.wsn||(s.wsn={i:0,q:0,x:new Int32Array(SNN*SNN).fill(1e9),z:new Int32Array(SNN*SNN),v:new Uint8Array(SNN*SNN)}),mx=Math.floor(s.x/WB),mz=Math.floor(s.z/WB),keel=Math.floor(s.y-1);
   o.q=Math.min(o.q+dt/SNT*RAYS.length,24);for(;o.q>=1;o.q--){const r=RAYS[o.i],wx=mx+r[0],wz=mz+r[1],t=G.topAt(Math.floor((wx+0.5)*WB),Math.floor((wz+0.5)*WB)),c=mod(wx,SNN)+mod(wz,SNN)*SNN,u=keel-t.h;o.x[c]=wx;o.z[c]=wz;o.v[c]=u<=0||(t.cap&&t.cap[1]<=keel+TOW)?5:u<6?4:u<16?3:u<34?2:1;o.i=(o.i+1)%RAYS.length;}
 }
-function hears(s){ // [x, z, how loud, a boat that is near enough to be seen without a sound]
-  const l=[],t=performance.now();for(const q of SUBS.values()){if(q===s)continue;const d=Math.hypot(q.x-s.x,q.z-s.z),v=loud(q);if(d<WR&&(v>0||d<HEARD))l.push([q.x,q.z,v,d<HEARD]);}
+function hears(s){ // [x, z, how loud, a boat that is near enough to be seen without a sound, the boat: a shot alone tells no depth]
+  const l=[],t=performance.now();for(const q of SUBS.values()){if(q===s)continue;const d=Math.hypot(q.x-s.x,q.z-s.z),v=loud(q);if(d<WR&&(v>0||d<HEARD))l.push([q.x,q.z,v,d<HEARD,q]);}
   for(const q of NOISES)if(t-q.t<3000&&Math.hypot(q.x-s.x,q.z-s.z)<WR&&Math.hypot(q.x-s.x,q.z-s.z)>12)l.push([q.x,q.z,1-(t-q.t)/3000,false]);return l;
 }
 const FIREB=[66,49,95,63];
 function drawWeapons(g,w,h,s){
-  const C=31.5,now=performance.now(),o=s.wsn,img=g.createImageData(64,64),d=img.data,fx=-Math.sin(s.yaw),fz=-Math.cos(s.yaw),rx=-fz,rz=fx,at=(x,z)=>{const a=x-s.x,b=z-s.z;return [C+(a*rx+b*rz)/WB,C-(a*fx+b*fz)/WB];},l=hears(s).map(q=>[...at(q[0],q[1]),q[2],q[3]]);
+  const C=31.5,now=performance.now(),o=s.wsn,img=g.createImageData(64,64),d=img.data,fx=-Math.sin(s.yaw),fz=-Math.cos(s.yaw),rx=-fz,rz=fx,at=(x,z)=>{const a=x-s.x,b=z-s.z;return [C+(a*rx+b*rz)/WB,C-(a*fx+b*fz)/WB];},l=hears(s).map(q=>[...at(q[0],q[1]),q[2],q[3],q[4]]),ord=s.ord;
   const line_=o?(RAYS[o.i][2]+s.yaw+TAU)%TAU:-9;
   for(let y=0;y<64;y++)for(let x=0;x<64;x++){
     const a=x-C,b=y-C,e=Math.hypot(a,b),i=(y*64+x)*4;let c=WCOL[0],R=0,Gr=0,Bl=0;
@@ -1117,12 +1116,14 @@ function drawWeapons(g,w,h,s){
     d[i]=Math.min(255,c[0]+R);d[i+1]=Math.min(255,c[1]+Gr);d[i+2]=Math.min(255,c[2]+Bl);d[i+3]=255;
   }
   back(g,w,h,'#140a08');g.putImageData(img,0,0);const dot=(x,y,r,c)=>{if(Math.hypot(x-C,y-C)>SNR)return;g.fillStyle=c;g.fillRect(Math.round(x)-r,Math.round(y)-r,2*r+1,2*r+1);};
-  for(const q of l)dot(q[0],q[1],1,q[2]>0?'#d8fbff':'#ff8a3c');
+  for(const q of l){dot(q[0],q[1],1,q[2]>0?'#d8fbff':'#ff8a3c');if(!q[4]||Math.hypot(q[0]-C,q[1]-C)>SNR)continue; // beside every boat stands how deep it is
+    const X=Math.round(q[0]),left=X>40,v=String(depthOf(q[4])),W=v.length*4-1,Y=clamp(Math.round(q[1])-2,1,57),x=left?X-3-W:X+4;g.fillStyle='#140a08';g.fillRect(x-1,Y-1,W+2,7);write(g,v,x,Y,1,'#ffe9a8');}
   const T=steered();for(const t of TORPS){const [x,y]=at(t.x,t.z);dot(x,y,t===T?1:0,t.n===s.n?t===T?'#7cff8a':'#3fae58':'#ff3a2a');if(t===T){for(let i=2;i<6;i++){const q=at(t.x-Math.sin(t.a)*WB*i*1.4,t.z-Math.cos(t.a)*WB*i*1.4);dot(q[0],q[1],0,'#3fae58');}if(t.aim){const q=at(...t.aim);g.fillStyle='#ffffff';const X=Math.round(q[0]),Y=Math.round(q[1]);g.fillRect(X-2,Y,5,1);g.fillRect(X,Y-2,1,5);}}}
   g.fillStyle='#ffe0a0';g.fillRect(31,29,2,6);g.fillRect(30,31,4,2);
   write(g,'TUBES',67,2,1,'#c08a4a');for(let i=0;i<3;i++){g.fillStyle=loaded(s,i)?'#e0402c':inTube(s,i)||s.tubes[i].to?'#3a78ff':'#3a2a1c';g.fillRect(67+i*10,9,8,7);write(g,i+1,69+i*10+0.5,10,1,loaded(s,i)?'#ffffff':'#8a6a48');}
-  write(g,'RACK '+s.torp,67,20,1,'#ffb84a');write(g,'NOISE',67,29,1,'#c08a4a');const nz=loud(s);g.fillStyle='#3a2a1c';g.fillRect(67,36,28,3);g.fillStyle=nz>0.6?'#ff5a3c':'#7ad0e8';g.fillRect(67,36,Math.round(28*nz),3);
-  write(g,T?Math.round(Math.hypot(T.x-s.x,T.z-s.z))+'M':'250M',67,42,1,T?'#7cff8a':'#6a4a2c');
+  write(g,'RACK '+s.torp,67,18,1,'#ffb84a');write(g,'NOISE',67,25,1,'#c08a4a');const nz=loud(s);g.fillStyle='#3a2a1c';g.fillRect(67,31,28,2);g.fillStyle=nz>0.6?'#ff5a3c':'#7ad0e8';g.fillRect(67,31,Math.round(28*nz),2);
+  write(g,T?Math.round(Math.hypot(T.x-s.x,T.z-s.z))+'M':'250M',67,34,1,T?'#7cff8a':'#6a4a2c');
+  {const y=ord&&ord.y!==null?ord.y:T?T.y0:s.y+2.5,c=ord&&ord.y!==null?'#ffd84a':'#9a7a4a';g.fillStyle=c;g.fillRect(68,41,1,1);g.fillRect(67,42,3,1);g.fillRect(67,44,3,1);g.fillRect(68,45,1,1);write(g,depthAt(y)+'M',72,41,1,c);} // the depth of the torpedo: yellow once it is set by hand
   g.fillStyle=s.load&&!sunk(s)?'#c8281c':'#3a2018';g.fillRect(FIREB[0],FIREB[1],FIREB[2]-FIREB[0]+1,FIREB[3]-FIREB[1]+1);write(g,'FIRE',81,54,1,s.load?'#ffffff':'#7a5a44',1);
 }
 const WSCR=[2.37,2.52,-5.1,1.68,1.12]; // where the screen hangs, how wide and high it is
@@ -1131,9 +1132,14 @@ function weaponClick(s){ // a spot on the picture: there the torpedo goes. False
   if(!(d[0]>0.05)||px<0||py<0||px>96||py>64)return false;if(px>=FIREB[0]-1&&py>=FIREB[1]-2){fire(s);return true;}if(awash(s,0))return true;const a=(px-32)*WB,b=(32-py)*WB;if(Math.hypot(a,b)>WR)return true;
   const t=steered();if(!t){G.toast('No torpedo is running. '+(G.touch?'FIRE':'SPACE')+' sends one');return true;}const fx=-Math.sin(s.yaw),fz=-Math.cos(s.yaw);t.aim=[s.x-fz*a+fx*b,s.z+fx*a+fz*b];SND.tone({f:1500,dur:0.05,vol:0.1,type:'square',filter:2600});return true;
 }
+function torpDepth(s,t,dt){ // how deep the newest torpedo runs, and the next one: set by hand with W and S, nothing changes it by itself
+  const k=G.keys,now=performance.now(),j=G.busy?0:clamp((k.KeyW?1:0)-(k.KeyS?1:0)-G.joyY,-1,1);let o=s.ord;if(!o||now-o.at>1000)o=s.ord={y:null,at:now};o.at=now; // whoever sits down begins afresh
+  if(Math.abs(j)>0.35&&(k.KeyW||k.KeyS||Math.abs(G.joyY)>Math.abs(G.joyX))){me.hz=Math.min(50,(me.hz||6)+22*dt);if(o.y===null)o.y=t?t.y0:s.y+2.5;o.y=clamp(o.y+j*me.hz*dt,3,WL-0.7);}else me.hz=0;
+  if(t&&o.y!==null)t.y0=o.y;
+}
 function weaponKeys(s,dt){
   const k=G.keys,f=!G.busy&&(k.Space||touch.fire);if(f&&!me.fk)fire(s);me.fk=f;touch.fire=false;
-  const l=G.busy?0:clamp((k.KeyA?1:0)-(k.KeyD?1:0)-G.joyX,-1,1),t=steered();if(t&&Math.abs(l)>0.2){t.aim=null;t.a+=l*1.1*dt;t.want=t.a;}if(awash(s,0))return;weaponSweep(s,dt);
+  const l=G.busy?0:clamp((k.KeyA?1:0)-(k.KeyD?1:0)-G.joyX,-1,1),t=steered();if(t&&Math.abs(l)>0.2){t.aim=null;t.a+=l*1.1*dt;t.want=t.a;}if(awash(s,0))return;weaponSweep(s,dt);torpDepth(s,t,dt);
   if((me.ear=(me.ear||0)-dt)<=0){let v=0;for(const q of hears(s))v=Math.max(v,q[2]*(1-0.7*Math.hypot(q[0]-s.x,q[1]-s.z)/WR));me.ear=v?0.62-0.36*v:0.3;if(v){SND.tone({f:62+30*v,dur:0.16,vol:0.05+0.2*v,type:'triangle',slide:0.8});SND.noise({f:260,q:0.8,dur:0.16,vol:0.04+0.12*v,type:'lowpass'});}} // the propeller of another boat in the headphones
 }
 // ---- welding: from outside, about four seconds for a hole ----
@@ -1411,6 +1417,7 @@ function act(first,tap){ // true: nothing else may happen with this click
 }
 const hint=document.createElement('div');hint.style.cssText='position:absolute;left:50%;top:56%;transform:translateX(-50%);color:#ffe9a8;font-size:13px;font-weight:bold;text-shadow:1px 1px 0 #000,0 0 4px #000;white-space:pre;text-align:center;display:none';document.getElementById('ui').appendChild(hint);
 
+const gunHelp=()=>G.touch?'Stick: left and right turns the torpedo, up and down sets its depth\nThe numbers on the picture: how deep the others are':'W S: depth of the torpedo    A D or click: turn it    SPACE: fire    SHIFT: leave\nThe numbers on the picture: how deep the others are';
 const xh=document.getElementById('xh'),chartHelp=()=>G.touch?'Tap: put a mark or take it away\nDrag: pointer    Stick: move    Two fingers: zoom':'Click: put a mark or take it away    Right click: other mark\nWASD: move    Wheel or + -: zoom    SPACE: back to the boat    SHIFT: leave';
 // buttons for the pilot on a phone
 const touch={up:false,down:false,back:false,fire:false,box:null};
@@ -1577,7 +1584,7 @@ function frame(dt){ // last thing before the picture is drawn
   if(MATS){const al=s&&s.over>0?0.5+0.5*Math.sin(s.over*TAU):0,r=1-0.22*tint,g=(1-0.62*tint)*(1-0.7*al),b=(1-0.66*tint)*(1-0.7*al);for(const k in MATS.in)MATS.in[k].color.setRGB(r,g,b);}
   if(s&&s.ah&&s.ah.warn&&me.st===1){if((s.ah.beep-=dt)<=0){s.ah.beep=0.9;SND.tone({f:880,dur:0.09,vol:0.12,type:'square',filter:2400});}}
   if(MATS){const bm=beam()||0,c=Math.max(G.light*Math.max(0.16,Math.exp(-Math.max(0,WL-P.y-6)/40)),0.7*bm);for(const k in MATS.out)MATS.out[k].color.setScalar(c);}
-  if((hintT-=dt)<=0){hintT=0.1;aim=!G.playing||G.busy||G.spec?null:(!(me&&inside())&&weldAim())||(me?aimed():aimedSea());const t=job?(job.k===3?'Onto the rack':'Loading tube '+(job.i+1))+' ... '+Math.ceil(job.need-job.t)+' s':weld?'Welding ... '+Math.ceil(4-weldT)+' s':me&&isTube(me.st)&&s&&!G.busy?tubeText(s):aim?(typeof aim.t==='function'?aim.t(s):aim.t):'';const v=me&&me.st===16&&!G.busy,c=(me&&me.st===7&&!G.busy)||v,u=v?(G.touch?'Tap or two fingers: zoom':'Wheel: zoom    SHIFT: leave'):c?chartHelp():t;if(hint.textContent!==u)hint.textContent=u;hint.style.top=c?'92%':'56%';hint.style.display=u?'block':'none';xh.style.visibility=me&&(me.st===7||me.st===16)?'hidden':'';}
+  if((hintT-=dt)<=0){hintT=0.1;aim=!G.playing||G.busy||G.spec?null:(!(me&&inside())&&weldAim())||(me?aimed():aimedSea());const t=job?(job.k===3?'Onto the rack':'Loading tube '+(job.i+1))+' ... '+Math.ceil(job.need-job.t)+' s':weld?'Welding ... '+Math.ceil(4-weldT)+' s':me&&isTube(me.st)&&s&&!G.busy?tubeText(s):aim?(typeof aim.t==='function'?aim.t(s):aim.t):'';const v=me&&me.st===16&&!G.busy,gun=me&&me.st===17&&!G.busy,c=(me&&me.st===7&&!G.busy)||v,u=v?(G.touch?'Tap or two fingers: zoom':'Wheel: zoom    SHIFT: leave'):c?chartHelp():t||(gun?gunHelp():'');if(hint.textContent!==u)hint.textContent=u;hint.style.top=c||(gun&&!t)?'92%':'56%';hint.style.display=u?'block':'none';xh.style.visibility=me&&(me.st===7||me.st===16)?'hidden':'';}
   if(inn){ // no fish, things or rain in the rooms
     G.rainOff();for(const e of G.swimmers()){const [x,y,z]=toLocal(s,e.x,e.y,e.z);if(inHull(x,y,z)||(Math.abs(x)<3.6&&y>0&&y<5.2&&z>-15&&z<18))e.group.visible=false,e.subHid=true;else if(e.subHid){e.subHid=false;e.group.visible=true;}}
   }
