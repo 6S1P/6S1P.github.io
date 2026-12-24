@@ -1,7 +1,7 @@
 // The submarine mod. Switched on for the whole world with /mod, a boat of your own comes with /sub.
 // game.js hands over what this file may touch (G) and calls the functions returned at the end; nothing here runs while the mod is off.
 //
-// Everything aboard is measured from the submarine itself: x to the right, y up from the keel, z to the back (the bow is at -15, the propeller at 18).
+// Everything aboard is measured from the submarine itself: x to the right, y up from the keel, z to the back (the bow is at -13.25, the propeller at 18).
 // Who is aboard is kept, moved and sent in these numbers, so nobody shakes or slides through a wall while the boat moves.
 // One computer sails the boat: the pilot's, else that of the player aboard with the lowest number. The others get its place
 // and speed about five times a second and work out the rest. With nobody aboard it stands still, and only the saved numbers count.
@@ -18,13 +18,13 @@ const FLOOR=1;
 // ---- shape: whole blocks, like everything else in this world ----
 // Cell i,j,k covers i-0.5..i+0.5 (x), j..j+1 (y), k..k+1 (z). Half the width of every layer, for each slice from the bow to the stern:
 const S0={0:2,1:3,2:3,3:3,4:2},S1={0:1,1:2,2:2,3:2,4:1};
-const sliceOf=k=>k<-15||k>17?null:k===-15?{0:1}:k===-14?{0:2}:k===-13?{0:2,1:2,2:2,3:2,4:1}:k<15?S0:k<17?S1:{1:1,2:1,3:1};
-const KA=-15,KB=17,IM=3,JM=6;                    // how far the cells go
+const sliceOf=k=>k<-14||k>17?null:k===-14?{1:1,2:1,3:1}:k===-13?{0:2,1:2,2:2,3:2,4:1}:k<15?S0:k<17?S1:{1:1,2:1,3:1};
+const KA=-14,KB=17,IM=3,JM=6;                    // how far the cells go
 const BULK=new Map([[-4,0],[2,1],[9,0]]),DOORS=[[-3.5,0],[2.5,1],[9.5,0]]; // walls between the rooms, and where their doors are
 const TUBEK=[3,5,7],TUBEX=-0.5,TUBEO=-3.5;        // three torpedo tubes in the left side: 3 long, 1 wide and high, 1 above the floor
 const bore=(i,j,k)=>j===2&&i<=-1&&i>=-3&&TUBEK.includes(k),casing=(i,k)=>i<0&&k>=3&&k<=8;
 const hollow=(i,j,k)=>bore(i,j,k)||(j>=1&&j<=3&&i>=-2&&i<=2&&k>=-12&&k<=14?!(BULK.has(k)&&!(i===BULK.get(k)&&j<3))&&!casing(i,k)
-  :k===-13?j===2&&i>=-1&&i<=1:i===0&&k===1&&j>=4&&j<=6);
+  :i===0&&k===1&&j>=4&&j<=6);
 function solidAt(i,j,k){
   if(hollow(i,j,k))return false;
   if(j===-1)return Math.abs(i)<=1&&k>=-10&&k<=12;                       // keel
@@ -32,9 +32,16 @@ function solidAt(i,j,k){
   const s=sliceOf(k);return !!s&&s[j]!==undefined&&Math.abs(i)<=s[j];
 }
 
+// The bow is round: quarter blocks inside an egg from z -10 on, flat at the tip, where the round window is. What one bumps into stays the whole blocks above.
+const BOWZ=-10,TIP=-13.25,WINY=2.8,Q=0.25;
+function bowAt(x,y,z){
+  if(z<TIP||z>-12&&Math.abs(x)<2.5&&y>1&&y<4||z<-12&&Math.hypot(x,y-WINY)<1)return false;
+  const s=Math.pow(1-Math.pow((BOWZ-z)/3.7,2.3),1/2.3);return Math.pow(Math.abs(x)/3.5/s,2.5)+Math.pow(Math.abs(y-2.5)/2.5/s,2.5)<1;
+}
+
 // ---- own pictures, 16 dots to a block like all the others ----
 let rs=7;const rnd=()=>{rs=(Math.imul(rs,1103515245)+12345)&0x7fffffff;return rs/0x7fffffff;};
-const OWN={hull:0,wall:1,grate:2,frame:3,steel:4,dark:5,green:6,red:7,brass:8,teal:9,white:10,blue:11,wheel:12,door:16,tank:14};
+const OWN={hull:0,wall:1,grate:2,frame:3,steel:4,dark:5,green:6,red:7,brass:8,teal:9,white:10,blue:11,wheel:12,door:16,port:18,tank:14};
 let ownTex=null;
 function ownAtlas(){
   if(ownTex)return ownTex;
@@ -53,6 +60,8 @@ function ownAtlas(){
     const bolt=Math.abs((t/(TAU/12)+99)%1-0.5)<0.17;let c=d>11.6?(d>12.6&&d<15&&bolt?[120,124,132]:[204,156,70]):d>10.8?[52,55,62]:[150,156,166];
     if(d<=10.8){const w=d>4.6&&d<6.3||(d<5&&(Math.abs(a)<1||Math.abs(b)<1));if(w)c=[222,176,84];else if(d<9.6&&d>8.8)c=[128,134,144];}
     return c.map(v=>v+q-(b>0?10:-6));},32);
+  fill(OWN.port,(x,y)=>{const a=x-15.5,b=y-15.5,d=Math.hypot(a,b),t=Math.atan2(b,a);if(d>15.7||d<10.7)return null; // the ring round the window, also two blocks wide
+    const bolt=d>12.6&&d<14.8&&Math.abs((t/(TAU/8)+99.5)%1-0.5)<0.1,q=(rnd()-0.5)*12;return (bolt?[120,124,132]:d<11.7?[120,84,40]:[204,156,70]).map(v=>v+q+(d>14.7?-26:0)-(b>0?10:-6));},32);
   ownTex=new THREE.CanvasTexture(cv);ownTex.magFilter=ownTex.minFilter=THREE.NearestFilter;ownTex.generateMipmaps=false;return ownTex;
 }
 // letters of three by five dots, a row is a digit from 0 to 7
@@ -122,11 +131,27 @@ function outTile(i,j,k,f){
   if(j===2&&f<4&&k>-13&&k<15&&!(f===1&&k>=2&&k<=8))return 'frame';
   return 'hull';
 }
+function bow(inn,out){
+  const N=[[1,0,0],[-1,0,0],[0,0,1],[0,0,-1],[0,1,0],[0,-1,0]],hard=(x,y,z)=>z<BOWZ?bowAt(x,y,z):solidAt(Math.floor(x+0.5),Math.floor(y),Math.floor(z)),fr=v=>v-Math.floor(v+1e-6),dot=(p,q)=>p[0]*q[0]+p[1]*q[1]+p[2]*q[2];
+  const face=(x,y,z,f)=>{ // 0 nothing to see there, else [picture, inside]
+    if(!hard(x,y,z))return 0;const n=N[f],a=x+n[0]*Q,b=y+n[1]*Q,c=z+n[2]*Q;if(z>BOWZ&&c>BOWZ||hard(a,b,c))return 0;
+    const room=c>-12&&Math.abs(a)<2.5&&b>1&&b<4;if(room&&z>-12)return 0;
+    if(room)return [b<2?'teal':'wall',1];if(z<-12&&c>TIP&&Math.hypot(a,b-WINY)<1)return ['steel',1];
+    return [f<4&&y>2&&y<3&&(f!==3||z>TIP+Q)?'frame':'hull',0];};
+  for(let z=TIP+Q/2;z<BOWZ+Q;z+=Q)for(let y=Q/2;y<5;y+=Q)for(let x=-3.5+Q/2;x<3.5;x+=Q)for(let f=0;f<6;f++){
+    const t=face(x,y,z,f);if(!t)continue;const [o,u,v]=SIDE[f],p=[x,y,z],same=n=>{const q=face(x+u[0]*Q*n,y+u[1]*Q*n,z+u[2]*Q*n,f);return q&&q[0]===t[0]&&q[1]===t[1];};
+    const cu=dot(p,u)+(u[0]?0.5:0),c0=fr(cu-Q/2),v0=fr(dot(p,v)-Q/2);if(c0>1e-3&&same(-1))continue; // the one before already covers it
+    let n=1;while(c0+n*Q<1-1e-3&&same(n))n++;
+    const O=o.map((w,m)=>p[m]+(w-0.5)*Q),at=(s,r)=>O.map((w,m)=>w+u[m]*s+v[m]*r),M=t[1]?inn:out;
+    M.put(t[0],f,[at(0,0),at(n*Q,0),at(n*Q,Q),at(0,Q)],[[c0,v0],[c0+n*Q,v0],[c0+n*Q,v0+Q],[c0,v0+Q]],HULLT);
+  }
+  inn.pic('port',2,[-1.275,WINY-1.275,-12],[1.275,WINY+1.275,-11.985],2);out.pic('port',3,[-1.325,WINY-1.325,TIP-0.015],[1.325,WINY+1.325,TIP],2);
+}
 const FURN=[]; // the boxes of the furniture one bumps into
 function shell(inn,out){
   const N=[[1,0,0],[-1,0,0],[0,0,1],[0,0,-1],[0,1,0],[0,-1,0]];
   for(let k=KA;k<=KB;k++)for(let j=-1;j<=JM;j++)for(let i=-IM;i<=IM;i++)if(solidAt(i,j,k))for(let f=0;f<6;f++){
-    const n=N[f],a=i+n[0],b=j+n[1],c=k+n[2];if(solidAt(a,b,c))continue;
+    const n=N[f],a=i+n[0],b=j+n[1],c=k+n[2];if(solidAt(a,b,c)||k<-12||k<BOWZ&&!hollow(a,b,c))continue;
     const [o,u,v]=SIDE[f],O=[i-0.5+o[0],j+o[1],k+o[2]],at=(s,t)=>O.map((w,m)=>w+u[m]*s+v[m]*t),in_=hollow(a,b,c),M=in_?inn:out;
     const occ=(s,t)=>solidAt(a+u[0]*s+v[0]*t,b+u[1]*s+v[1]*t,c+u[2]*s+v[2]*t)?1:0,ao=[[-1,-1],[1,-1],[1,1],[-1,1]].map(([s,t])=>{const p=occ(s,0),q=occ(0,t);return AOL[p&&q?0:3-p-q-occ(s,t)];});
     const tex=in_?inTile(i,j,k,f,a,b,c):outTile(i,j,k,f);M.glow=in_&&f===5&&j===4&&lampAt(i,k);
@@ -143,7 +168,6 @@ function furnish(M){ // everything that stands in the rooms; what is hard goes t
   // bridge: a desk under the big window, its screens lean back (they are put on later), the engine lever to the right of the seat
   B_(-2,1,-12,2,1.38,-11.3,'steel',DIM_,'3');b(-2,1.38,-12,2,1.66,-11.62,'dark',undefined,'3');b(-2,1.66,-12,2,1.94,-11.88,'dark',undefined,'3');hard(-2,1.38,-12,2,2,-11.7);
   b(-2,1.3,-11.34,2,1.4,-11.26,'frame');
-  b(-1.62,1.94,-12,1.62,2.04,-11.9,'brass');b(-1.62,2.94,-12,1.62,3.04,-11.9,'brass');for(const s of [-1,1])b(s*1.56-0.06,2.04,-12,s*1.56+0.06,2.94,-11.9,'brass'); // round the window
   chair(0,-10,[0,1]);B_(0.6,1,-10.6,0.95,1.5,-9.9,'steel',DIM_);b(0.58,1.5,-10.62,0.97,1.56,-9.88,'frame');
   B_(-2.5,1,-11,-2.08,3,-9.4,B.SHELF);b(-2.5,3,-11,-2.05,3.08,-9.4,B.SPLANK);
   b(-1.25,3.26,-9.62,1.25,4,-9.5,'dark');b(-1.29,3.2,-9.64,1.29,3.27,-9.48,'brass'); // the depth, for everybody
@@ -225,12 +249,12 @@ function part(light,mats,fn){const M=new Mesher(light);fn(M);return M.group(mats
 const TILT=-Math.PI/4,DESK=[0,1.4,-11.28];
 function deskScreen(w,h,x,sw,sh){const s=pixels(w,h);s.mesh=new THREE.Mesh(new THREE.PlaneGeometry(sw,sh),new THREE.MeshBasicMaterial({map:s.tex,fog:false}));s.mesh.position.set(x,0.43,0.006);return s;}
 function buildSub(){
-  materials();const g=new THREE.Group(),I=new Mesher(lamp),O=new Mesher(outside);shell(I,O);FURN.length=0;furnish(I);
+  materials();const g=new THREE.Group(),I=new Mesher(lamp),O=new Mesher(outside);shell(I,O);bow(I,O);FURN.length=0;furnish(I);
   // outside: fins, rudders, railing, periscope, ladder
   for(const s of [-1,1]){
     O.box(s<0?-5:3.5,2.5,-9,s<0?-3.5:5,3,-7,'hull');O.box(s<0?-5:4.75,2.44,-9.06,s<0?-4.75:5,3.06,-6.94,'frame');
     O.box(s<0?-3.5:1.5,2.25,15.5,s<0?-1.5:3.5,2.75,17.3,'hull');
-    for(const [z0,z1] of [[-12,-2],[5,15]]){for(let z=z0;z<=z1;z+=2)O.box(s*2.4-0.06,5,z-0.06,s*2.4+0.06,5.95,z+0.06,'steel');for(const y of [5.42,5.87])O.box(s*2.4-0.04,y,z0,s*2.4+0.04,y+0.08,z1,'steel');}
+    for(const [z0,z1] of [[-10,-2],[5,15]]){for(let z=z0;z<=z1;z+=2)O.box(s*2.4-0.06,5,z-0.06,s*2.4+0.06,5.95,z+0.06,'steel');for(const y of [5.42,5.87])O.box(s*2.4-0.04,y,z0,s*2.4+0.04,y+0.08,z1,'steel');}
     O.box(s*1.44-0.06,TOW,-1,s*1.44+0.06,TOW+0.12,4,'frame');for(const z of [-0.94,1.5,3.94])O.box(s*1.44-0.06,TOW,z-0.06,s*1.44+0.06,TOW+1,z+0.06,'steel');for(const y of [0.5,0.92])O.box(s*1.44-0.04,TOW+y,-1,s*1.44+0.04,TOW+y+0.08,4,'steel');
     O.box(s*0.9-0.25,5.2,-1.4,s*0.9+0.25,5.7,-1,'dark');O.pic('white',3,[s*0.9-0.18,5.27,-1.42],[s*0.9+0.18,5.63,-1.4]);
   }
@@ -241,7 +265,7 @@ function buildSub(){
   // the ladder inside hangs on the wall behind the galley and goes up through the shaft
   I.side(B.LADDER,3,[-0.5,1,1.96],[0.5,TOW,2],[1,1,1]);
   const inside=I.group(MATS.in),out=O.group(MATS.out),m={group:g,inside,outside:out,scr:{}};g.add(inside,out);
-  const glass=new THREE.Mesh(new THREE.BoxGeometry(3,1,0.1),MATS.glass);glass.position.set(0,2.5,-12.94);glass.renderOrder=3;g.add(glass);
+  const glass=new THREE.Mesh(new THREE.CircleGeometry(1.2,16),MATS.glass);glass.position.set(0,WINY,-12.6);glass.renderOrder=3;g.add(glass);
   // what moves: propeller, hatch, engine lever, helm, switch, the glow of the reactor
   m.prop=part(outside,MATS.out,M=>{for(let i=0;i<2;i++){const l=i?[-0.2,-1.6,0,0.2,1.6,0.19]:[-1.6,-0.2,0,1.6,0.2,0.19];M.box(...l,'brass');}M.box(-0.3,-0.3,-0.1,0.3,0.3,0.3,'frame');});m.prop.position.set(0,AXLE,18.5);out.add(m.prop);
   m.hinge=new THREE.Group();m.hinge.position.set(0,TOW,HATCH.z-0.5);m.hinge.add(part(outside,MATS.out,M=>{M.box(-0.5,0,0,0.5,0.1875,1,'wall',[0.7,0.74,0.8]);M.box(-0.25,0.1875,0.44,0.25,0.25,0.56,'brass');M.box(-0.06,0.1875,0.25,0.06,0.25,0.75,'brass');}));g.add(m.hinge);
@@ -271,7 +295,7 @@ function buildSub(){
   for(const x of RACKS){const M=new Mesher(lamp);M.pic('tank',3,[x-0.4,1.62,8.68],[x+0.4,2.7,8.74]);M.box(x-0.17,1.64,8.72,x+0.17,2.3,8.9,B.WOOLO);const q=M.group(MATS.in);inside.add(q);(m.tanks=m.tanks||[]).push(q);}
   // two beams of light, ahead and a little down
   m.beams=new THREE.Group();for(const q of [-1,1]){const c=new THREE.Mesh(new THREE.ConeGeometry(6,30,8,1,true),new THREE.MeshBasicMaterial({color:0xcfeaff,transparent:true,opacity:0.05,depthWrite:false,side:THREE.DoubleSide,blending:THREE.AdditiveBlending,fog:false}));c.position.set(0,0,-15);c.rotation.x=Math.PI/2;const h=new THREE.Group();h.add(c);h.position.set(q*0.8,4.62,-13.12);h.rotation.x=-0.12;h.rotation.y=-q*0.05;m.beams.add(h);
-    const L=(w,d,z,col,to)=>{const b=new THREE.Mesh(new THREE.BoxGeometry(w,w,d),new THREE.MeshBasicMaterial({color:col}));b.position.set(q*0.8,4.62,z);to.add(b);};L(0.5,0.3,-13.1,0x3a3f48,g);L(0.36,0.06,-13.26,0xeaf6ff,m.beams);} // the two lamps on the bow
+    const L=(w,d,z,col,to)=>{const b=new THREE.Mesh(new THREE.BoxGeometry(w,w,d),new THREE.MeshBasicMaterial({color:col}));b.position.set(q*0.8,4.62,z);to.add(b);};L(0.5,0.5,-12.3,0x3a3f48,g);L(0.36,0.06,-12.56,0xeaf6ff,m.beams);} // the two lamps on the bow
   g.add(m.beams);
   // the doors of the tubes: one to the room, one to the sea, water in between
   m.tubes=TUBEK.map((k,i)=>{
@@ -368,11 +392,11 @@ const COL=[],USE=[],AW=0.25;                     // a little slimmer aboard: the
     for(let x=i;x<=a;x++)for(let q=k;q<=c;q++)done.add(K(x,j,q));COL.push([i-0.5,j,k,a+0.5,j+1,c+1]);
   }
   furnish({box(){return this;},pic(){}});COL.push(...FURN);
-  COL.push([-1.5,2,-13,1.5,3,-12.85],[-1.5,TOW,-1,-1.38,TOW+1.5,4],[1.38,TOW,-1,1.5,TOW+1.5,4],[-1.5,TOW,-1,1.5,TOW+1.5,-0.88]); // glass, railing of the tower
+  COL.push([-1.5,TOW,-1,-1.38,TOW+1.5,4],[1.38,TOW,-1,1.5,TOW+1.5,4],[-1.5,TOW,-1,1.5,TOW+1.5,-0.88]); // railing of the tower
 }
 const LID=[-0.5,TOW,HATCH.z-0.5,0.5,TOW+0.19,HATCH.z+0.5];
 // for somebody in the water the boat is a solid thing; b[4] is how high its top is
-const OUTER=[[-3.5,1,-12,3.5,4,15],[-2.5,0,-13,2.5,5,15],[-2.5,1,-13,2.5,4,17],[-1.5,1,15,1.5,5,17],[-1.5,0,-15,1.5,1,17],[-1.5,1,17,1.5,4,18],[-1.5,-1,-10,1.5,0,13],[-1.5,5,-1,1.5,TOW,4]];
+const OUTER=[[-3.5,1,-12,3.5,4,15],[-2.5,0,-13,2.5,5,15],[-2.5,1,-13,2.5,4,17],[-1.5,1,15,1.5,5,17],[-1.5,1,-13.3,1.5,4,-13],[-1.5,0,-13,1.5,1,17],[-1.5,1,17,1.5,4,18],[-1.5,-1,-10,1.5,0,13],[-1.5,5,-1,1.5,TOW,4]];
 const overlaps=(b,x,y,z,w,h)=>x+w>b[0]&&x-w<b[3]&&y+h>b[1]&&y<b[4]&&z+w>b[2]&&z-w<b[5];
 const solidsOf=s=>{const k=(s.hatch>0.5?1:0)|(s.bath>0.5?2:0),c=s.cols||(s.cols=[]);return c[k]||(c[k]=[...COL,...(k&1?[]:[LID]),...(k&2?[]:[BDOOR])]);};
 const blocked=(l,x,y,z)=>l.some(b=>overlaps(b,x,y,z,AW-1e-4,PH-1e-4));
@@ -408,7 +432,7 @@ function scan(){ // look through the saved boats, once a second
     }
   }
 }
-function dropSub(n){const s=SUBS.get(n);if(!s)return;if(me&&me.n===n)leave();if(s.m){G.scene.remove(s.m.group);s.m.group.traverse(o=>{if(o.geometry)o.geometry.dispose();});for(const k in s.m.scr)s.m.scr[k].tex.dispose();}SUBS.delete(n);}
+function dropSub(n){const s=SUBS.get(n);if(!s)return;if(me&&me.n===n){const deep=inside();leave();if(deep&&!(s.over>0||s.boomT))P.y=Math.max(P.y,WL-1);}if(s.m){G.scene.remove(s.m.group);s.m.group.traverse(o=>{if(o.geometry)o.geometry.dispose();});for(const k in s.m.scr)s.m.scr[k].tex.dispose();}SUBS.delete(n);}
 const crew=s=>[...G.REM.values()].filter(r=>r.j&&r.j.n===s.n&&r.dim===0&&!r.dead);
 function aboard(s){const l=crew(s).map(r=>({id:r.id,st:r.j.st,act:r.active}));if(me&&me.n===s.n)l.push({id:G.MYID,st:me.st,act:G.active});return l;}
 function captainOf(s){ // whose computer sails it
@@ -943,7 +967,7 @@ function walk(dt){ // instead of the usual walking, true if it is done
   if(!on||!me)return false;
   const s=SUBS.get(me.n);
   if(gone(s))return false;
-  const inn=inside(),k=G.keys;if(P.fly){if(inn||me.st)P.fly=false;else{leave();return false;}}
+  const inn=inside(),k=G.keys;if(P.fly){if((inn||me.st)&&!G.spec)P.fly=false;else{leave();return false;}}
   if(flooded()||(inn&&foul(s))){if(!breathe(dt))G.choke(dt);}else G.calm(dt);
   if(isTube(me.st))return crawl(s,dt);
   if(me.st){
@@ -994,7 +1018,7 @@ function pushOut(s,o,w,h,climb){ // o: {x,y,z} in the world; true: on top of the
   if(moved)[o.x,o.y,o.z]=toWorld(s,x,y,z);return moved;
 }
 function after(dt){ // after the usual walking and swimming
-  if(!on||me||G.DIM!==0||G.dead)return;
+  if(!on||me||G.DIM!==0||G.dead||G.spec)return;
   for(const s of SUBS.values()){
     if(Math.hypot(s.x-P.x,s.z-P.z)>30||Math.abs(s.y+4-P.y)>16)continue;
     if(swimIn(s))return;
@@ -1173,32 +1197,21 @@ function roomAt(x,z,yaw){ // is it deep enough under the whole boat?
 function nearestDeep(){ // rough: the map of the land is asked every 80 blocks, further and further out
   for(let r=80;r<=8000;r+=r<1600?80:160){const n=Math.max(8,Math.round(r*TAU/(r<1600?160:420)));for(let i=0;i<n;i++){const a=i/n*TAU,x=P.x+Math.cos(a)*r,z=P.z+Math.sin(a)*r;if(G.roughHeight(Math.round(x),Math.round(z))<G.SEA-30&&deepAt(x,z,24))return {x,z,r};}}return null;
 }
-// ---- the harbour: a boat that belongs to nobody always waits at the pier where everyone begins ----
-let portT=0;const PORTN=[1044,1045,1046,1047,1048,1049];
-function unused(s){ // as it came: nobody in it or on it, nothing in the lockers
-  if(!G.settled()||!PORTN.includes(s.n)||s.rods||s.fuel<0.97||aboard(s).length||[P,...G.REM.values()].some(r=>(r===P||r.dim===0&&!r.dead)&&Math.hypot(r.x-s.x,r.z-s.z)<21&&Math.abs(toLocal(s,r.x,r.y,r.z)[0])<3.2))return false;
-  for(let i=0;i<BOXN;i++){const c=boxOf(s,i);if(G.NET.chunk(3,c.x,c.z))for(let q=0;q<27;q++)if(G.boxGet(c,q))return false;}
-  return true;
-}
-function harbour(){ // once a second
-  const p=G.port,near=(x,z,r)=>Math.hypot(x-p.boat[0],z-p.boat[1])<r;if(G.DIM!==0||G.dead||!near(P.x,P.z,150)){portT=0;return;}
-  const first=!G.REM.size||![...G.REM.values()].some(r=>r.dim===0&&r.active&&near(r.x,r.z,150)&&r.id<G.MYID),all=[...SUBS.values()];
-  // somebody brings one back: the spare one that nobody used makes room
-  if(first){const q=all.filter(s=>near(s.x,s.z,6)&&unused(s)).sort((a,b)=>b.n-a.n)[0];if(q&&all.some(o=>o!==q&&near(o.x,o.z,aboard(o).length?140:42))){wr(q.n,0,0);dropSub(q.n);portT=0;return;}}
-  if(all.some(s=>near(s.x,s.z,200))){portT=0;return;} // the last one is still about
-  portT++;if(portT<(G.settled()?5:25))return; // first see whether there is one
-  const l=[...G.REM.values()].filter(r=>r.dim===0&&r.active&&near(r.x,r.z,150));if(l.some(r=>r.id<G.MYID))return; // one of us does it
-  let n=PORTN.find(n=>!rd(n,0)),old=null;
-  if(n===undefined){ // all of them are out: the one that lies about farthest from everybody comes back, with all that is in it
-    const far=s=>Math.min(Math.hypot(s.x-P.x,s.z-P.z),...[...G.REM.values()].map(r=>r.dim===0?Math.hypot(s.x-r.x,s.z-r.z):1e9));
-    old=PORTN.map(n=>SUBS.get(n)).filter(s=>s&&!aboard(s).length&&!(s.over>0)&&far(s)>300).sort((a,b)=>far(b)-far(a))[0];if(!old)return;n=old.n;
-  }else emptyBoxes(n);
-  portT=0;const q={n,x:p.boat[0],y:TOP,z:p.boat[1],yaw:((p.boat[2]%TAU)+TAU)%TAU,fuel:1,o2:1,light:false,rods:old?old.rods:0,rack:old?old.rack:[TANKS,TANKS,TANKS,TANKS]};
-  if(old)Object.assign(old,{x:q.x,y:q.y,z:q.z,yaw:q.yaw,vx:0,vy:0,vz:0,yawV:0,thr:0,fuel:1,o2:1,light:false});
-  saveSub(q);wrBig(n,1,0);for(let i=0;i<16;i++)wr(n,32+i,0);wr(n,0,1);scan();
+// ---- the harbour: a boat only comes to the pier when somebody asks for it with /sub reset ----
+const PORTN=[1044,1045,1046,1047,1048,1049];let resetT=-1e9;
+const holdsAny=n=>{for(let i=0;i<BOXN;i++){const c=boxOf({n},i);if(G.NET.chunk(3,c.x,c.z))for(let q=0;q<27;q++)if(G.boxGet(c,q))return true;}return false;};
+function reset(){ // every submarine of the world goes, one new one that belongs to nobody lies at the pier
+  scan();const p=G.port,all=[];for(let n=0;n<1050;n++)if(rd(n,0))all.push(n);
+  const full=all.filter(holdsAny).length,who=[...SUBS.values()].flatMap(s=>crew(s).map(r=>r.name)),t=performance.now();
+  if((full||who.length)&&t-resetT>20000){resetT=t;G.toast((who.length?who.join(', ')+(who.length>1?' are':' is')+' aboard. ':'')+(full?'There are things in the chests of '+(full>1?full+' submarines':'a submarine')+', they would be gone. ':'')+'Type /sub reset again to do it');return;}
+  resetT=-1e9;const n=PORTN.find(n=>!all.includes(n))||PORTN[0]; // a new number if there is one: nobody aboard an old boat is taken along
+  for(const o of all){emptyBoxes(o);wr(o,0,0);dropSub(o);}emptyBoxes(n);
+  const q={n,x:p.boat[0],y:TOP,z:p.boat[1],yaw:((p.boat[2]%TAU)+TAU)%TAU,fuel:1,o2:1,light:false,rods:0,rack:[TANKS,TANKS,TANKS,TANKS]};
+  saveSub(q);wrBig(n,1,0);for(let i=0;i<16;i++)wr(n,32+i,0);wr(n,0,1);scan();G.toast('One new submarine lies at the pier'+(all.length?', the '+(all.length>1?all.length+' others are':'other one is')+' gone':''));
 }
 const mySub=()=>[...SUBS.values()].find(s=>s.own===owner());
-function command(){
+function command(p){
+  if(p&&(p[1]||'').toLowerCase()==='reset'){reset();return;}
   scan();const s=mySub();
   if(s){const d=Math.hypot(s.x-P.x,s.z-P.z);if(me&&me.n===s.n)G.toast('You are aboard your submarine');else G.toast('Your submarine: '+G.toward(s.x,s.z)+(depthOf(s)>0?', '+depthOf(s)+' m deep':', at the surface')+(d<60&&surfaced(s)?'. Swim to it and climb on':''));return;}
   if(G.DIM!==0){G.toast('There is no sea here');return;}
@@ -1236,7 +1249,7 @@ function engine(){ // the hum you hear and feel aboard
 let creakT=8,tint=0;
 function tick(dt){ // first thing in a frame
   if(!on)return;
-  scanT-=dt;if(scanT<=0){scanT=1;scan();harbour();readMarks();search();}
+  scanT-=dt;if(scanT<=0){scanT=1;scan();readMarks();search();}
   if(me)gone(SUBS.get(me.n));
   moveSubs(dt);floatOff();
   {const s=me&&SUBS.get(me.n);if(s){sweep(s,dt);if((flushT-=dt)<=0){flushT=10;if(s.mine)flush();else dirty.clear();}}}
@@ -1258,7 +1271,7 @@ function frame(dt){ // last thing before the picture is drawn
   if(MATS){const al=s&&s.over>0?0.5+0.5*Math.sin(s.over*TAU):0,r=1-0.22*tint,g=(1-0.62*tint)*(1-0.7*al),b=(1-0.66*tint)*(1-0.7*al);for(const k in MATS.in)MATS.in[k].color.setRGB(r,g,b);}
   if(s&&s.ah&&s.ah.warn&&me.st===1){if((s.ah.beep-=dt)<=0){s.ah.beep=0.9;SND.tone({f:880,dur:0.09,vol:0.12,type:'square',filter:2400});}}
   if(MATS){const bm=beam()||0,c=Math.max(G.light*Math.max(0.16,Math.exp(-Math.max(0,WL-P.y-6)/40)),0.7*bm);for(const k in MATS.out)MATS.out[k].color.setScalar(c);}
-  if((hintT-=dt)<=0){hintT=0.1;aim=!G.playing||G.busy?null:me?aimed():aimedSea();const t=me&&isTube(me.st)&&s&&!G.busy?tubeText(s):aim?(typeof aim.t==='function'?aim.t(s):aim.t):'';const v=me&&me.st===16&&!G.busy,c=(me&&me.st===7&&!G.busy)||v,u=v?(G.touch?'Tap or two fingers: zoom':'Wheel: zoom    SHIFT: leave'):c?chartHelp():t;if(hint.textContent!==u)hint.textContent=u;hint.style.top=c?'92%':'56%';hint.style.display=u?'block':'none';xh.style.visibility=me&&(me.st===7||me.st===16)?'hidden':'';}
+  if((hintT-=dt)<=0){hintT=0.1;aim=!G.playing||G.busy||G.spec?null:me?aimed():aimedSea();const t=me&&isTube(me.st)&&s&&!G.busy?tubeText(s):aim?(typeof aim.t==='function'?aim.t(s):aim.t):'';const v=me&&me.st===16&&!G.busy,c=(me&&me.st===7&&!G.busy)||v,u=v?(G.touch?'Tap or two fingers: zoom':'Wheel: zoom    SHIFT: leave'):c?chartHelp():t;if(hint.textContent!==u)hint.textContent=u;hint.style.top=c?'92%':'56%';hint.style.display=u?'block':'none';xh.style.visibility=me&&(me.st===7||me.st===16)?'hidden':'';}
   if(inn){ // no fish, things or rain in the rooms
     G.rainOff();for(const e of G.swimmers()){const [x,y,z]=toLocal(s,e.x,e.y,e.z);if(inHull(x,y,z)||(Math.abs(x)<3.6&&y>0&&y<5.2&&z>-15&&z<18))e.group.visible=false,e.subHid=true;else if(e.subHid){e.subHid=false;e.group.visible=true;}}
   }
@@ -1288,6 +1301,6 @@ return {
   tick,walk,after,frame,act,seat,send,onPlayer,onEvent,save,
   inside:deepInside,scope,self,seated:()=>on&&!!me&&!!me.st,aboard:()=>on&&!!me,
   light(l){return deepInside()&&!scoping()?0.86-0.3*tint:l;},
-  test:{SUBS,clash,unused,places,echoes,get marks(){return MARKS;},get me(){return me;},get want(){return want;},toWorld,toLocal,inHull,captainOf,aboard,depthOf,saveSub,readSub,TOP,WL,COL,SEAT,board,leave,sit,standUp,toggleHatch,scan,mySub,rock,roomAt,nearestDeep,aimed,aimedSea,scoping,lens,SEATS,TUBES,TOW,HATCH,askTube,fromSea,solidsOf,blocked,known,flush,INK,RAYS,ZOOM,CW,CH,viewAt,addMark,get marks(){return MARKS;},get todo(){return todo.length;},get aim(){return aim;},breathe,ores,mined,boxOf,power,lungs,setOver,TANKS,rackClick,reactor,stove,bunk,lights,get cook(){return cook;}}
+  test:{SUBS,clash,reset,places,echoes,get marks(){return MARKS;},get me(){return me;},get want(){return want;},toWorld,toLocal,inHull,captainOf,aboard,depthOf,saveSub,readSub,TOP,WL,COL,SEAT,board,leave,sit,standUp,toggleHatch,scan,mySub,rock,roomAt,nearestDeep,aimed,aimedSea,scoping,lens,SEATS,TUBES,TOW,HATCH,askTube,fromSea,solidsOf,blocked,known,flush,INK,RAYS,ZOOM,CW,CH,viewAt,addMark,get marks(){return MARKS;},get todo(){return todo.length;},get aim(){return aim;},breathe,ores,mined,boxOf,power,lungs,setOver,TANKS,rackClick,reactor,stove,bunk,lights,get cook(){return cook;}}
 };
 });

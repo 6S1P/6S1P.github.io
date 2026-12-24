@@ -399,6 +399,16 @@ const isRail=t=>t>=RAIL&&t<=PRAIL+1,isSign=t=>t>=SIGN&&t<SIGN+4,RAILUP=[[0,0,0,1
 const signOnWall=(t,x,y,z)=>isOpaque(getBlock(x+HD[t-SIGN][0],y,z+HD[t-SIGN][1])); // a sign hangs on the block behind it if there is one
 const isLadder=t=>(t>=LADDER&&t<LADDER+4)||isVine(t); // what you can climb
 const isDoor=t=>(t>=DOORB&&t<DOORT+8)||(t>=IDOORB&&t<IDOORT+8);
+// Two doors side by side are a pair: the right one has its hinge on the right, so both open outwards from the middle. Nothing is stored for it, the neighbours tell.
+const DOORS=[]; // facing*4 + open*2 + hinge on the right; the 8th number: on which sides the picture is turned round, so that the handle is never at the hinge
+for(let d=0;d<4;d++)for(let o=0;o<2;o++)for(let r=0;r<2;r++){
+  let b=o?r?[13/16,0,0,1,1,1]:[0,0,0,3/16,1,1]:[0,0,13/16,1,1,1],h=[r,1];for(let i=0;i<d;i++){b=[1-b[5],b[1],b[0],1-b[2],b[4],b[3]];h=[1-h[1],h[0]];}
+  const [x,z]=h;DOORS.push([[...b,undefined,(b[3]-b[0]>0.5?0:(1-z>0.5?1:0)|(z>0.5?2:0))|(b[5]-b[2]>0.5?0:(x>0.5?4:0)|(1-x>0.5?8:0))]]);
+}
+function doorShape(t,x,y,z){
+  const b=t>=IDOORT?IDOORT:t>=IDOORB?IDOORB:t>=DOORT?DOORT:DOORB,d=t-b>>1,[a,c]=HD[(d+3)&3];let n=0;while(n<7){const q=getBlock(x+a*(n+1),y,z+c*(n+1))-b;if(q<0||q>7||q>>1!==d)break;n++;}
+  return DOORS[d*4+(t-b&1)*2+(n&1)];
+}
 const doorTop=t=>(t>=DOORT&&t<DOORT+8)||(t>=IDOORT&&t<IDOORT+8);
 const isTrap=t=>t>=TRAP&&t<TRAP+16,isGate=t=>t>=GATE&&t<GATE+8,isSkull=t=>t>=SKULL&&t<SKULL+4,tall=t=>t===FENCE||(isGate(t)&&!(t&1)); // tall: nobody jumps over it
 const isWire=t=>t===WIRE||t===WIRE+1;
@@ -419,6 +429,7 @@ function boxesAt(t,x,y,z){                       // null for a full cube
     const o=[[7*u,0,7*u,9*u,1,9*u]];for(let d=0;d<4;d++)if(l[d]){const b=[7*u,0,7*u,9*u,1,9*u];if(d===0){b[2]=0;b[5]=7*u;}else if(d===1){b[3]=1;b[0]=9*u;}else if(d===2){b[5]=1;b[2]=9*u;}else{b[0]=0;b[3]=7*u;}o.push(b);}
     return o;
   }
+  if(isDoor(t))return doorShape(t,x,y,z);
   if(t!==FENCE)return SHP[t]||null;
   const o=[SHP[FENCE][0]],u=1/16;
   for(let d=0;d<4;d++){
@@ -1472,7 +1483,7 @@ function boxFace(S,q,f,ti,ox,oy,oz,sh){
   const tc=ti&7,tr=ti>>3,base=S.p.length/3;
   for(let i=0;i<4;i++){
     const c=FACES[f].c[i],x=c[0]?q[3]:q[0],y=c[1]?q[4]:q[1],z=c[2]?q[5]:q[2];
-    const u=f===0?1-z:f===1?z:f===3?1-x:x,v=f<4?y:f===4?1-z:z;
+    const w=f===0?1-z:f===1?z:f===3?1-x:x,u=q[7]>>f&1?1-w:w,v=f<4?y:f===4?1-z:z;
     S.p.push(ox+x,oy+y,oz+z);
     S.u.push(tc*0.125+UVPAD+u*(0.125-2*UVPAD),1-(tr+1)*ROWV+UVPADV+v*(ROWV-2*UVPADV));
     S.c.push(sh,sh,sh);
@@ -4883,16 +4894,17 @@ function updatePlayer(dt){
   const ml=Math.hypot(mx,mz);
   if(ml>1){mx/=ml;mz/=ml;}
 
+  if(spec){P.fly=true;P.y=Math.max(-8,Math.min(WH+80,P.y));}
   const wx=Math.floor(P.x),wzz=Math.floor(P.z);
   const fb1=getBlock(wx,Math.floor(P.y+(P.swim?0.25:0.4)),wzz);
   const fb2=getBlock(wx,Math.floor(P.y+(P.swim?0.5:1.2)),wzz);
-  inWater=isFluid(fb1)||isFluid(fb2);
+  inWater=!spec&&(isFluid(fb1)||isFluid(fb2));
 
   if(!keys.KeyW&&!joyRun)sprintLatch=false;
   const shift=keys.ShiftLeft||keys.ShiftRight,sneak=sneaking();
   const sprint=(shift||sprintLatch)&&!P.fly&&!inWater&&!sneak&&(food>6||!survival)&&(mx||mz);
   P.down=sneak;const fb0=getBlock(wx,Math.floor(P.y+0.05),wzz),inScaf=fb1===SCAF||fb0===SCAF,onLad=!P.fly&&(isLadder(fb1)||isLadder(fb0)||inScaf);
-  let sp=P.fly?14:(sprint?6.8:4.3);
+  let sp=spec?specV:P.fly?14:(sprint?6.8:4.3);
   if(inWater&&!P.fly)sp*=0.55;
   if(sneak||eatT>0||bowT>0)sp*=sneak?0.3:0.4;
   const web=!P.fly&&(fb1===WEB||fb2===WEB||getBlock(wx,Math.floor(P.y+0.05),wzz)===WEB);
@@ -4930,7 +4942,7 @@ function updatePlayer(dt){
   }else if(P.lev>0&&!P.fly){
     P.lev-=dt;P.vy+=(1.8-P.vy)*(1-Math.exp(-6*dt));
   }else if(P.fly){
-    const ty=(keys.Space?12:0)+(shift?-12:0);
+    const up=spec?specV*0.86:12,ty=(keys.Space?up:0)+(shift?-up:0);
     P.vy+=(ty-P.vy)*(1-Math.exp(-10*dt));
   }else if(swimming){
     const y=P.y+0.5,top=!isWaterAny(getBlock(wx,Math.floor(y+0.12),wzz)); // at the surface: a little leap, if one is fast enough
@@ -4956,10 +4968,10 @@ function updatePlayer(dt){
   const wasGround=P.onGround;
   P.onGround=false;P.hitWall=false;
   const edge=sneak&&wasGround,px=P.x,pz=P.z,stepUp=wasGround||inWater;
-  P.x+=P.vx*dt;collide(P,PW,P.h,0,P.vx*dt,stepUp);
+  P.x+=P.vx*dt;if(!spec)collide(P,PW,P.h,0,P.vx*dt,stepUp);
   if(edge&&!bodyHits(P.x,P.y-0.6,P.z,PW,P.h)){P.x=px;P.vx=0;} // sneaking never walks off an edge
   const hv=P.glide?Math.hypot(P.vx,P.vz):0;
-  P.z+=P.vz*dt;collide(P,PW,P.h,2,P.vz*dt,stepUp);
+  P.z+=P.vz*dt;if(!spec)collide(P,PW,P.h,2,P.vz*dt,stepUp);
   if(P.glide){ // flying into a wall hurts
     const lost=Math.max(P.gv||0,hv)-Math.hypot(P.vx,P.vz);P.gv=Math.hypot(P.vx,P.vz);
     if(P.hitWall&&lost>8){const d=Math.floor(lost/2-3);if(d>0){iframe=0;damagePlayer(d,undefined,undefined,true);SND.noise({f:300,q:0.8,dur:0.2,vol:0.4});}}
@@ -4968,7 +4980,7 @@ function updatePlayer(dt){
   if(sprint||inWater)tire(Math.hypot(P.x-px,P.z-pz)*(sprint?0.1:0.01));
   if(inWater&&keys.Space&&P.hitWall&&!(swimming&&isWaterAny(getBlock(wx,Math.floor(P.y+1.4),wzz))))P.vy=Math.max(P.vy,6.4); // hop out of water
   const vyBefore=P.vy;
-  const my=(P.vy+half)*dt;P.y+=my;collide(P,PW,P.h,1,my);
+  const my=(P.vy+half)*dt;P.y+=my;if(!spec)collide(P,PW,P.h,1,my);
   if(!P.onGround&&P.vy<=0&&P.vy>-1.5&&!P.fly&&(bodyHits(P.x,P.y-0.012,P.z,PW,P.h)||(!P.down&&Math.abs(P.y-Math.round(P.y))<0.012&&getBlock(Math.floor(P.x),Math.round(P.y)-1,Math.floor(P.z))===SCAF)))P.onGround=true; // standing, even if this frame was too short to touch down
   if(P.y<-16&&!dead){
     if(survival&&!P.fly){iframe=0;damagePlayer(1000,undefined,undefined,true);}
@@ -5538,7 +5550,7 @@ function dolSplash(m,dt){ // what one hears and sees of it, on every computer
 function dolFriend(m){ // the nearest one it likes to be with: who swims, rows, or sails in a submarine; [x, y, z, kind, id]
   let best=null,bd=m.pal?70:38;
   const see=(o,sub,boat,id)=>{const d=Math.hypot(o.x-m.x,o.y-m.y,o.z-m.z)-(m.pal===id?100:0);if(d<bd&&(sub||boat||wetAt(o.x,o.y+0.3,o.z))){bd=d;best=[o.x,o.y,o.z,sub?2:boat?1:0,id];}};
-  if((playing||invOpen)&&!dead)see(P,!!modHook('aboard'),!!riding,MYID);
+  if((playing||invOpen)&&!dead&&!spec)see(P,!!modHook('aboard'),!!riding,MYID);
   for(const r of REM.values())if(r.dim===DIM&&r.active&&!r.dead)see(r,r_aboard(r),!r_aboard(r)&&!wetAt(r.x,r.y+0.6,r.z)&&wetAt(r.x,r.y-0.6,r.z),r.id);
   return best;
 }
@@ -9602,6 +9614,7 @@ function looseArrow(){
 function eatCrumbs(it){blockParticles(P.x-Math.sin(yaw)*0.5-0.5,P.y+1.1,P.z-Math.cos(yaw)*0.5-0.5,it);}
 function updateActions(dt){
   punchCd-=dt;gunT-=dt;
+  if(spec){tapPlace=tapMine=false;resetMining();return;}
   if(modHook('act',tapPlace,tapMine)){const f=FOOD[heldT()]||heldT()===MILK;tapPlace=tapMine=false;resetMining();if(placeHeld&&f)useItem(dt,false);else eatT=0;return;}
   const first=tapPlace;tapPlace=false;
   if(first||placeHeld)useItem(dt,first);
@@ -10135,8 +10148,8 @@ const AMBI=(()=>{
 // A slot is null or {t:item, n:count, d:wear}. 0-8 is the hotbar. Creative and survival each have their own 36 slots.
 const mk=(t,n,d,e)=>{const s={t,n:n||1,d:d||0};if(e)s.e=e;return s;}; // e: enchantments
 const INVS=[Array(36).fill(null),Array(36).fill(null)],ARMOR=[null,null,null,null,null]; // the fifth is the shield
-[GRASS,DIRT,STONE,COBBLE,PLANKS,LOG,LEAVES,GLASS,BRICK].forEach((t,i)=>INVS[0][i]=mk(t));
 let SL=INVS[1],sel=0;
+let spec=false,specV=14;const NOTHING=Array(36).fill(null); // only watching: flies through everything, carries and touches nothing, nobody sees one
 const heldT=()=>SL[sel]?SL[sel].t:AIR;
 const countOf=t=>SL.reduce((a,s)=>a+(s&&s.t===t?s.n:0),0);
 function room(t){let n=0;for(const s of SL)n+=!s?maxStack(t):s.t===t?Math.max(0,maxStack(t)-s.n):0;return n;}
@@ -10875,7 +10888,7 @@ function updateMap(dt){
   for(const r of REM.values())if(r.flag)flag(r.flag,css(lookVal(r.code,3)),r.name);
   if(FLAG)flag(FLAG,css(lookVal(myLook,3)),'Your flag '+Math.round(Math.hypot(FLAG.x-P.x,FLAG.z-P.z))+'m');
   const who=(x,z,w,c,n)=>{const X=Math.max(12,Math.min(W-12,sx(x))),Y=Math.max(12,Math.min(H-30,sy(z)));q.save();q.translate(X,Y);q.rotate(-w);q.beginPath();q.moveTo(0,-11);q.lineTo(8,9);q.lineTo(0,5);q.lineTo(-8,9);q.closePath();q.fillStyle=c;q.fill();q.lineWidth=2;q.strokeStyle='#000';q.stroke();q.restore();mapText(q,n,X,Y+21);};
-  for(const r of REM.values())if(r.dim===0)who(r.x,r.z,r.yaw,css(lookVal(r.code,3)),r.name);
+  for(const r of REM.values())if(r.dim===0&&!r.dead)who(r.x,r.z,r.yaw,css(lookVal(r.code,3)),r.name);
   who(P.x,P.z,yaw,'#ffffff',Math.hypot(P.x-s0.x,P.z-s0.z)*Z<24?'':'You');
   q.strokeStyle='rgba(255,255,255,.8)';q.lineWidth=1;q.beginPath();q.moveTo(W/2-7,H/2+0.5);q.lineTo(W/2+7,H/2+0.5);q.moveTo(W/2+0.5,H/2-7);q.lineTo(W/2+0.5,H/2+7);q.stroke();
   q.fillStyle='rgba(8,10,16,.72)';q.fillRect(0,0,W,30);
@@ -10998,8 +11011,10 @@ function slotClick(k,btn,shift,s){
 }
 function uiMouse(x,y,btn,shift){
   const el=document.elementFromPoint(x,y);
+  if(el===bagQ){bagQ.focus();return;}
+  if(document.activeElement===bagQ){bagQ.blur();if(isTouch)noKeys();}
   if(!el)return;
-  const s=el.closest('[data-k]'),r=el.closest('[data-r]');
+  const s=el.closest('[data-k]'),r=el.closest('[data-r]'),tb=el.closest('[data-tab]');if(tb){setBag(+tb.dataset.tab);return;}
   const tr=el.closest('[data-tr]'),en=el.closest('[data-en]');
   if(tr){doTrade(+tr.dataset.tr,shift);invChanged();return;}
   if(en){doEnchant(+en.dataset.en);return;}
@@ -11030,6 +11045,51 @@ function fillRecipe(r,shift){ // recipe book: lays the ingredients out; shift cr
   SND.tone({f:520,dur:0.05,vol:0.12,type:'square',filter:1500});
   invChanged();
 }
+// ---- the bag of those who build freely: sorted into tabs, with a search. A thing that is in no list lands in the last tab ----
+const BAG=[['Building',BRICK,'3 9 16 15 14 416 11 18 12 8 417 418 763 764 770 784 474 475 5 35 46 761 762 472 473 747-749 887 745 746 485 453-455 250 50 248 10 408 409 19-21 462 719 709-713 106-108 419-423 785 795 805 815 825 835 845 109 113 117 424-428 787 797 807 817 827 837 847 105 400 384 286 327 101 871'],
+  ['Colours',WOOLR,'25-34 429-448 872-881 357-365'],
+  ['Nature',GRASS,'1 45 2 4 17 13 22 7 23 41-44 141 708 484 461 1000 6 47 765 766 121 122 767 768 38-40 450 783 769 597 37 24 620 614 615 465 466 140 638 415 888 890-912 459 469 49 251 470 471 476-483 36 744 750 753'],
+  ['Home',CHEST,'65 449 760 452 704 637 66 72 77 73 463 464 139 867 138 255 254 410 628 646 467 491-496 468 855 859 694 244 411'],
+  ['Redstone and travel',REDST,'323 142 143 756 157 167 147 178 179 666 658 690 751 203 215 451 456-458 48 717 241 242 330 71'],
+  ['Tools and fighting',292,'290-309 372-376 310-321 497-500 377-380 345 284 285 382 366 506 1057 1056 67 325 333 281-283 505 1047 1049 1050 329 331 332 326 1053 1052 1058 371 288 70 1054'],
+  ['Food and potions',APPLE,'269 328 270 273-280 1041 1042 334-337 1060-1067 1026-1030 1034-1036 621 1037 1039 1040 1043 268 1033 341 346-355'],
+  ['Materials',GEM,'256-267 271 272']].map(([name,icon,l])=>({name,icon,l:l.split(' ').flatMap(s=>{const [a,b]=s.split('-').map(Number);return range(a,(b||a)-a+1);})}));
+{const all=new Set(INV_BLOCKS),had=new Set();for(const b of BAG)b.l=b.l.filter(t=>all.has(t)&&!had.has(t)&&had.add(t));BAG[BAG.length-1].l.push(...INV_BLOCKS.filter(t=>!had.has(t)));}
+const HAN={};for(const s of ('Grass=草方块 草地|Dirt=泥土|Stone=石头|Sand=沙子|Gravel=沙砾 砂砾|Snow=雪 雪块|Ice=冰|Water=水|Lava=岩浆 熔岩|Log=橡木原木 木头|Birch Log=白桦原木 木头|Spruce Log=云杉原木 木头|Jungle Log=丛林原木 木头|Cherry Log=樱花原木 木头|Leaves=橡树树叶 叶子|Planks=橡木木板|Plank=橡木|Cobblestone=圆石 鹅卵石|Mossy Cobble=苔石 圆石|Stone Bricks=石砖|Stone Brick=石砖|Sandstone=砂岩|Chiseled Sandstone=雕纹砂岩|Brick=砖块 红砖|Glass=玻璃|Glowstone=荧石 萤石|Iron Block=铁块|Gold Block=金块|Diamond Block=钻石块|Obsidian=黑曜石|Bedrock=基岩|Pumpkin=南瓜|Cactus=仙人掌|Tall Grass=草丛 高草|Poppy=虞美人 红花|Dandelion=蒲公英 黄花|Cornflower=矢车菊 蓝花|Ore=矿石|Coal=煤炭|Coal Ore=煤矿石|Torch=火把|Bed=床|Flint & Steel=打火石|Eye of Ender=末影之眼|Boat=船 小船|Dry Grass=干草地 草方块|TNT=TNT 炸药|Netherrack=下界岩 地狱岩|End Stone=末地石|'+
+ 'White=白色|Red=红色|Orange=橙色|Yellow=黄色|Green=绿色|Cyan=青色|Blue=蓝色|Purple=紫色|Pink=粉红色 粉色|Black=黑色|Wool=羊毛|Carpet=地毯|Stained Glass=染色玻璃 彩色玻璃|Banner=旗帜|Dye=染料|Kelp=海带|Tube Coral=管珊瑚|Brain Coral=脑纹珊瑚|Bubble Coral=气泡珊瑚|Fire Coral=火珊瑚|Horn Coral=鹿角珊瑚|Fan=扇|Block=块|Black Smoker=黑烟囱 热泉|Magma Block=岩浆块|Tube Worms=管虫|Glow Coral=发光珊瑚|Violet=紫罗兰色|Sea Anemone=海葵|Sea Whip=海鞭|Sulfur Crust=硫磺壳|Bone Block=骨块|Deep-Sea Ooze=深海软泥|Glowing Polyps=发光水螅|Rose=玫红|Deep Coral=深海珊瑚|Spear Gun=鱼枪|Uranium Ore=铀矿石|Diving Tank=潜水氧气瓶|Uranium=铀|Tuff Bricks=凝灰岩砖|Heavy Core=沉重核心|Lectern=讲台|Scaffolding=脚手架|Painting=画|Armour Stand=盔甲架|'+
+ 'Birch=白桦木|Spruce=云杉木|Jungle=丛林木|Cherry=樱花木|Bamboo=竹 竹子|Crimson=绯红木|Warped=诡异木|Bamboo Planks=竹板 竹木板|Bamboo Mosaic=竹马赛克|Sapling=橡树树苗|Birch Sapling=白桦树苗|Spruce Sapling=云杉树苗|Jungle Sapling=丛林树苗|Cherry Sapling=樱花树苗|Spruce Leaves=云杉树叶 叶子|Jungle Leaves=丛林树叶 叶子|Cherry Leaves=樱花树叶 叶子|Birch Planks=白桦木板|Spruce Planks=云杉木板|Jungle Planks=丛林木板|Cherry Planks=樱花木板|Crimson Planks=绯红木板|Warped Planks=诡异木板|Slab=台阶 半砖|Stairs=楼梯|Pink Petals=粉红色花簇 花瓣|Copper Ore=铜矿石|Copper Block=铜块|Exposed Copper=斑驳的铜块|Weathered Copper=锈蚀的铜块|Oxidized Copper=氧化的铜块|Waxed Copper Block=涂蜡铜块|Lightning Rod=避雷针|Copper Bulb=铜灯|Amethyst Block=紫水晶块|Amethyst Cluster=紫水晶簇|Calcite=方解石|Smooth Basalt=平滑玄武岩|Basalt=玄武岩|Cobbled Deepslate=深板岩圆石|Deepslate Brick=深板岩砖|Deepslate Bricks=深板岩砖|Deepslate Tile=深板岩瓦|Deepslate Tiles=深板岩瓦|Sculk=幽匿块|Sculk Sensor=幽匿感测体|Sculk Shrieker=幽匿尖啸体|Soul Lantern=灵魂灯笼|Lantern=灯笼|Sea Lantern=海晶灯|Prismarine=海晶石|Prismarine Bricks=海晶石砖|Dark Prismarine=暗海晶石|Sponge=海绵|'+
+ 'Melon=西瓜|Sugar Cane=甘蔗|Red Mushroom=红色蘑菇|Brown Mushroom=棕色蘑菇|Bee Nest=蜂巢 蜜蜂窝|Beehive=蜂箱|Composter=堆肥桶|Campfire=营火 篝火|Cake=蛋糕|Flower Pot=花盆|Candle=蜡烛|Observer=侦测器 观察者|Comparator=红石比较器|Daylight Sensor=阳光探测器 日光传感器|Paper=纸|Sugar=糖|Carrot=胡萝卜|Potato=马铃薯 土豆|Baked Potato=烤马铃薯 烤土豆|Golden Carrot=金胡萝卜|Melon Slice=西瓜片|Melon Seeds=西瓜种子|Pumpkin Seeds=南瓜种子|Bowl=碗|Mushroom Stew=蘑菇煲 蘑菇汤|Cookie=曲奇 饼干|Pumpkin Pie=南瓜派|Egg=鸡蛋|Honeycomb=蜜脾 蜂巢|Honey Bottle=蜂蜜瓶|Sweet Berries=甜浆果|Raw=生|Cooked=熟|Rabbit=兔肉|Beef=牛肉|Porkchop=猪排 猪肉|Chicken=鸡肉|Mutton=羊肉|Tuna=金枪鱼 鱼|Grouper=石斑鱼 鱼|Swordfish=剑鱼 鱼|Swordfish Steak=熟剑鱼排 鱼|Shark=鲨鱼肉|Shark Tooth=鲨鱼牙齿|Fish=鳕鱼 鱼|Salmon=鲑鱼 三文鱼 鱼|Steak=牛排 熟牛肉|Milk Bucket=奶桶 牛奶|Raw Copper=粗铜|Copper Ingot=铜锭|Amethyst Shard=紫水晶碎片|Spyglass=望远镜|Echo Shard=回响碎片|Compass=指南针|Recovery Compass=追溯指针 指南针|Cocoa Beans=可可豆|Name Tag=命名牌|Lead=拴绳|Trial Key=试炼钥匙|Breeze Rod=旋风棒|Wind Charge=风弹|Mace=重锤|Harness=挽具|Dried Ghast=干瘪恶魂|'+
+ 'Crimson Nylium=绯红菌岩|Warped Nylium=诡异菌岩|Crimson Stem=绯红菌柄|Warped Stem=诡异菌柄|Nether Wart Block=下界疣块|Warped Wart Block=诡异疣块|Shroomlight=菌光体|Crimson Fungus=绯红菌 蘑菇|Warped Fungus=诡异菌 蘑菇|Crimson Roots=绯红菌索|Warped Roots=诡异菌索|Weeping Vines=垂泪藤|Nether Gold Ore=下界金矿石|Ancient Debris=远古残骸|Netherite Block=下界合金块|Crafting Table=工作台|Chest=箱子|Ender Chest=末影箱|Shulker Box=潜影盒|Jukebox=唱片机|Item Frame=物品展示框|Lily Pad=睡莲|Vines=藤蔓|Slime Block=黏液块 粘液块|Slimeball=黏液球 粘液球|Music Disc - Dawn=音乐唱片 黎明|Music Disc - Deep=音乐唱片 深处|Music Disc - Harvest=音乐唱片 丰收|Music Disc - Storm=音乐唱片 风暴|Music Disc - Far Away=音乐唱片 远方|Music Disc - Blocks=音乐唱片 方块|Hopper=漏斗|Dispenser=发射器|Dropper=投掷器|Note Block=音符盒|Furnace=熔炉|Ladder=梯子|Fence=栅栏|Bookshelf=书架|Hay Bale=干草捆|Enchanting Table=附魔台|Redstone=红石粉|Redstone Ore=红石矿石|Redstone Block=红石块|Redstone Lamp=红石灯|Lever=拉杆|Button=按钮|Pressure Plate=压力板|Redstone Torch=红石火把|Repeater=红石中继器|Piston=活塞|Sticky Piston=黏性活塞 粘性活塞|Rail=铁轨|Powered Rail=动力铁轨 充能铁轨|Sign=告示牌 牌子|Purpur Block=紫珀块|Nether Brick=下界砖 地狱砖|Soul Sand=灵魂沙|Brewing Stand=酿造台|Anvil=铁砧|Trapdoor=活板门|Fence Gate=栅栏门|Glass Pane=玻璃板|Iron Bars=铁栏杆|Beacon=信标|Wither Skeleton Skull=凋灵骷髅头颅|Cobweb=蜘蛛网|'+
+ 'Stick=木棍|Iron Ingot=铁锭|Gold Ingot=金锭|Flint=燧石|String=线|Bone=骨头|Bone Meal=骨粉 白色染料|Feather=羽毛|Gunpowder=火药|Rotten Flesh=腐肉|Apple=苹果|Bread=面包|Wheat=小麦|Wheat Seeds=小麦种子|Bucket=桶 铁桶|Water Bucket=水桶|Lava Bucket=岩浆桶 熔岩桶|Bow=弓|Arrow=箭|Door=木门|Iron Door=铁门|Blaze Rod=烈焰棒|Ender Pearl=末影珍珠|Wooden=木|Iron=铁|Gold=金|Golden=金|Diamond=钻石|Leather=皮革|Netherite=下界合金|Pickaxe=镐 稿子|Axe=斧 斧头|Shovel=锹 铲子|Sword=剑|Hoe=锄 锄头|Helmet=头盔|Chestplate=胸甲|Leggings=护腿 裤子|Boots=靴子 鞋子|Emerald=绿宝石|Book=书|Shears=剪刀|Saddle=鞍|Golden Apple=金苹果|Treasure Map=藏宝图 地图|Minecart=矿车|Elytra=鞘翅 翅膀|Firework Rocket=烟花火箭|Fishing Rod=钓鱼竿|Ink Sac=墨囊|Nether Wart=下界疣 地狱疣|Blaze Powder=烈焰粉|Glass Bottle=玻璃瓶|Spider Eye=蜘蛛眼|Magma Cream=岩浆膏|Ghast Tear=恶魂之泪|Shield=盾牌|Water Bottle=水瓶|Awkward Potion=粗制的药水|Potion of Healing=治疗药水|Potion of Regeneration=再生药水|Potion of Swiftness=迅捷药水 速度药水|Potion of Strength=力量药水|Potion of Fire Resistance=抗火药水|Potion of Night Vision=夜视药水|Potion of Water Breathing=水肺药水 水下呼吸药水|Potion of Poison=剧毒药水|Nether Star=下界之星|Trident=三叉戟|Prismarine Shard=海晶碎片|Prismarine Crystals=海晶砂粒|Netherite Scrap=下界合金碎片|Netherite Ingot=下界合金锭|Totem of Undying=不死图腾|Shulker Shell=潜影壳|Crossbow=弩').split('|')){const i=s.indexOf('=');HAN[s.slice(0,i)]=s.slice(i+1);}
+function hanOf(name){ // Chinese names of a thing, put together from its words when it has none of its own
+  if(HAN[name])return HAN[name];
+  const w=name.split(' '),out=[''];
+  for(let i=0;i<w.length;){let n=w.length-i;while(n>0&&!HAN[w.slice(i,i+n).join(' ')])n--;if(!n){i++;continue;}
+    const l=HAN[w.slice(i,i+n).join(' ')].split(' ');i+=n;const o=out.splice(0);for(const a of o)for(const b of l)out.push(a+b);}
+  return out.join(' ');
+}
+const OLDHAN='圓圆頭头磚砖橡橡樹树葉叶鐵铁鑽钻塊块礦矿銅铜錠锭劍剑鎬镐鍬锹鏟铲鋤锄頭头盔盔護护褲裤紅红橙橙黃黄綠绿藍蓝純纯紫紫燈灯籠笼門门欄栏柵栅樓楼臺台階阶發发岩岩漿浆熔熔爐炉沙沙礫砾雲云叢丛櫻樱異异緋绯綠绿竹竹馬马賽赛鈴铃薯薯豬猪雞鸡魚鱼鮭鲑鱈鳕鯊鲨蘿萝蔔卜蘋苹麵面包包湯汤蜂蜂窩窝書书畫画軌轨車车動动壓压鈕钮桿杆紙纸墊垫種种羅罗針针鏡镜鑰钥龍龙陽阳測测偵侦線线絲丝鑿凿離离劑剂藥药煙烟網网凋凋靈灵體体潛潜殼壳氣气鈾铀槍枪鏽锈蝕蚀蠟蜡軟软晶晶簇簇閃闪電电盤盘鐘钟滿满縛缚繩绳貼贴牆墙邊边騎骑擺摆飾饰彈弹風风錘锤裝装備备標标準准監监視视聽听聲声響响後后雙双復复'; // the older way to write some of them, and the newer one
+const NEWHAN={};for(let i=0;i<OLDHAN.length;i+=2)NEWHAN[OLDHAN[i]]=OLDHAN[i+1];
+const FINDS=new Map();
+function bagFind(q){ // English by the beginnings of words or a part of the name, Chinese also with characters left out
+  q=[...q.toLowerCase().trim()].map(c=>NEWHAN[c]||c).join('');const ws=q.split(/\s+/).filter(Boolean);if(!ws.length)return null;
+  if(!FINDS.size)for(const b of BAG)for(const t of b.l)FINDS.set(t,[(NAMES[t]||'').toLowerCase(),hanOf(NAMES[t]||'').toLowerCase()]);
+  const han=/[\u3400-\u9fff]/,skip=(s,w)=>s.split(' ').some(n=>{let i=0;for(const c of n)if(c===w[i])i++;return i===w.length;}),rank=[[],[],[]];
+  for(const [t,[en,zh]] of FINDS){
+    let r=0;for(const w of ws){const k=en===w||zh.split(' ').includes(w)?0:han.test(w)?zh.includes(w)?1:skip(zh,w)?2:9:en.startsWith(w)||en.includes(' '+w)?0:en.includes(w)||zh.includes(w)?1:9;r=Math.max(r,k);}
+    if(r<9)rank[r].push(t);
+  }
+  return rank.flat();
+}
+let bagTab=0;const bagQ=$('bagQ');
+function setBag(t){bagTab=t;bagQ.value='';scrollY=0;renderInv();SND.tone({f:520,dur:0.04,vol:0.1,type:'square',filter:1500});}
+bagQ.addEventListener('input',e=>{if(!invOpen)return;const l=bagFind(bagQ.value);if(e.isComposing&&l&&!l.length)return;scrollY=0;renderInv();}); // half a word that is still being put together finds nothing yet: the list stays
+bagQ.addEventListener('compositionend',()=>{if(invOpen){scrollY=0;renderInv();}});
+bagQ.addEventListener('keydown',e=>{
+  e.stopPropagation();if(e.isComposing||e.keyCode===229)return;
+  if(e.code==='Escape'){e.preventDefault();closeInventory();}else if(e.code==='Enter'||e.code==='NumpadEnter'){e.preventDefault();bagQ.blur();if(isTouch)noKeys();}
+});
+for(const [n,on] of [['focus',true],['blur',false]])bagQ.addEventListener(n,()=>invEl.classList.toggle('typing',on));
 let wantAll=false,scrollY=0;
 function renderInv(){
   const body=$('invbody'),book=$('recipes'),old=body.querySelector('.plist');
@@ -11048,14 +11108,17 @@ function renderInv(){
   };
   const row=(...e)=>{const r=document.createElement('div');r.className='irow';r.append(...e);return r;};
   const tag=(c,h)=>{const d=document.createElement('div');d.className=c;d.innerHTML=h||'';return d;};
-  body.textContent='';
+  body.textContent='';bagQ.style.display=ui.kind==='inv'&&!survival?'':'none';
   const k=ui.kind,craft=k==='inv'||k==='craft';
   $('ititle').textContent={inv:survival?'INVENTORY':'BLOCKS AND ITEMS',craft:'CRAFTING TABLE',chest:'CHEST',furn:'FURNACE',ench:'ENCHANTING TABLE',brew:'BREWING STAND',anvil:'ANVIL',trade:(PROF[ui.prof]||'').toUpperCase()}[k];
   if(ui.title)$('ititle').textContent=ui.title;
   $('ihint').innerHTML=isTouch?k==='trade'?'tap an offer &middot; hold: trade all you have':k==='inv'&&!survival?'tap: into the chosen slot of the bar &middot; hold: a full stack':'tap: take, put &middot; hold: half, one &middot; twice: move over':k==='trade'?'click an offer &middot; <b>Shift</b>+click trades all you have &middot; <b>E</b> closes':k==='inv'&&!survival?'click: into the selected hotbar slot &middot; <b>1-9</b> pick the slot &middot; <b>Shift</b> a full stack':
     '<b>Left</b> take/put all &middot; <b>Right</b> half/one &middot; <b>Shift</b> move &middot; <b>E</b> closes';
   if(k==='inv'&&!survival){
-    const g=grid('plist',INV_BLOCKS.map(t=>'p'+t),9);body.appendChild(g);g.scrollTop=scrollY;
+    const found=bagFind(bagQ.value),l=found||(bagTab<0?BAG.flatMap(b=>b.l):BAG[bagTab].l),tabs=document.createElement('div');tabs.className='btabs';
+    for(let i=-1;i<BAG.length;i++){const d=document.createElement('div');d.className='icell btab'+(!found&&i===bagTab?' cur':'');d.dataset.tab=i;if(i<0)d.textContent='ALL';else fillSlot(d,mk(BAG[i].icon));tabs.appendChild(d);}
+    $('ititle').textContent=(found?'FOUND: '+l.length:bagTab<0?'EVERYTHING':BAG[bagTab].name).toUpperCase();
+    const g=grid('plist',l.map(t=>'p'+t),9);if(!l.length)g.appendChild(tag('none','nothing found'));body.append(tabs,g);g.scrollTop=scrollY;
   }else if(k==='inv')body.appendChild(row(grid('arm',['a0','a1','a2','a3','a4'],2),tag('def','ARMOUR<br><b>'+armorPts()+'</b> / 20'),grid('',range(0,4).map(i=>'g'+i),2),tag('arrow',PX.of('make')),grid('big',['o0'],1)));
   else if(k==='craft')body.appendChild(row(grid('',range(0,9).map(i=>'g'+i),3),tag('arrow',PX.of('make')),grid('big',['o0'],1)));
   else if(k==='trade'){
@@ -11124,6 +11187,7 @@ function cellAt(x,y){
 }
 function describe(c){
   const e=s=>s.replace(/[<>&]/g,'');
+  if(c.dataset.tab)return c.dataset.tab<0?'Everything':BAG[c.dataset.tab].name;
   if(c.dataset.r){
     const r=RECIPES[+c.dataset.r],n={};
     for(const a of needs(r)){const t=a===undefined?0:a[0]>=WOOLW&&a[0]<=WOOLK&&a.length>4?'Any Wool':a[0]===PLANKS&&a.length>1?'Any Planks':a.length>1&&a.includes(LOG)?'Any Log':NAMES[a[0]];n[t]=(n[t]||0)+1;}
@@ -11206,9 +11270,10 @@ function updateLids(dt){
   for(;i<4;i++)LIDU.value[i].w=0;
 }
 function openInventory(kind='inv',c){
+  if(spec)return;
   ui={kind,...c};CUR=null;GN=kind==='craft'?3:kind==='ench'?1:2;GRID=kind==='ench'?[null]:kind==='anvil'?[null,null]:kind==='craft'||(kind==='inv'&&survival)?Array(GN*GN).fill(null):[];
   if(kind==='brew')brewKeep(ui);
-  invOpen=true;playing=false;
+  invOpen=true;playing=false;bagQ.value='';
   keys={};mineHeld=placeHeld=false;eatT=0;bowT=0;
   invEl.style.display='flex';document.body.classList.add('win');
   if(locked){vcx=window.innerWidth/2;vcy=window.innerHeight/2;vcur.style.display='block';}
@@ -11221,7 +11286,7 @@ function closeInventory(resume=true){
   emptyGrid();
   if(CUR){const c=CUR;CUR=null;giveOrDrop(c.t,c.n,c.d,c.e);}
   const mine=ui&&ui.ender,lidded=ui&&ui.kind==='chest'&&(ui.sub!==undefined||hasLid(getBlock(ui.x,ui.y,ui.z)));GRID=[];ui=null;if(mine)savePlayer();
-  invOpen=false;
+  invOpen=false;if(document.activeElement===bagQ){bagQ.blur();if(isTouch)noKeys();}
   netSendPos(true);invEl.style.display='none';document.body.classList.remove('win');
   vcur.style.display='none';curEl.style.display='none';tipEl.style.display='none';
   hovCell(null);invChanged();
@@ -11387,6 +11452,7 @@ document.addEventListener('mousemove',e=>{
 canvas.addEventListener('mousedown',e=>{
   if(invOpen){
     if(!locked){vcx=e.clientX;vcy=e.clientY;}
+    e.preventDefault(); // else the search would lose the keyboard again at once
     uiMouse(vcx,vcy,e.button,e.shiftKey);
     return;
   }
@@ -11440,6 +11506,7 @@ window.addEventListener('wheel',e=>{
   if(goalsOpen){$('gbox').scrollTop+=e.deltaY;wheelSum=0;return;}
   if(mapOpen){if(Math.abs(wheelSum)>=40){mapWheel(wheelSum);wheelSum=0;}return;}
   if(Math.abs(wheelSum)>=50&&modHook('wheel',wheelSum>0?1:-1)){wheelSum=0;return;}
+  if(spec){if(Math.abs(wheelSum)>=50){specV=Math.max(3,Math.min(80,specV*(wheelSum>0?0.8:1.25)));wheelSum=0;}return;}
   if(Math.abs(wheelSum)>=50){select(sel+(wheelSum>0?1:-1));wheelSum=0;}
 },{passive:false});
 let wheelT=0,wheelSum=0;
@@ -11509,7 +11576,7 @@ function pickOf(t){
   const d=dropOf(t);return PICKS.has(d)?d:0;
 }
 function pickBlock(){
-  const h=rayFromCamera(),t=h?pickOf(h.b):0;if(!t||dead)return;
+  const h=rayFromCamera(),t=h?pickOf(h.b):0;if(!t||dead||spec)return;
   let i=SL.findIndex((s,j)=>j<9&&s&&s.t===t);if(i>=0){select(i);return;}
   const j=SL.findIndex(s=>s&&s.t===t);if(j<0&&survival)return;
   i=SL[sel]?SL.findIndex((s,q)=>q<9&&!s):sel;if(i<0)i=sel; // an empty place in the bar, else the one in the hand
@@ -11556,7 +11623,7 @@ window.addEventListener('keydown',e=>{
         if(b&&!accepts(k,b))return;
         SL[n-1]=a;uset(k,b);if(k[0]==='i')SL[n-1]=a;invChanged();
       }else select(n-1);
-    }
+    }else if(bagQ.style.display!=='none'&&!e.repeat&&!e.ctrlKey&&!e.metaKey&&!e.altKey&&(e.key==='Process'||/^\p{L}$/u.test(e.key)))bagQ.focus(); // typing searches at once
     return;
   }
   if(!(e.repeat&&(riding||pass)&&e.code.startsWith('Shift')))keys[e.code]=true; // Shift held down while getting in does not get out again
@@ -11926,15 +11993,21 @@ function showWin(){
   mel.forEach((f,i)=>SND.tone({f:f,dur:0.28,vol:0.22,type:'triangle',at:i*0.16}));
 }
 const modeBtn=$('modeBtn');
-function setMode(sv){
-  survival=sv;
-  modeBtn.innerHTML='MODE: <b>'+(sv?'SURVIVAL':'CREATIVE')+'</b> '+PX.of('swap');
+function setMode(sv,sp){
+  if(sp&&!spec&&booted){standNow();P.glide=false;P.rip=null;P.lev=0;specV=14;if(riding||mount||pass)moveTo(DIM,P.x,P.y,P.z);}
+  const was=spec;spec=!!sp;survival=sv&&!spec;sv=survival;document.body.classList.toggle('spec',spec);if(spec){P.fly=true;mineHeld=placeHeld=false;}
+  modeBtn.innerHTML='MODE: <b>'+(spec?'SPECTATOR':sv?'SURVIVAL':'CREATIVE')+'</b> '+PX.of('swap');
   if(sv){P.fly=false;if(booted)hp=20;}
   if(invOpen)closeInventory(false);
-  SL=INVS[sv?1:0];
+  SL=spec?NOTHING:INVS[sv?1:0];if(was&&!spec&&booted)outOfWall();updateHandMesh();if(booted)netSendPos(true);
   showFx();updateHearts();showXp();invChanged();
 }
-modeBtn.addEventListener('click',e=>{e.stopPropagation();setMode(!survival);keep('mode',survival?'survival':'creative');});
+function outOfWall(){ // back among the others: not inside a block, and landing softly
+  const ok=y=>y>0&&y<(DIM===1?NCEIL-3:WH)&&!bodyHits(P.x,y,P.z,PW,PH),y=Math.floor(P.y)+0.02;
+  if(!ok(P.y))for(let d=0;d<WH;d++){if(ok(y+d)){P.y=y+d;break;}if(ok(y-d)){P.y=y-d;break;}}
+  P.vx=P.vy=P.vz=0;if(survival)P.wind=-1e9;
+}
+modeBtn.addEventListener('click',e=>{e.stopPropagation();if(survival&&!dead)setMode(false,true);else{setMode(!spec&&!survival);keep('mode',survival?'survival':'creative');}}); // creative, survival, spectator
 const helpP=$('helpP');$('helpBtn').addEventListener('click',()=>{helpP.style.display='flex';});$('helpOk').addEventListener('click',()=>{helpP.style.display='none';});
 
 // --- settings menu ------------------------------------------------------------
@@ -11989,8 +12062,10 @@ function pastGo(d){ // -1 older, 1 newer; past the newest comes back what was be
   cmdBuf=i.value;cmdTabStem='';i.setSelectionRange(i.value.length,i.value.length);cmdHint();
 }
 let cmdBuf='',cmdTabIdx=-1,cmdTabList=[],cmdTabStem='';
-const CMD_LIST=['gamemode','time','tp','difficulty','seed','mod','help','kill'];
-const CMD_SPEC={difficulty:[['peaceful','normal']],gamemode:[['survival','creative']],
+let skySet=0; // /weather for everybody: 0 comes and goes by itself, 1 clear, 2 rain, 3 thunderstorm
+const SKIES=['auto','clear','rain','thunder'],SKYOF={auto:0,normal:0,reset:0,clear:1,sun:1,sunny:1,rain:2,rainy:2,thunder:3,storm:3,thunderstorm:3};
+const CMD_LIST=['gamemode','time','weather','tp','difficulty','seed','mod','help','kill'];
+const CMD_SPEC={difficulty:[['peaceful','normal']],gamemode:[['survival','creative','spectator']],weather:[SKIES],sub:[['reset']],
   time:[['set'],['day','night','noon','midnight','sunrise','sunset']],get tp(){return [['pier','mountain',...[...REM.values()].map(r=>r.name)]];}};
 function cmdCandidates(buf){
   const parts=buf.replace(/^\//,'').split(' ');
@@ -12032,7 +12107,8 @@ function quickRows(){ // what one would rather not type on a phone
   const q=$('quick');q.textContent='';
   const row=(name,l)=>{const r=document.createElement('div'),s=document.createElement('span');r.className='qrow';s.textContent=name;r.appendChild(s);for(const [icon,text,cmd,on] of l){const b=document.createElement('div');b.className=on?'qb on':'qb';b.innerHTML=PX.of(icon);b.append(text);b.dataset.cmd=cmd;b.addEventListener('click',()=>{closeCmd();execCmd(cmd);});r.appendChild(b);}q.appendChild(r);};
   const at=held===null?-1:held;row('TIME',[['sun','DAY','/time set day',at>=0&&at<0.45],['dusk','SUNSET','/time set sunset',at>=0.45&&at<0.6],['moon','NIGHT','/time set night',at>=0.6]]);
-  row('MODE',[['pick','CREATIVE','/gamemode creative',!survival],['food','SURVIVAL','/gamemode survival',survival]]);
+  row('WEATHER',[['swap','BY ITSELF','/weather auto',!skySet],['sun','CLEAR','/weather clear',skySet===1],['rain','RAIN','/weather rain',skySet===2],['bolt','THUNDER','/weather thunder',skySet===3]]);
+  row('MODE',[['pick','CREATIVE','/gamemode creative',!survival&&!spec],['food','SURVIVAL','/gamemode survival',survival],['eye','SPECTATOR','/gamemode spectator',spec]]);
   row('WORLD',[['sword','NORMAL','/difficulty normal',!calm],['heart','PEACEFUL','/difficulty peaceful',calm]]);
   row('GO TO',[['pier','PIER','/tp pier'],['peak','MOUNTAIN LAKE','/tp mountain']]);
   const l=[...REM.values()].slice(0,12).map(r=>['man',r.name,'/tp '+r.name]);if(l.length)row('FRIENDS',l);
@@ -12090,7 +12166,8 @@ function execCmd(str){
     const a=(p[1]||'').toLowerCase();
     if(a==='survival'||a==='s'||a==='0'){setMode(true);keep('mode','survival');toast('Game mode: Survival');}
     else if(a==='creative'||a==='c'||a==='1'){setMode(false);keep('mode','creative');toast('Game mode: Creative');}
-    else toast('Usage: /gamemode survival|creative');
+    else if(a==='spectator'||a==='sp'||a==='3'){if(dead)return;if(!spec)setMode(false,true);toast('Game mode: Spectator. '+(isTouch?'Nobody sees you':'Nobody sees you, the wheel changes your speed'));}
+    else toast('Usage: /gamemode survival|creative|spectator');
   }else if(c==='time'){
     if((p[1]||'').toLowerCase()==='set'){
       const a=(p[2]||'').toLowerCase();
@@ -12100,6 +12177,8 @@ function execCmd(str){
         if(!isNaN(n)){setTday(((n>1?n/24000:n)%1+1)%1);toast('Time set');}
         else toast('Usage: /time set day|night|<ticks>');}
     }else toast('Usage: /time set <day|night|noon|midnight>');
+  }else if(c==='weather'){
+    const v=SKYOF[(p[1]||'').toLowerCase()];if(v===undefined)toast('Usage: /weather clear | rain | thunder | auto');else setSky(v);
   }else if(c==='tp')tpCommand(p);
   else if(c==='difficulty'||c==='peaceful'||c==='normal'){
     const a=c==='difficulty'?(p[1]||'').toLowerCase():c;if(a==='peaceful'||a==='normal')setCalm(a==='peaceful',true);else toast('Usage: /difficulty peaceful | normal');
@@ -12108,7 +12187,7 @@ function execCmd(str){
   else if(c==='kill'){if(survival)damagePlayer(999,P.x+1,P.z);else toast('Only in survival');}
   else if(c==='mod')modCommand(p);
   else if(modOf(c))modOf(c).commands[c](p);
-  else if(c==='help'){toast('/gamemode  /difficulty  /time set  /tp  /seed  /mod  /kill'+MODS.filter(m=>m.on).map(m=>Object.keys(m.commands).map(q=>'  /'+q).join('')).join(''));}
+  else if(c==='help'){toast('/gamemode  /difficulty  /time set  /weather  /tp  /seed  /mod  /kill'+MODS.filter(m=>m.on).map(m=>Object.keys(m.commands).map(q=>'  /'+q).join('')).join(''));}
   else toast('Unknown command: /'+c);
 }
 $('cmdinput').readOnly=true;
@@ -12322,12 +12401,13 @@ function updateRipples(dt){
   }
   ripMesh.visible=any;if(any)ripGeo.attributes.position.needsUpdate=true;
 }
-const stormNow=()=>rainNow()&&hash2(Math.floor(Date.now()/150000),9137)<0.4; // the same for everybody
+function setSky(v){skySet=v;if(NET)NET.setMeta('sky',v);toast(['The weather changes by itself again','Clear sky for everybody','Rain for everybody','Thunderstorm for everybody'][v]);}
+const stormNow=()=>skySet?skySet===3:rainNow()&&hash2(Math.floor(Date.now()/150000),9137)<0.4; // the same for everybody
 let wadeD=0,gloom=0,stormLvl=0,flash=0,boltS=0,skyBio=0,skyBioT=0;
 const NAIR=[[0.24,0.07,0.05],[0.3,0.03,0.04],[0.06,0.11,0.14],[0.09,0.15,0.16]],NATM=[0.24,0.07,0.05];let nBio=0,nBioT=0;
 function netherAir(dt){ // the colour of the haze, and spores drifting in the forests
   if((nBioT-=dt)<=0){nBioT=0.5;
-    {const x=Math.floor(P.x),z=Math.floor(P.z),y=Math.floor(P.y+P.eye),c=chunks.get(ckey(x>>4,z>>4));if(started&&!mount&&!dead&&c&&c.built&&netherUp(x,z)>0&&wild(x,y,z)&&isOpaque(getBlock(x,y,z)))for(let q=y;q<NCEIL-3;q++)if(!isSolid(getBlock(x,q,z))&&!isSolid(getBlock(x,q+1,z))&&!isFluid(getBlock(x,q,z))){P.y=q+0.02;P.vy=0;break;}} // stood here before the land rose
+    {const x=Math.floor(P.x),z=Math.floor(P.z),y=Math.floor(P.y+P.eye),c=chunks.get(ckey(x>>4,z>>4));if(started&&!spec&&!mount&&!dead&&c&&c.built&&netherUp(x,z)>0&&wild(x,y,z)&&isOpaque(getBlock(x,y,z)))for(let q=y;q<NCEIL-3;q++)if(!isSolid(getBlock(x,q,z))&&!isSolid(getBlock(x,q+1,z))&&!isFluid(getBlock(x,q,z))){P.y=q+0.02;P.vy=0;break;}} // stood here before the land rose
     const b=netherBiome(Math.floor(P.x),Math.floor(P.z));if(b!==nBio&&NBIO[b]&&started&&!dead){nameEl.textContent=NBIO[b][0].toUpperCase()+NBIO[b].slice(1);nameEl.style.opacity=1;clearTimeout(nameTimer);nameTimer=setTimeout(()=>nameEl.style.opacity=0,2200);if(b<3)goalDone('nforest');}nBio=b;}
   const k=Math.min(1,dt*0.8);for(let i=0;i<3;i++)NATM[i]+=(NAIR[nBio][i]-NATM[i])*k;
 }
@@ -12380,7 +12460,7 @@ function updateWeather(dt){
   updateStorm(dt);
   if(raining!==rainNow()){
     raining=!raining;
-    if(raining&&DIM===0)toast(stormNow()?'A thunderstorm is coming...':'Rain begins to fall...');
+    if(raining&&DIM===0&&!skySet)toast(stormNow()?'A thunderstorm is coming...':'Rain begins to fall...');
   }
   const want=(raining&&DIM===0)?1:0;
   rainLvl+=(want-rainLvl)*Math.min(1,dt*1.2);
@@ -12572,14 +12652,14 @@ function updateEnv(dt){
 const hudEl=$('hud'),hintEl=$('hint');
 let fps=0,frames=0,fpsT=0,hudT=0,queueT=0;
 function updateHighlight(){
-  const h=playing&&(!isTouch||crossMode||fingerAt||placeHeld)?aimed(rayFromCamera):null;
+  const h=playing&&!spec&&(!isTouch||crossMode||fingerAt||placeHeld)?aimed(rayFromCamera):null;
   if(h){hl.visible=true;fitBox(hl,h,1);}
   else hl.visible=false;
 }
 function updateHud(){
   let obj='';
   const eyes=countOf(EYEI),rods=countOf(ROD),pearls=countOf(PEARL),goal=GOALS.find(g=>!goals[g[0]]);
-  if(!survival)obj='creative';
+  if(!survival)obj=spec?'spectator':'creative';
   else if(dragonDead)obj=goals.wings?PX.c.star+' game beaten':DIM===2?(Math.hypot(P.x,P.z)<120?'step through the gateway '+toward(EGATE[0],EGATE[2]):'find the ship of an End city, wings are on board'):PX.c.star+' dragon beaten. A gateway in the End leads to cities';
   else if(DIM===2)obj=DRAGON?'kill the dragon':'return home';
   else if(goal)obj=touchSay(goal[2]);
@@ -12724,7 +12804,7 @@ function loop(at){
   renderer.render(scene,camera);
   renderer.clearDepth();
   }
-  if(!third&&!(riding&&riding.oar)&&!mapOpen&&!modHook('seated'))renderer.render(handScene,handCam);
+  if(!third&&!(riding&&riding.oar)&&!mapOpen&&!spec&&!modHook('seated'))renderer.render(handScene,handCam);
   if(shotFlag){
     shotFlag=false;
     try{
@@ -12962,7 +13042,7 @@ function updatePlayers(dt){
 const SELF={get x(){return P.x;},get y(){return P.y;},get z(){return P.z;},get h(){return P.h;},me:true,hurt:(d,x,z,s)=>{const o=damagePlayer(d,x,z);if(o&&s)addFx(...s);return o;}};
 const reach=r=>{if(!r.hurt)r.hurt=(d,x,z,s)=>NET.event(s?{t:'hurt',to:r.id,a:d,x,z,s}:{t:'hurt',to:r.id,a:d,x,z});return r;};
 function target(e,h=1){ // h: how much height counts (it must, or somebody deep in a mine draws them away)
-  let best=SELF,bd=(playing||invOpen)&&!dead?Math.hypot(P.x-e.x,(P.y-e.y)*h,P.z-e.z):Infinity;
+  let best=SELF,bd=(playing||invOpen)&&!dead&&!spec?Math.hypot(P.x-e.x,(P.y-e.y)*h,P.z-e.z):Infinity;
   for(const r of REM.values()){
     if(r.dim!==DIM||!r.active||r.dead)continue;
     const d=Math.hypot(r.x-e.x,(r.y-e.y)*h,r.z-e.z);
@@ -13108,7 +13188,7 @@ function netSendPos(force){
   if(!NET||!started)return;
   const q=v=>Math.round(v*100)/100,act=(playing||invOpen)&&!document.hidden;
   const m={n:myName,u:VER,d:DIM,x:q(P.x),y:q(P.y),z:q(P.z),w:q(yaw),p:q(pitch),s:swingN%100,b:heldT(),r:armorLook(),c:myLook,
-    f:(act?1:0)|(dead?2:0)|(riding||mount||pass||modHook('seated')?4:0)|(P.onGround?8:0)|(P.glide?16:0)|(dragonDead?32:0)|(shieldUp()?64:0)|(survival?128:0)|(P.swim?256:0)|(inWater&&FRESH()?512:0)};
+    f:(act?1:0)|(dead||spec?2:0)|(riding||mount||pass||modHook('seated')?4:0)|(P.onGround?8:0)|(P.glide?16:0)|(dragonDead?32:0)|(shieldUp()?64:0)|(survival?128:0)|(P.swim?256:0)|(inWater&&FRESH()?512:0)};
   const ra=document.hidden?null:raidNow();if(ra)m.a=ra;if(FLAG)m.k=[FLAG.x,FLAG.z];if(ui&&ui.x!==undefined)m.o=[ui.x,ui.y,ui.z];
   if(riding&&!riding.cart&&riding.nid)m.v=[MYID,riding.nid,0];else if(pass&&pass.boat)m.v=[pass.o,pass.n,1];
   if(NET.lag)m.l=Math.round(NET.lag);
@@ -13270,7 +13350,7 @@ function setTday(v){
   tday=((worldDays()%1)+1)%1;
   if(NET)NET.setMeta('time',timeOff);
 }
-const rainNow=()=>hash2(Math.floor(Date.now()/150000),4711)<0.22;
+const rainNow=()=>skySet?skySet>1:hash2(Math.floor(Date.now()/150000),4711)<0.22;
 
 // ---- chat, player list, name ----
 const chatEl=$('chat');
@@ -13354,7 +13434,7 @@ function savePlayer(){
   if(!NET||!started)return;
   const dry=mount&&mount.kind==='strider'&&mount.dry;
   const at=dead?{...spawnPt,d:0}:dry?{x:dry[0],y:dry[1],z:dry[2],d:DIM}:{x:P.x,y:P.y+(riding?0.9:0),z:P.z,d:DIM};
-  try{localStorage.setItem(SAVEKEY,JSON.stringify({x:at.x,y:at.y,z:at.z,d:at.d,yaw,pitch,survival,hp:dead?20:hp,air,food,sat,exh,
+  try{localStorage.setItem(SAVEKEY,JSON.stringify({x:at.x,y:at.y,z:at.z,d:at.d,yaw,pitch,survival,spec,hp:dead?20:hp,air,food,sat,exh,
     slots:INVS,armor:ARMOR,ender:ENDER,fx:dead?[]:Object.keys(FX).map(k=>[+k,Math.round(FX[k].t),FX[k].l]),extra:[CUR,...GRID,...MOBS.filter(m=>m.rope===1&&!m.dead).map(()=>({t:LEADI,n:1,d:0}))].filter(s=>s),goals,spawnPt,sel,deaths,soft:pass||(mount&&mount.kind==='hghast')||P.wind===-1e9?1:0,died:lastDeath,fly:P.fly,dragon:dragonDead,flag:FLAG,veh:[...VEHWAIT,...VEHLATER,...[...KAYAKS,...CARTS].map(v=>[v.cart?1:0,v.x,v.y,v.z,v.yaw,v.dim])].slice(0,300),lvl,xpP,enchSeed,pets:[...KEPT,...MOBS.filter(m=>m.keep&&!m.dead).map(m=>m===mount&&dry?{...mobRec(m),x:dry[0],y:dry[1],z:dry[2]}:mobRec(m))].sort((a,b)=>(FEEDTAME(b)?1:0)-(FEEDTAME(a)?1:0)).slice(0,300)}));}catch(e){}
 }
 let VEHWAIT=[];
@@ -13367,7 +13447,7 @@ function loadPlayer(){
   let s;try{s=JSON.parse(localStorage.getItem(SAVEKEY));}catch(e){}
   if(!s||!fin(s.x,s.y,s.z,s.hp))return false;
   if(s.spawnPt&&fin(s.spawnPt.x,s.spawnPt.y,s.spawnPt.z))spawnPt=s.spawnPt;
-  survival=!!s.survival;
+  survival=!!s.survival;spec=!!s.spec;
   const ok=q=>{const o=wideFix(q);return o&&TILES[o.t]&&o.n>0?mk(o.t|0,Math.min(maxStack(o.t),o.n|0),Math.max(0,o.d|0),enchSet(o.t)||o.t===SHBOX?o.e&32767:isPot(o.t)?o.e&7:0):null;};
   if(Array.isArray(s.slots)){
     INVS.forEach((l,j)=>{for(let i=0;i<36;i++)l[i]=ok((s.slots[j]||[])[i]);});
@@ -13394,7 +13474,7 @@ function loadPlayer(){
   else if(s.d===2){for(const r of KEPT)if(r.d===2&&(r.k==='wolf'||r.k==='cat'||r.k==='parrot')&&(r.e&3)===1)r.f=1;P.x=spawnPt.x;P.y=spawnPt.y;P.z=spawnPt.z;return true;} // the End fight restarts from the overworld
   if(s.d===1){DIM=1;chunks=DIMCHUNKS[1];_lc=null;}
   P.x=s.x;P.y=s.y;P.z=s.z;if(s.soft)P.wind=-1e9;P.fly=!survival&&!!s.fly;yaw=+s.yaw||0;pitch=+s.pitch||0;
-  for(let i=0;i<WH&&(isSolid(getBlock(Math.floor(P.x),Math.floor(P.y+0.1),Math.floor(P.z)))||
+  for(let i=0;i<WH&&!spec&&(isSolid(getBlock(Math.floor(P.x),Math.floor(P.y+0.1),Math.floor(P.z)))||
       isSolid(getBlock(Math.floor(P.x),Math.floor(P.y+1.1),Math.floor(P.z))));i++)P.y=Math.floor(P.y)+1.02;
   return true;
 }
@@ -13409,7 +13489,7 @@ async function startNet(){
     onEdits:(d,c)=>{if(booted)onEdits(d,c);},onPlayer:(id,m)=>{if(booted)onPlayer(id,m);},
     onLeave:id=>{const r=REM.get(id);if(r)r.bye=performance.now()+2500;}, // unless they are heard from again
     onEnts:(id,m)=>{if(booted)onEnts(id,m);},onEvent:(id,m)=>{if(booted)onEvent(id,m);},
-    onMeta:(k,v)=>{if(k==='time'&&fin(v))timeOff=v;else if(k==='calm')setCalm(v===1);else if(k==='sun'){if(held!==null&&fin(v)&&v>=0&&v<1)held=v;}else if(k.startsWith('mod.'))modMeta(k.slice(4),v);},
+    onMeta:(k,v)=>{if(k==='time'&&fin(v))timeOff=v;else if(k==='calm')setCalm(v===1);else if(k==='sky'){if(SKIES[v])skySet=v;}else if(k==='sun'){if(held!==null&&fin(v)&&v>=0&&v<1)held=v;}else if(k.startsWith('mod.'))modMeta(k.slice(4),v);},
     onStatus:()=>{if(booted)updateNetHud();}});
 }
 let booted=false,netHudT=0;
@@ -13432,7 +13512,7 @@ const MODG={port:PORT,settled:()=>!!NET&&NET.stores.some(s=>s.ready), // settled
   B:{DSTI,SPLANK,BPLANK,SPRUCELOG,LAMP,COPB,SHELF,WOOLR,WOOLB,WOOLK,WOOLO,WOOLY,FURN,CRAFT,CHEST,HAY,MELON,LADDER,COBBLE},
   P,SND,SEA,WORLD,MYID,REM,scene,camera,getBlock,built:(x,z)=>chunks.has(ckey(x>>4,z>>4)),isSolid,heightAt,topAt,roughHeight:baseHeightAt,toast,toward,touch:isTouch,
   get NET(){return NET;},get DIM(){return DIM;},get dead(){return dead;},get playing(){return playing;},get keys(){return keys;},get third(){return third;},get yaw(){return yaw;},get pitch(){return pitch;},get joyX(){return joyX;},get joyY(){return joyY;},
-  get survival(){return survival;},get food(){return food;},get sprint(){return sprintLatch;},get name(){return myName;},get viewR(){return RD*16;},get light(){return AMB.value;},
+  get survival(){return survival;},get spec(){return spec;},get food(){return food;},get sprint(){return sprintLatch;},get name(){return myName;},get viewR(){return RD*16;},get light(){return AMB.value;},
   get busy(){return invOpen||mapOpen||cmdOpen;},get active(){return (playing||invOpen)&&!document.hidden;},get seated(){return !!(riding||mount||pass);},
   getOut(){if(riding)dismountKayak();if(mount)dismount();pass=null;},turn(a){yaw+=a;},setYaw(a,b){yaw=a;pitch=b;},boats:()=>KAYAKS,
   get box(){return ui&&ui.sub!==undefined?[ui.x,ui.y,ui.z]:null;},sound:{creak:creakSound,splash:splashSound,bubbles:bubbleSound},lidSound:(o,v)=>lidSound(CHEST,o,P.x+1/v,P.y,P.z),
@@ -13507,7 +13587,7 @@ function closeMods(){modP.style.display='none';if(!dead&&!win&&!invOpen)startPla
   spawnPt=findSpawn();
   respawn();
   const back=loadPlayer();
-  setMode(back?survival:window.PLAIN?true:kept('mode')==='survival'); // new players build freely; the tests begin as it was
+  setMode(back?survival:window.PLAIN?true:kept('mode')==='survival',back&&spec); // new players build freely; the tests begin as it was
   buildHotbar();select(sel);updateHearts();
   onBlockSet=recordBlock;
   booted=true;loadMods();startPool();
