@@ -133,6 +133,8 @@ kbd{background:#31353d;border:1px solid #14161a;border-bottom:3px solid #101216;
 .lch .on{border-color:#fff;box-shadow:0 0 0 2px #7ec850}
 .lbtn{padding:6px 16px;background:#31353d;border:1px solid #14161a;border-bottom:3px solid #101216;border-radius:4px;color:#cfd3da;font-size:13px;cursor:pointer;display:inline-block}
 .lbtn:hover{background:#3c414b}
+#modP{position:absolute;inset:0;display:none;align-items:center;justify-content:center;pointer-events:auto;background:rgba(8,10,16,.82);z-index:30}#modP .panel{width:min(560px,94vw)}
+.modrow{display:flex;gap:14px;align-items:center;text-align:left;background:#262b35;border:2px solid #11141a;padding:10px 12px;margin:0 0 12px}.modrow.on{border-color:#7ec850}.modicon{font-size:30px;width:40px;text-align:center;color:#9fd0dc}.modrow div:nth-child(2){flex:1}.modrow b{display:block;color:#fff;font-size:15px}.modrow span{font-size:12px;color:#9aa1ad;line-height:1.35}.modrow .lbtn{font-family:inherit;font-weight:bold;min-width:64px;text-align:center}.modrow.on .lbtn{color:#7ec850}
 #goalP{position:absolute;inset:0;display:none;align-items:center;justify-content:center;pointer-events:none;background:rgba(8,10,16,.8);z-index:22}
 #goalP .gbox{scrollbar-color:#4a5262 #12151b;scrollbar-width:thin;width:min(1080px,96vw);max-height:94vh;overflow-y:auto;box-sizing:border-box;padding:14px 18px;background:#1b1f27;border:3px solid #000;box-shadow:inset 0 0 0 2px #3a4150}
 #goalP h1{margin:0;font-size:20px;color:#ffd75e}#goalP .gsub{font-size:12px;color:#9aa1ad;margin:3px 0 8px}
@@ -266,7 +268,7 @@ kbd{background:#31353d;border:1px solid #14161a;border-bottom:3px solid #101216;
 <script>
 // Loads the game. github.io is very slow on some networks, so the same files are also fetched from faster mirrors.
 // tools/stamp.mjs fills in COMMIT and HASH when publishing; the browser refuses a mirrored file whose hash differs.
-const COMMIT='9e8e789adfdfd19fb2bdd05001bbf3f494634f66',HASH={"three.min.js":"sha384-CI3ELBVUz9XQO+97x6nwMDPosPR5XvsxW2ua7N1Xeygeh1IxtgqtCkGfQY9WWdHu","net.js":"sha384-LBhNr89+qPKia+BNJD7XwftT/Eeqh7gxMX1BfxBiH8bwxTKuEf5+tVzwOOa/jAIt","game.js":"sha384-OHAKmQBg46veD0t4qJiArd3GYl1a9/Rf3cMpYDFPQeQ6vnvD+1x4vEMuu0t/vSuN","secp256k1.js":"sha384-tvICOhOIwMzsjBtbBp9oQkfROFau+vOfOHddfDpm2+45gbv696xEnfdsNhnFGjoD"},BUILT=1798041398136;
+const COMMIT='f523999fdea8614a34493eb1bada8a8e2e43d2f6',HASH={"three.min.js":"sha384-CI3ELBVUz9XQO+97x6nwMDPosPR5XvsxW2ua7N1Xeygeh1IxtgqtCkGfQY9WWdHu","net.js":"sha384-piFQgxpHFibcLT2FR60BHL/31B589usoyPYrrB918pUPXG3OPXAHlO8y2UDhiEcv","submarine.js":"sha384-4zAf7DMH15McfWF1cVsK2l0FPldJM9UAbXIUiKSYCw0/k4M5sxBrnaY0BBuMMthW","game.js":"sha384-8xbtEh9l3eRcywYYPXnIKA61vUWjnR5YTFaDEhkWoOEiIn+K/wi6PNiF9nZRnVZX","secp256k1.js":"sha384-tvICOhOIwMzsjBtbBp9oQkfROFau+vOfOHddfDpm2+45gbv696xEnfdsNhnFGjoD"},BUILT=1798079616646;
 (async()=>{
   const HOME=new URL('./',location.href).href;
   // files that passed the check are kept in this browser, named after their hash: the next visit needs no download
@@ -308,7 +310,7 @@ const COMMIT='9e8e789adfdfd19fb2bdd05001bbf3f494634f66',HASH={"three.min.js":"sh
       if(m[1]!==COMMIT&&!told){told=true;window.dispatchEvent(new CustomEvent('newversion',{detail:m[1]}));}
     }catch(e){}
   };
-  let done=0;const files=['three.min.js','net.js','game.js'];
+  let done=0;const files=['three.min.js','net.js','submarine.js','game.js'];
   say('downloading 0/'+files.length);
   const parts=files.map(f=>get(f).then(s=>{say('downloading '+ ++done+'/'+files.length);return s;}));
   window.SECP_URL=get('secp256k1.js').then(s=>URL.createObjectURL(new Blob([s],{type:'text/javascript'})),()=>new URL('secp256k1.js',document.baseURI).href);
