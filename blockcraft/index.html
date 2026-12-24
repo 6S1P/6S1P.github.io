@@ -405,8 +405,8 @@ kbd .px{max-width:1.1em}.touchy #settings .panel{max-height:calc(100vh - 14px);o
 <script>
 // Loads the game. github.io is very slow on some networks, so the same files are also fetched from faster mirrors.
 // tools/stamp.mjs fills in COMMIT and HASH when publishing; a file whose hash differs is refused, wherever it came from.
-const COMMIT='c4b72daae9cfe9097c6bf494ced3675f49f88caf',HASH={"three.min.js":"sha384-CI3ELBVUz9XQO+97x6nwMDPosPR5XvsxW2ua7N1Xeygeh1IxtgqtCkGfQY9WWdHu","net.js":"sha384-EJ6V4aR2UlEWlTLdCrOPhzXyJ4FOPivfzteEj2SpKRQVqZMcn5TQfsFmcjCeCrvE","submarine.js":"sha384-pBxzZp1Un7Mt4ATPhZVlPKB9FIsx4ywpvH9SNF8Xi8UgxL4BXzJfsLoLqh1tUXYp","game.js":"sha384-36Mcpft++lGrJN33amgKJnb8yIxesYlW4H1p5tslSOj1bP15P/yV6a1qA4UOJBMT","secp256k1.js":"sha384-tvICOhOIwMzsjBtbBp9oQkfROFau+vOfOHddfDpm2+45gbv696xEnfdsNhnFGjoD"},BUILT=1798106345315;
-const SIZE={"three.min.js":603445,"net.js":28147,"submarine.js":167597,"game.js":1005868,"secp256k1.js":61858}; // bytes of every file, for the percentage
+const COMMIT='5f35f3b5f15a053eeb5cf7a82ca6eae04413ab95',HASH={"three.min.js":"sha384-CI3ELBVUz9XQO+97x6nwMDPosPR5XvsxW2ua7N1Xeygeh1IxtgqtCkGfQY9WWdHu","net.js":"sha384-EJ6V4aR2UlEWlTLdCrOPhzXyJ4FOPivfzteEj2SpKRQVqZMcn5TQfsFmcjCeCrvE","submarine.js":"sha384-QvjgcjuIf3LNNPzHptxYr8RPJlwSl+7AIpkGpqoHSPkfbu57llz3tMOkU87YIXrx","game.js":"sha384-36Mcpft++lGrJN33amgKJnb8yIxesYlW4H1p5tslSOj1bP15P/yV6a1qA4UOJBMT","secp256k1.js":"sha384-tvICOhOIwMzsjBtbBp9oQkfROFau+vOfOHddfDpm2+45gbv696xEnfdsNhnFGjoD"},BUILT=1798109705176;
+const SIZE={"three.min.js":603445,"net.js":28147,"submarine.js":169277,"game.js":1005868,"secp256k1.js":61858}; // bytes of every file, for the percentage
 (async()=>{
   if(document.documentElement.className==='shell'){
     const f=document.createElement('iframe'),u=new URL(location.href),probe=document.createElement('div');f.id='sideways';f.title='Blockcraft';f.allow='fullscreen; autoplay; screen-wake-lock';
