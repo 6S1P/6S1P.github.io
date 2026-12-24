@@ -121,7 +121,7 @@ kbd{background:#31353d;border:1px solid #14161a;border-bottom:3px solid #101216;
 #tip b{color:#fff;display:block}#tip i{color:#ffb066}
 #touch{position:absolute;inset:0;display:none}
 /* a phone: the stick comes to the left thumb, the buttons lie under the right one */
-#joyZone{z-index:-1;position:absolute;left:0;bottom:0;width:42%;height:70%;pointer-events:auto}
+#joyZone{z-index:-1;position:absolute;left:0;bottom:0;width:calc(168px + var(--sl));height:calc(156px + var(--sb));border-top-right-radius:70px;pointer-events:auto} /* only round the stick: everywhere else a finger looks around */
 .px{display:inline-block;height:.78em;width:auto;vertical-align:-.04em;fill:currentColor;shape-rendering:crispEdges;overflow:visible}
 .tb,#pad i{position:absolute;width:54px;height:54px;padding:0;border:2px solid rgba(12,13,16,.75);border-radius:0;background:rgba(74,78,86,.46);box-shadow:inset 2px 2px 0 rgba(255,255,255,.3),inset -2px -2px 0 rgba(0,0,0,.28);color:#fff;font-family:inherit;display:flex;align-items:center;justify-content:center;pointer-events:auto;--p:3px}
 .tb .px,#pad .px{width:calc(var(--w)*var(--p));height:calc(var(--h)*var(--p));filter:drop-shadow(0 2px 0 rgba(0,0,0,.42));pointer-events:none}
@@ -141,7 +141,7 @@ kbd{background:#31353d;border:1px solid #14161a;border-bottom:3px solid #101216;
 .dead #ttop,.dead #tbtns,.dead #joy,.dead #pad,.menu #ttop,.menu #tbtns,.menu #joy,.menu #pad,#touch.goal #ttop,#touch.map #ttop,.win #ttop,.win #tbtns,.win #joy,.win #joyZone,.win #pad,#touch.map #joyZone,#touch.map #joy,#touch.map #pad,#touch.map #tbtns,#touch.goal #tbtns{display:none!important}
 #touch.map #bX,#touch.goal #bX,.win #bX{display:flex}
 .arrows #joy,.arrows #joyZone{display:none}.arrows #pad{display:block}.arrows #bRun{left:calc(14px + var(--sl));bottom:calc(182px + var(--sb))}.arrows #bGuard.walk{display:none}
-.touchy.seat #joyZone{top:auto;bottom:0;left:0;width:200px;height:min(300px,78%)}.touchy.scope #joyZone,.seat #tbtns,.seat.scope #joy,.seat.scope #pad{display:none}
+.touchy.scope #joyZone,.seat #tbtns,.seat.scope #joy,.seat.scope #pad{display:none}
 .touchy:not(.cross):not(.aims) #xh{opacity:0}
 #dig{position:absolute;display:none;width:104px;height:104px;margin:-52px 0 0 -52px;border-radius:50%;pointer-events:none;background:conic-gradient(#fff calc(var(--k,0)*1turn),rgba(0,0,0,.38) 0);-webkit-mask:radial-gradient(closest-side,transparent 82%,#000 84%);mask:radial-gradient(closest-side,transparent 82%,#000 84%)}
 kbd .px{max-width:1.1em}.touchy #settings .panel{max-height:calc(100vh - 14px);overflow-y:auto;margin:7px;padding:10px 24px 12px}.touchy #settings .sub{margin-bottom:4px}.touchy #settings .setrow{margin:2px 0}
@@ -154,7 +154,7 @@ kbd .px{max-width:1.1em}.touchy #settings .panel{max-height:calc(100vh - 14px);o
 .touchy #cmdhint{bottom:auto;top:52px;left:calc(8px + var(--sl));pointer-events:auto;background:rgba(8,10,16,.7);padding:7px 10px;font-size:14px}.touchy #cmdhint:empty{display:none}
 .touchy #cmdgo{display:block;background:#7ec850;color:#10180a;font-weight:bold;font-size:14px;padding:12px 18px;cursor:pointer}
 .touchy #signed,.touchy #bookP{align-items:flex-start;padding-top:calc(6px + var(--st))}
-.touchy .lbtn,.touchy #setBtn,.touchy #setBtn2,.touchy #musBtn,.touchy #modeBtn,.touchy #nameBtn,.touchy #lookBtn{padding:11px 15px}
+.touchy .lbtn,.touchy #setBtn,.touchy #setBtn2,.touchy #musBtn,.touchy #modeBtn,.touchy #helpBtn,.touchy #lookBtn{padding:11px 15px}
 .touchy .setrow input[type=range]{height:34px;touch-action:none}
 .touchy #recipes,.touchy .plist,.touchy #gbox,.touchy .panel,.touchy #inv{touch-action:pan-y}
 .touchy #tip{max-width:60vw;white-space:normal}
@@ -190,9 +190,18 @@ kbd .px{max-width:1.1em}.touchy #settings .panel{max-height:calc(100vh - 14px);o
 #bossbar span{position:absolute;top:-19px;left:50%;transform:translateX(-50%);color:#e8a8f0;font-size:12px;font-weight:bold;text-shadow:1px 1px 0 #000;white-space:nowrap}
 #death,#winP{position:absolute;inset:0;display:none;align-items:center;justify-content:center;pointer-events:auto;cursor:pointer;background:rgba(60,4,4,.6)}
 #winP{background:rgba(8,10,20,.75)}
-#modeBtn,#nameBtn,#lookBtn{margin:0 0 14px;padding:6px 14px;background:#31353d;border:1px solid #14161a;border-bottom:3px solid #101216;border-radius:4px;color:#cfd3da;font-size:13px;cursor:pointer;display:inline-block}
-#modeBtn:hover,#nameBtn:hover,#lookBtn:hover{background:#3c414b}
-#modeBtn b,#nameBtn b{color:#7ec850}
+#modeBtn,#helpBtn,#lookBtn{padding:6px 14px;background:#31353d;border:1px solid #14161a;border-bottom:3px solid #101216;border-radius:4px;color:#cfd3da;font-size:13px;cursor:pointer;display:inline-block}
+#modeBtn:hover,#helpBtn:hover,#lookBtn:hover{background:#3c414b}
+#modeBtn b{color:#7ec850}.lbtnrow{display:flex;flex-wrap:wrap;gap:8px;justify-content:center;margin:12px 0}
+#overlay .panel{width:min(360px,84vw);box-sizing:border-box;cursor:default}
+#nameRow{margin:18px 0 14px;text-align:left}#nameRow label{display:block;font-size:12px;color:#9aa0ab;margin:0 0 6px;letter-spacing:1px}
+#nameIn{width:100%;box-sizing:border-box;font:bold 20px inherit;font-family:inherit;padding:10px 12px;background:#0e1014;color:#fff;border:3px solid #000;box-shadow:inset 0 0 0 2px #3a3f4a;border-radius:0;outline:none;user-select:text;-webkit-user-select:text}
+#nameIn:focus{box-shadow:inset 0 0 0 2px #7ec850}#nameIn::placeholder{color:#565b66}
+#overlay .play{background:#4c8c2e;border:3px solid #000;box-shadow:inset 0 3px 0 #7ec850,inset 0 -4px 0 #356420;padding:13px 10px;font-size:20px;cursor:pointer;margin:0 0 14px;animation:none}#overlay .play:hover{background:#5aa038}#overlay .play.wait{background:#31353d;box-shadow:none;font-size:14px;color:#9aa0ab;cursor:default}
+.ask #nameIn{animation:ask .35s;box-shadow:inset 0 0 0 3px #ffb066}@keyframes ask{25%{transform:translateX(-7px)}75%{transform:translateX(7px)}}
+.typing.touchy #overlay{align-items:flex-start;justify-content:flex-start}.typing.touchy #overlay .panel{margin-left:calc(10px + var(--sl))} /* the keyboard covers the bottom, or the right side when the phone stands */
+.touchy #settings .panel{width:min(720px,94vw);max-width:none;box-sizing:border-box;padding-bottom:0}.touchy #settings .lbtnrow{gap:6px;margin:6px 0}.touchy #setBtn2{position:sticky;bottom:0;display:block;background:#4c8c2e;color:#fff;font-weight:bold;margin:0 -8px}
+#helpP{position:absolute;inset:0;display:none;align-items:center;justify-content:center;pointer-events:auto;background:rgba(8,10,16,.82);z-index:30}#helpP .panel{max-height:96vh;overflow-y:auto;box-sizing:border-box;padding:14px 28px}
 #players{position:absolute;top:54px;left:12px;color:#fff;font-size:12px;font-weight:bold;text-shadow:1px 1px 0 #000;line-height:1.5;opacity:.9}
 #players .on{color:#7ec850}
 #players .off{color:#ffb066}
@@ -207,7 +216,7 @@ kbd .px{max-width:1.1em}.touchy #settings .panel{max-height:calc(100vh - 14px);o
 #setBtn,#setBtn2,#musBtn{margin:2px 0 0;padding:6px 14px;background:#31353d;border:1px solid #14161a;border-bottom:3px solid #101216;border-radius:4px;color:#cfd3da;font-size:13px;cursor:pointer;display:inline-block}
 #musBtn b{color:#7ec850}#setBtn:hover,#setBtn2:hover,#musBtn:hover{background:#3c414b}
 #overlay .panel{max-height:98vh;overflow-y:auto}.panel{scrollbar-width:thin;scrollbar-color:#565b66 #14161c}
-@media(max-height:680px){#overlay .panel{padding:12px 28px;margin:6px;max-width:600px}#overlay .ctl{font-size:11.5px;gap:3px 12px;margin:6px 0 8px}#overlay kbd{font-size:10.5px;padding:0 6px;border-bottom-width:2px}#overlay .sub{margin-bottom:6px}#overlay h1{font-size:24px}#overlay .lbtnrow>div{margin-bottom:6px}#lookP .panel{padding:10px 20px}.lrow{margin:6px 0}#lookCv{height:260px}}
+@media(max-height:680px){#overlay .panel{padding:12px 24px;margin:6px}#helpP .ctl{font-size:11.5px;gap:3px 12px;margin:6px 0 8px}#helpP kbd{font-size:10.5px;padding:0 6px;border-bottom-width:2px}#overlay h1{font-size:24px}#nameRow{margin:8px 0 10px}#overlay .play{margin-bottom:10px}#lookP .panel{padding:10px 20px}.lrow{margin:6px 0}#lookCv{height:260px}}
 @media(max-width:560px){.lcols{flex-direction:column}#lookCv{height:200px;width:120px}}
 #lookP{position:absolute;inset:0;display:none;align-items:center;justify-content:center;pointer-events:auto;background:rgba(8,10,16,.82);backdrop-filter:blur(3px);z-index:30}
 #lookP .panel{max-width:620px;max-height:96vh;overflow-y:auto;padding:18px 26px}
@@ -319,7 +328,26 @@ kbd .px{max-width:1.1em}.touchy #settings .panel{max-height:calc(100vh - 14px);o
       <div class="setrow"><div>Render distance</div><input id="rdRange" type="range" min="2" max="16" step="1"><div class="setval" id="rdVal"></div></div>
       <div class="setrow"><div>Far land</div><input id="fogRange" type="range" min="0" max="6" step="1"><div class="setval" id="fogVal"></div></div>
       <div class="setrow"><div>Mouse sensitivity</div><input id="sensRange" type="range" min="4" max="30" step="1"><div class="setval" id="sensVal"></div></div>
-      <div id="musBtn">MUSIC: <b>ON</b></div> <div id="setBtn2"><i data-px="x"></i> CLOSE</div>
+      <div class="lbtnrow"><div id="musBtn">MUSIC: <b>ON</b></div> <div id="modeBtn">MODE: <b>CREATIVE</b> <i data-px="swap"></i></div> <div id="lookBtn"><i data-px="man"></i> YOUR LOOK</div> <div id="helpBtn">CONTROLS</div></div>
+      <div id="setBtn2"><i data-px="x"></i> CLOSE</div>
+  </div></div>
+  <div id="helpP"><div class="panel">
+      <h1 style="font-size:22px">CONTROLS</h1>
+      <div class="ctl">
+        <div><kbd>Mouse</kbd> <kbd>L</kbd> <kbd>R</kbd></div><div>look &middot; hold to mine &middot; place</div>
+        <div><kbd>Arrows</kbd> <kbd>Q</kbd> <kbd>R</kbd></div><div>the same without a mouse</div>
+        <div><kbd>W A S D</kbd> <kbd>Space</kbd></div><div>move &middot; jump</div>
+        <div><kbd>Shift</kbd> <kbd>C</kbd> <kbd>V</kbd></div><div>sprint / fly down &middot; sneak &middot; change view</div>
+        <div><kbd>F</kbd> / <kbd>Space</kbd>&times;2</div><div>toggle fly</div>
+        <div><kbd>E</kbd> <kbd>G</kbd></div><div>inventory, crafting &middot; throw an item (also to friends)</div>
+        <div><kbd>R-click</kbd></div><div>place &middot; use &middot; trade, feed, ride &middot; hold to eat or draw a bow</div>
+        <div><kbd>1</kbd>&ndash;<kbd>9</kbd> <kbd>Scroll</kbd></div><div>choose block</div>
+        <div><kbd>Boat</kbd> <kbd>Cart</kbd></div><div><kbd>W</kbd> <kbd>S</kbd> row, push &middot; <kbd>A</kbd> <kbd>D</kbd> turn the boat &middot; <kbd>Space</kbd> gets out</div>
+        <div><kbd>Wings</kbd></div><div>jump, then <kbd>Space</kbd> again in the air &middot; rockets push you</div>
+        <div><kbd>M</kbd> <kbd>L</kbd> <kbd>T</kbd> <kbd>N</kbd></div><div>world map &middot; goals &middot; chat &middot; sound on / off</div>
+        <div><kbd>F2</kbd> <kbd>Esc</kbd></div><div>screenshot &middot; pause</div>
+      </div>
+      <div class="lbtn" id="helpOk">DONE</div>
   </div></div>
   <div id="lookP"><div class="panel">
       <h1 style="font-size:22px">YOUR LOOK</h1>
@@ -336,23 +364,9 @@ kbd .px{max-width:1.1em}.touchy #settings .panel{max-height:calc(100vh - 14px);o
   <div id="overlay">
     <div class="panel">
       <h1><i data-px="pick"></i> BLOCKCRAFT</h1>
-      <div class="sub">one shared world &middot; everyone on this page is in it</div>
-      <div class="ctl">
-        <div><kbd>Mouse</kbd> <kbd>L</kbd> <kbd>R</kbd></div><div>look &middot; hold to mine &middot; place</div>
-        <div><kbd>Arrows</kbd> <kbd>Q</kbd> <kbd>R</kbd></div><div>the same without a mouse</div>
-        <div><kbd>W A S D</kbd> <kbd>Space</kbd></div><div>move &middot; jump</div>
-        <div><kbd>Shift</kbd> <kbd>C</kbd> <kbd>V</kbd></div><div>sprint / fly down &middot; sneak &middot; change view</div>
-        <div><kbd>F</kbd> / <kbd>Space</kbd>&times;2</div><div>toggle fly</div>
-        <div><kbd>E</kbd> <kbd>G</kbd></div><div>inventory, crafting &middot; throw an item (also to friends)</div>
-        <div><kbd>R-click</kbd></div><div>place &middot; use &middot; trade, feed, ride &middot; hold to eat or draw a bow</div>
-        <div><kbd>1</kbd>&ndash;<kbd>9</kbd> <kbd>Scroll</kbd></div><div>choose block</div>
-        <div><kbd>Boat</kbd> <kbd>Cart</kbd></div><div><kbd>W</kbd> <kbd>S</kbd> row, push &middot; <kbd>A</kbd> <kbd>D</kbd> turn the boat &middot; <kbd>Space</kbd> gets out</div>
-        <div><kbd>Wings</kbd></div><div>jump, then <kbd>Space</kbd> again in the air &middot; rockets push you</div>
-        <div><kbd>M</kbd> <kbd>L</kbd> <kbd>T</kbd> <kbd>N</kbd></div><div>world map &middot; goals &middot; chat &middot; sound on / off</div>
-        <div><kbd>F2</kbd> <kbd>Esc</kbd></div><div>screenshot &middot; pause</div>
-      </div>
-      <div class="lbtnrow"><div id="nameBtn">NAME: <b></b> <i data-px="pen"></i></div> <div id="lookBtn"><i data-px="man"></i> YOUR LOOK</div> <div id="modeBtn">MODE: <b>SURVIVAL</b> <i data-px="swap"></i></div> <div id="setBtn"><i data-px="gear"></i> SETTINGS</div></div>
+      <div id="nameRow"><label for="nameIn">YOUR NAME</label><input id="nameIn" type="text" maxlength="16" placeholder="type it here" autocomplete="off" autocapitalize="words" spellcheck="false" enterkeyhint="go"></div>
       <div class="play" id="playTxt">loading...</div>
+      <div id="setBtn"><i data-px="gear"></i> SETTINGS</div>
     </div>
   </div>
 </div>
@@ -361,14 +375,15 @@ kbd .px{max-width:1.1em}.touchy #settings .panel{max-height:calc(100vh - 14px);o
 <script>
 // Loads the game. github.io is very slow on some networks, so the same files are also fetched from faster mirrors.
 // tools/stamp.mjs fills in COMMIT and HASH when publishing; the browser refuses a mirrored file whose hash differs.
-const COMMIT='de9fd2f55286949e61a93f628472b00cc2ff0efb',HASH={"three.min.js":"sha384-CI3ELBVUz9XQO+97x6nwMDPosPR5XvsxW2ua7N1Xeygeh1IxtgqtCkGfQY9WWdHu","net.js":"sha384-EJ6V4aR2UlEWlTLdCrOPhzXyJ4FOPivfzteEj2SpKRQVqZMcn5TQfsFmcjCeCrvE","submarine.js":"sha384-aP6IvxZhw2iGOKOPKiOjGxGlZgYgUVFpTCrEAUws0lmySaKTjqhMpXAT71lQA0xQ","game.js":"sha384-HjT26Ct52ZolssEiY5cFuauDOtk5mtyKK1UiK/Dm1BLnKeGig0bX6P1rsK6yXJyn","secp256k1.js":"sha384-tvICOhOIwMzsjBtbBp9oQkfROFau+vOfOHddfDpm2+45gbv696xEnfdsNhnFGjoD"},BUILT=1798088184884;
+const COMMIT='8d66e4b1993a0c8b8fa8616398c584d81d058178',HASH={"three.min.js":"sha384-CI3ELBVUz9XQO+97x6nwMDPosPR5XvsxW2ua7N1Xeygeh1IxtgqtCkGfQY9WWdHu","net.js":"sha384-EJ6V4aR2UlEWlTLdCrOPhzXyJ4FOPivfzteEj2SpKRQVqZMcn5TQfsFmcjCeCrvE","submarine.js":"sha384-aP6IvxZhw2iGOKOPKiOjGxGlZgYgUVFpTCrEAUws0lmySaKTjqhMpXAT71lQA0xQ","game.js":"sha384-vHO5EIsiCF19DPWuLSJT5iuqXfSKG2GzayDYE3NGJgaYu95wpRBKgdtGByXRYqaq","secp256k1.js":"sha384-tvICOhOIwMzsjBtbBp9oQkfROFau+vOfOHddfDpm2+45gbv696xEnfdsNhnFGjoD"},BUILT=1798089209983;
 (async()=>{
   if(document.documentElement.className==='shell'){
     const f=document.createElement('iframe'),u=new URL(location.href),probe=document.createElement('div');f.id='sideways';f.title='Blockcraft';f.allow='fullscreen; autoplay; screen-wake-lock';
     probe.style.cssText='display:block;visibility:hidden;position:fixed;padding:env(safe-area-inset-top,0px) env(safe-area-inset-right,0px) env(safe-area-inset-bottom,0px) env(safe-area-inset-left,0px)';
     u.searchParams.set('frame','1');f.src=u.href; // another address, because a page may not always hold itself
-    const fit=()=>{
-      const w=innerWidth,h=innerHeight,up=h>w;f.style.width=(up?h:w)+'px';f.style.height=(up?w:h)+'px';f.style.transform=up?'translateX('+w+'px) rotate(90deg)':'none';
+    let W0=0,up0=false;const fit=()=>{
+      const w=innerWidth,h=innerHeight,up=w===W0?up0:h>w;W0=w;up0=up; // the same width: only the keyboard came or went
+      f.style.width=(up?h:w)+'px';f.style.height=(up?w:h)+'px';f.style.transform=up?'translateX('+w+'px) rotate(90deg)':'none';
       const c=getComputedStyle(probe),e=[c.paddingLeft,c.paddingTop,c.paddingRight,c.paddingBottom],r=up?[e[1],e[2],e[3],e[0]]:e; // notch and home line, seen from the game: left, top, right, bottom
       try{['--sl','--st','--sr','--sb'].forEach((k,i)=>f.contentDocument.documentElement.style.setProperty(k,r[i]));}catch(x){}
       scrollTo(0,0);
@@ -380,7 +395,8 @@ const COMMIT='de9fd2f55286949e61a93f628472b00cc2ff0efb',HASH={"three.min.js":"sh
   // files that passed the check are kept in this browser, named after their hash: the next visit needs no download
   let box=null;try{if(COMMIT)box=await caches.open('blockcraft');}catch(e){}
   const nameOf=(f,h)=>HOME+f+'?h='+encodeURIComponent(h);
-  const say=t=>{document.getElementById('playTxt').textContent=t;};
+  const say=t=>{const p=document.getElementById('playTxt');p.textContent=t;p.classList.add('wait');};
+  try{document.getElementById('nameIn').value=localStorage.getItem('blockcraft.name')||'';}catch(e){}
   const NPM={'three.min.js':['https://cdn.jsdelivr.net/npm/three@0.128.0/build/three.min.js','https://registry.npmmirror.com/three/0.128.0/files/build/three.min.js']};
   const urls=(f,c)=>[...(c?[...(NPM[f]||[]),'https://cdn.jsdelivr.net/gh/6S1P/6S1P.github.io@'+c+'/blockcraft/'+f,
     'https://raw.githubusercontent.com/6S1P/6S1P.github.io/'+c+'/blockcraft/'+f]:[]),HOME+f];
