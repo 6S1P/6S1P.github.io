@@ -853,14 +853,15 @@ function moveSubs(dt){
 
 // ---- the torpedo tubes: in from the room, door shut, water in, outer door open; and the same backwards ----
 // Everybody works the doors out alone from what the tube is asked to do: 0 shut and dry, 1 open to the room, 2 flooded and open to the sea
+const FILL=1.6; // seconds for the water to come or go
 const newTubes=()=>TUBEK.map(()=>({to:0,inn:0,out:0,w:0,wait:0}));
 const lane=(v,to,d)=>v<to?Math.min(to,v+d):Math.max(to,v-d);
 const isTube=st=>st>=2&&st<=4,inTube=(s,i)=>(me&&me.n===s.n&&me.st===2+i)||crew(s).some(r=>r.j.st===2+i);
 function moveTubes(s,dt){
   s.tubes.forEach((u,i)=>{
     const w0=u.w,wet=u.to===2;
-    if(wet?u.inn<=0:u.out<=0)u.w=lane(u.w,wet?1:0,dt/2.4);
-    const i0=u.inn,o0=u.out;u.inn=lane(u.inn,u.to===1&&u.w<=0&&u.out<=0?1:0,dt/0.55);u.out=lane(u.out,wet&&u.w>=1?1:0,dt/0.55);
+    if(wet?u.inn<=0:u.out<=0)u.w=lane(u.w,wet?1:0,dt/FILL);
+    const i0=u.inn,o0=u.out;u.inn=lane(u.inn,u.to===1&&u.w<=0&&u.out<=0?1:0,dt/0.4);u.out=lane(u.out,wet&&u.w>=1?1:0,dt/0.4);
     if(Math.hypot(s.x-P.x,s.z-P.z)<24){
       if((i0===0)!==(u.inn===0)||(o0===0)!==(u.out===0))hatchNoise();
       if((w0===0||w0===1)&&u.w!==w0){SND.noise({f:700,q:0.6,dur:2.3,vol:0.3,type:'lowpass',atk:0.12,sweep:u.w>w0?0.35:1.8});G.sound.bubbles(16,0.07,0.2);}
@@ -891,16 +892,16 @@ function swimIn(s){ // somebody in the sea swims into an open tube
   const l=toLocal(s,P.x,P.y,P.z),h=G.myH,k=G.keys,cy=l[1]+Math.min(h,1.8)/2,y=G.yaw-s.yaw,mz=G.busy?0:(k.KeyW?1:0)-(k.KeyS?1:0)-G.joyY;
   if(l[0]>-3.3||l[0]<-4.7||cy<1.6||cy>3.4||-Math.sin(y)*mz<0.4)return false;
   const i=TUBES.findIndex((z,i)=>Math.abs(l[2]-z)<0.75&&s.tubes[i].out>=0.9&&!inTube(s,i));if(i<0||G.seated)return false;
-  const e=G.myEye;P.fly=false;G.swim(false);board(s,l[0],l[1],l[2]);me.eh=e;lieIn(s,i,true);return true;
+  const e=G.myEye;P.fly=false;G.swim(false);board(s,l[0],l[1],l[2]);me.eh=e;const v=Math.hypot(P.vx,P.vz);lieIn(s,i,true);me.vx=Math.max(2,Math.min(4.2,v));return true;
 }
 function crawl(s,dt){ // while in a tube, instead of walking
   const i=me.st-2,u=s.tubes[i],k=G.keys,mz=G.busy?0:(k.KeyW?1:0)-(k.KeyS?1:0)-G.joyY;me.t=(me.t||0)+dt;
   const o=crew(s).find(r=>r.j.st===me.st&&r.id<G.MYID); // both at once: one steps back
   if(o){glide(()=>{me.st=0;me.x=0.2;me.y=FLOOR+0.001;me.eh=EYE;});me.back=false;G.toast(o.name+' was quicker');put(s);camera(s,dt,0);G.sendPos(true);return true;}
-  const wet=u.w>0.55,dir=-Math.sin(G.yaw-s.yaw)*mz,want_=Math.abs(dir)<0.3?0:dir*(wet?3.2:1.7);me.vx=(me.vx||0)+(want_-(me.vx||0))*ease(wet?4:9,dt);
+  const wet=u.w>0.55,dir=-Math.sin(G.yaw-s.yaw)*mz,want_=Math.abs(dir)<0.3?0:dir*(wet?4.2:3);me.vx=(me.vx||0)+(want_-(me.vx||0))*ease(wet?4:9,dt);
   const q=ease(7,dt);me.y+=(2.12+(wet?0.06*Math.sin(me.t*2):0)-me.y)*q;me.z+=(TUBES[i]-me.z)*q;me.x+=me.vx*dt;
   // the doors: a shut one, or one that is shutting, keeps the body in
-  const inn=u.to===1&&u.inn>=0.95,out=u.to===2&&u.out>=0.95,hi=inn||(me.x>TIN&&u.to===1)?9:TIN,lo=out||(me.x<TOUT&&u.to===2)?-9:TOUT;let stop=0;
+  const inn=u.to===1&&u.inn>=0.95,out=u.to===2&&u.out>=0.95,hi=inn||(!me.back&&me.x>TIN&&u.to===1)?9:TIN,lo=out||(me.back&&me.x<TOUT&&u.to===2)?-9:TOUT;let stop=0;
   if(me.x>hi){me.x+=(hi-me.x)*ease(12,dt);if(me.vx>0)me.vx=0;stop=dir>0.3?1:0;}if(me.x<lo){me.x+=(lo-me.x)*ease(12,dt);if(me.vx<0)me.vx=0;stop=dir<-0.3?-1:0;}
   if(!me.back&&u.to===1&&me.x<=TIN+0.05)tellTube(s,i,2);
   if(me.back&&u.to===2&&me.x>=TOUT-0.05)tellTube(s,i,1);

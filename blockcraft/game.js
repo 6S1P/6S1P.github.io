@@ -4317,8 +4317,8 @@ matSolid.onBeforeCompile=lightShader;
 // Looking through water: the longer the way to the ground, the less of it shows. alight.x carries the depth too: 2*depth+light.
 matWater.onBeforeCompile=sh=>{
   lightShader(sh);
-  sh.vertexShader='varying float vWay;\n'+sh.vertexShader.replace(SWAY,'').replace('vLght=alight;','float dep=floor(alight.x*0.5+0.001);vLght=vec2(alight.x-dep*2.0,alight.y);vWay=0.0;').replace('#include <project_vertex>','#include <project_vertex>\n if(dep>0.0){float up=dot(mvPosition.xyz,(viewMatrix*vec4(0.0,1.0,0.0,0.0)).xyz);vWay=up<0.0?dep*min(4.0,length(mvPosition.xyz)/max(0.01,-up)):0.0;}');
-  sh.fragmentShader='varying float vWay;\n'+sh.fragmentShader.replace('#include <color_fragment>','#include <color_fragment>\n diffuseColor.a=1.0-(1.0-diffuseColor.a)*exp(-vWay/14.0);diffuseColor.rgb*=0.55+0.45*exp(-vWay/45.0);');
+  sh.vertexShader='varying float vWay;\nvarying vec3 vHat;\n'+sh.vertexShader.replace(SWAY,'').replace('vLght=alight;','float dep=floor(alight.x*0.5+0.001);vLght=vec2(alight.x-dep*2.0,alight.y);vWay=0.0;{vec2 d=position.xz-uHull[0].xz;vec2 t=uHullT[0];vHat=vec3(d.x*t.x-d.y*t.y,d.x*t.y+d.y*t.x-1.5,uHull[0].w*step(abs(position.y-uHull[0].y-4.5),0.6));}').replace('#include <project_vertex>','#include <project_vertex>\n if(dep>0.0){float up=dot(mvPosition.xyz,(viewMatrix*vec4(0.0,1.0,0.0,0.0)).xyz);vWay=up<0.0?dep*min(4.0,length(mvPosition.xyz)/max(0.01,-up)):0.0;}');
+  sh.fragmentShader='varying float vWay;\nvarying vec3 vHat;\n'+sh.fragmentShader.replace('#include <color_fragment>','#include <color_fragment>\n diffuseColor.a=1.0-(1.0-diffuseColor.a)*exp(-vWay/14.0);diffuseColor.rgb*=0.55+0.45*exp(-vWay/45.0);if(vHat.z>0.5&&abs(vHat.x)<0.53&&abs(vHat.y)<0.53)diffuseColor.a=0.0;');
 };
 
 // --- chunk meshes ------------------------------------------------------------
@@ -11020,6 +11020,7 @@ function uiMouse(x,y,btn,shift){
   if(en){doEnchant(+en.dataset.en);return;}
   if(s)clickSlot(s.dataset.k,btn,shift);
   else if(r)fillRecipe(RECIPES[+r.dataset.r],shift);
+  else if(!el.closest('.ipanel')&&!CUR){if(btn!==1&&![...invEl.querySelectorAll('.ipanel')].some(p=>{const q=p.getBoundingClientRect();return q.width&&x>q.left-12&&x<q.right+12&&y>q.top-12&&y<q.bottom+12;}))closeInventory();} // beside it: shut
   else if(!el.closest('.ipanel')&&CUR){throwItem(CUR.t,btn===2?1:CUR.n,CUR.d,CUR.e);if(btn===2&&CUR.n>1)CUR.n--;else CUR=null;invChanged();}
 }
 const needs=r=>r.any||r.g.filter(a=>a);
@@ -11380,7 +11381,9 @@ const playSay=()=>{const p=$('playTxt');p.classList.remove('wait');PX.text(p,PX.
 const overlay=$('overlay');
 
 function hideOverlay(){overlay.style.display='none';document.body.classList.remove('menu');}
+let menuAt=0;
 function showOverlay(){
+  clearTimeout(grabT);menuAt=performance.now();
   document.body.classList.add('menu');  overlay.style.display='flex';closeMap();closeGoals();closeSign();closeBook();
   playSay();
 }
@@ -11391,7 +11394,7 @@ function grabMouse(tries=6){
   const again=()=>{
     if(document.pointerLockElement||dead||win||settingsEl.style.display==='flex'||modP.style.display==='flex')return;
     if(tries>0){$('playTxt').textContent='one moment...';grabT=setTimeout(()=>grabMouse(tries-1),300);}
-    else if(everLocked)showOverlay();
+    else if(everLocked&&!playing)showOverlay();
   };
   try{const p=canvas.requestPointerLock();if(p&&p.catch)p.catch(again);}catch(e){again();}
 }
@@ -11403,6 +11406,19 @@ function startPlay(){
   setTimeout(()=>{
     if(!document.pointerLockElement&&!everLocked&&!dead){fallback=true;playing=true;hideOverlay();}
   },2200);
+}
+// On with the game after a menu or a window. After Esc a browser only gives the mouse back when a key or a button is pressed: until then one plays without it.
+function goOn(){
+  if(!started||dead||win||invOpen)return;
+  playing=true;hideOverlay();if(isTouch)onTouchPlay();else if(!fallback)grabMouse();
+}
+function shutTop(){ // closes the window that is open; false if there is none
+  if(invOpen)closeInventory();else if(signAt)closeSign();else if(bookAt)closeBook();else if(cmdOpen)closeCmd();else if(goalsOpen)closeGoals();else if(mapOpen)closeMap();else return false;
+  return true;
+}
+function backdrop(el,shut,not){ // a click beside the panel closes it; not when the button only comes up there, as after pulling a slider
+  let on=false;el.addEventListener('mousedown',e=>{on=e.target===el&&!(not&&not());},true);
+  el.addEventListener('click',e=>{if(!on||e.target!==el)return;on=false;e.stopPropagation();shut();});
 }
 const menuBtn=e=>e.target.closest('#setBtn,#nameRow');
 function goPlay(){ // from the first screen: a name is all it asks for
@@ -11425,12 +11441,13 @@ document.addEventListener('pointerlockchange',()=>{
     }else playing=true;
   }else if(invOpen){
     playing=false;
-    vcur.style.display='none';
+    vcur.style.display='none';if(everLocked&&!isTouch&&document.hasFocus())closeInventory(); // that was Esc
   }else if(dead||win){
     playing=false;
   }else if(!fallback&&!isTouch&&settingsEl.style.display!=='flex'&&modP.style.display!=='flex'){
-    playing=false;keys={};mineHeld=placeHeld=false;
-    showOverlay();
+    keys={};mineHeld=placeHeld=false;
+    if(document.hasFocus()&&shutTop()){goOn();return;} // Esc closes the map, the goals, the chat... first
+    playing=false;showOverlay();
   }
 });
 
@@ -11462,7 +11479,7 @@ canvas.addEventListener('mousedown',e=>{
     if(overlay.style.display==='none'&&!isTouch)startPlay();
     return;
   }
-  if(cmdOpen){if(signAt||(bookAt&&locked))e.preventDefault();return;}
+  if(cmdOpen){e.preventDefault();shutTop();return;} // a click beside the text closes it, a sign and a book keep what was written
   if(goalsOpen){closeGoals();return;}
   if(mapOpen&&!isTouch){if(e.button===0&&locked)setFlag();else if(e.button===0){fbX=e.clientX;fbY=e.clientY;fbDrag=false;fbDown=true;}return;}
   if(e.button)e.preventDefault(); // the middle one would scroll, the ones at the side go back a page
@@ -11609,6 +11626,13 @@ window.addEventListener('keydown',e=>{
   if(e.code==='KeyT'&&playing&&!invOpen){e.preventDefault();openChat();return;}
   if(e.code==='KeyO'&&playing&&!invOpen){openSettings();return;}
   if(dead&&(e.code==='Space'||e.code==='Enter')){respawnPlayer();return;}
+  if(e.code==='Escape'&&!invOpen){ // into the menu and out again; while the mouse is caught the browser takes the first Esc for itself
+    if(e.repeat||locked||!started||dead||win)return;
+    if(overlay.style.display!=='none'){if(performance.now()-menuAt>200)goOn();}
+    else{playing=false;keys={};mineHeld=placeHeld=false;showOverlay();}
+    return;
+  }
+  if(playing&&!locked&&!fallback&&!isTouch&&!e.repeat&&e.code!=='KeyO')grabMouse();
   if(e.code==='KeyE'&&(playing||invOpen)){
     invOpen?closeInventory():openInventory();
     return;
@@ -11653,10 +11677,6 @@ window.addEventListener('keydown',e=>{
   if(e.code==='KeyL'&&playing&&!invOpen){if(!e.repeat)openGoals();return;}
   if(e.code==='KeyM'&&playing){if(!e.repeat)openMap();return;}
   if(e.code==='KeyN'){SND.toggleMute();toast(SND.muted?'Sound off':'Sound on');updateHud();}
-  if(e.code==='Escape'&&fallback){
-    playing=!playing;
-    playing?hideOverlay():showOverlay();
-  }
 });
 window.addEventListener('keyup',e=>{
   delete keys[e.code];
@@ -11727,6 +11747,7 @@ if(isTouch){
   const letGo=()=>{if(!look)return;clearTimeout(look.t);if(look.dig)mineHeld=false;if(look.use)placeHeld=false;fingerAt=null;look=null;};
   on(canvas,'touchstart',e=>{
     e.preventDefault();pinch=0;
+    if(invOpen){const t=e.changedTouches[0];uiMouse(t.clientX,t.clientY,0,false);return;}
     if(!playing||cmdOpen)return;
     if(e.targetTouches.length>1&&look&&!look.dig&&!look.use){look.moved=true;clearTimeout(look.t);}
     if(look)return;
@@ -12018,7 +12039,7 @@ function openSettings(){
 }
 function closeSettings(){
   settingsEl.style.display='none';
-  if(overlay.style.display==='none'&&!dead&&!win&&!invOpen)startPlay();
+  if(overlay.style.display==='none')goOn();
 }
 const OPTKEY='blockcraft.options';
 if(isTouch){RD=4;FAR=384;}else if((navigator.hardwareConcurrency||4)<6){RD=6;FAR=768;}
@@ -13577,7 +13598,8 @@ function modRows(){
   $('modOk').addEventListener('click',closeMods);
 }
 function openMods(){modRows();modP.style.display='flex';playing=false;keys={};mineHeld=placeHeld=false;if(document.pointerLockElement)document.exitPointerLock();}
-function closeMods(){modP.style.display='none';if(!dead&&!win&&!invOpen)startPlay();}
+function closeMods(){modP.style.display='none';goOn();}
+backdrop(settingsEl,closeSettings);backdrop(modP,closeMods);backdrop(helpP,()=>{helpP.style.display='none';});backdrop(lookEl,closeLook);backdrop(keysP,closeKeys,()=>!!waitKey);backdrop(signEl,closeSign);backdrop(bookEl,closeBook);
 
 // --- boot --------------------------------------------------------------------
 (async()=>{
