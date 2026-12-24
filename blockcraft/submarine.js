@@ -756,6 +756,14 @@ function rock(x,y,z,yaw,max){
   for(const p of FEEL){const Y=Math.floor(y+p[1]);if(G.isSolid(G.getBlock(Math.floor(x+p[0]*c+p[2]*s),Y,Math.floor(z-p[0]*s+p[2]*c)))&&++n>=max)return n;}
   return n;
 }
+function clash(s,x,y,z,yaw){ // how far this hull would stick in the hull of another boat, in blocks
+  const c=Math.cos(yaw),n=Math.sin(yaw);let m=0;
+  for(const o of SUBS.values()){
+    if(o===s||Math.abs(o.y-y)>10.5||(o.x-x)**2+(o.z-z)**2>1700)continue;const oc=Math.cos(o.yaw),on=Math.sin(o.yaw);
+    for(let q=-14;q<=17;q+=1.5){const a=x+q*n-o.x,b=z+q*c-o.z,u=a*oc-b*on,v=a*on+b*oc;m=Math.max(m,8.6-Math.hypot(u,v-clamp(v,-14,17)));}
+  }
+  return m;
+}
 const SPEED=9,SINK=3.4,TURN=0.2;
 function sail(s,dt){
   const pilot=me.st===1&&G.playing&&!G.busy,k=G.keys;let turn=0,up=0;
@@ -773,9 +781,10 @@ function sail(s,dt){
   s.vx=fx*v;s.vz=fz*v;s.vy+=(up*SINK-s.vy)*ease(0.8,dt);if(Math.abs(s.vy)<0.004&&!up)s.vy=0;
   s.yawV+=(turn*TURN*(0.35+0.65*Math.min(1,Math.abs(v)/4))*(v<-0.5?-1:1)-s.yawV)*ease(0.9,dt);if(Math.abs(s.yawV)<0.0004&&!turn)s.yawV=0;
   let y=s.y+s.vy*dt;if(y>TOP){y=TOP;if(s.vy>1.2){SND.noise({f:500,q:0.5,dur:1.1,vol:0.35,type:'lowpass',sweep:0.4});s.splash=1;}s.vy=0;}
-  const x=s.x+s.vx*dt,z=s.z+s.vz*dt,yw=s.yaw+s.yawV*dt;
+  let x=s.x+s.vx*dt,z=s.z+s.vz*dt;const yw=s.yaw+s.yawV*dt,c0=clash(s,s.x,s.y,s.z,s.yaw);
+  if(c0>0.3){let o=null,d=1e9;for(const q of SUBS.values())if(q!==s&&Math.hypot(q.x-s.x,q.z-s.z)<d){d=Math.hypot(q.x-s.x,q.z-s.z);o=q;}const l=toLocal(o,s.x,s.y,s.z)[0],e=(l<0?-1:1)*1.6*dt;x+=e*Math.cos(o.yaw);z-=e*Math.sin(o.yaw);} // two in one place: they slide apart
   if(x===s.x&&y===s.y&&z===s.z&&yw===s.yaw)return;
-  const n0=()=>s.n0===undefined?s.n0=rock(s.x,s.y,s.z,s.yaw,99):s.n0,free=(a,b,c,w)=>{const n=rock(a,b,c,w,99);if(n===0||n<=n0())return s.hitN=n,true;return false;};
+  const n0=()=>s.n0===undefined?s.n0=rock(s.x,s.y,s.z,s.yaw,99):s.n0,free=(a,b,c,w)=>{const n=rock(a,b,c,w,99);if((n===0||n<=n0())&&(c0>0.3||clash(s,a,b,c,w)<=c0+0.001))return s.hitN=n,true;return false;};
   const hit=f=>{const v=Math.hypot(s.vx,s.vz)*(f&1?1:0)+Math.abs(s.vy)*(f&2?1:0);if(v>0.9&&!(s.bumpT>0))bump(s,v);if(f&1)s.vx=s.vz=0;if(f&2)s.vy=0;if(f&4)s.yawV=0;};
   s.n0=undefined;
   if(free(x,y,z,yw)){s.x=x;s.y=y;s.z=z;s.yaw=yw;}
@@ -1166,9 +1175,17 @@ function nearestDeep(){ // rough: the map of the land is asked every 80 blocks, 
 }
 // ---- the harbour: a boat that belongs to nobody always waits at the pier where everyone begins ----
 let portT=0;const PORTN=[1044,1045,1046,1047,1048,1049];
+function unused(s){ // as it came: nobody in it or on it, nothing in the lockers
+  if(!G.settled()||!PORTN.includes(s.n)||s.rods||s.fuel<0.97||aboard(s).length||[P,...G.REM.values()].some(r=>(r===P||r.dim===0&&!r.dead)&&Math.hypot(r.x-s.x,r.z-s.z)<21&&Math.abs(toLocal(s,r.x,r.y,r.z)[0])<3.2))return false;
+  for(let i=0;i<BOXN;i++){const c=boxOf(s,i);if(G.NET.chunk(3,c.x,c.z))for(let q=0;q<27;q++)if(G.boxGet(c,q))return false;}
+  return true;
+}
 function harbour(){ // once a second
   const p=G.port,near=(x,z,r)=>Math.hypot(x-p.boat[0],z-p.boat[1])<r;if(G.DIM!==0||G.dead||!near(P.x,P.z,150)){portT=0;return;}
-  if([...SUBS.values()].some(s=>near(s.x,s.z,42))){portT=0;return;}
+  const first=!G.REM.size||![...G.REM.values()].some(r=>r.dim===0&&r.active&&near(r.x,r.z,150)&&r.id<G.MYID),all=[...SUBS.values()];
+  // somebody brings one back: the spare one that nobody used makes room
+  if(first){const q=all.filter(s=>near(s.x,s.z,6)&&unused(s)).sort((a,b)=>b.n-a.n)[0];if(q&&all.some(o=>o!==q&&near(o.x,o.z,aboard(o).length?140:42))){wr(q.n,0,0);dropSub(q.n);portT=0;return;}}
+  if(all.some(s=>near(s.x,s.z,200))){portT=0;return;} // the last one is still about
   portT++;if(portT<(G.settled()?5:25))return; // first see whether there is one
   const l=[...G.REM.values()].filter(r=>r.dim===0&&r.active&&near(r.x,r.z,150));if(l.some(r=>r.id<G.MYID))return; // one of us does it
   let n=PORTN.find(n=>!rd(n,0)),old=null;
@@ -1271,6 +1288,6 @@ return {
   tick,walk,after,frame,act,seat,send,onPlayer,onEvent,save,
   inside:deepInside,scope,self,seated:()=>on&&!!me&&!!me.st,aboard:()=>on&&!!me,
   light(l){return deepInside()&&!scoping()?0.86-0.3*tint:l;},
-  test:{SUBS,places,echoes,get marks(){return MARKS;},get me(){return me;},get want(){return want;},toWorld,toLocal,inHull,captainOf,aboard,depthOf,saveSub,readSub,TOP,WL,COL,SEAT,board,leave,sit,standUp,toggleHatch,scan,mySub,rock,roomAt,nearestDeep,aimed,aimedSea,scoping,lens,SEATS,TUBES,TOW,HATCH,askTube,fromSea,solidsOf,blocked,known,flush,INK,RAYS,ZOOM,CW,CH,viewAt,addMark,get marks(){return MARKS;},get todo(){return todo.length;},get aim(){return aim;},breathe,ores,mined,boxOf,power,lungs,setOver,TANKS,rackClick,reactor,stove,bunk,lights,get cook(){return cook;}}
+  test:{SUBS,clash,unused,places,echoes,get marks(){return MARKS;},get me(){return me;},get want(){return want;},toWorld,toLocal,inHull,captainOf,aboard,depthOf,saveSub,readSub,TOP,WL,COL,SEAT,board,leave,sit,standUp,toggleHatch,scan,mySub,rock,roomAt,nearestDeep,aimed,aimedSea,scoping,lens,SEATS,TUBES,TOW,HATCH,askTube,fromSea,solidsOf,blocked,known,flush,INK,RAYS,ZOOM,CW,CH,viewAt,addMark,get marks(){return MARKS;},get todo(){return todo.length;},get aim(){return aim;},breathe,ores,mined,boxOf,power,lungs,setOver,TANKS,rackClick,reactor,stove,bunk,lights,get cook(){return cook;}}
 };
 });

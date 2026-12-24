@@ -703,7 +703,7 @@ function lightEmit(t){
 // The shared world. Changing SEED or WORLD starts a new, empty one for everybody.
 // ?room=name in the address opens a separate world with the same terrain.
 const ROOM=(new URLSearchParams(typeof location==='undefined'?'':location.search).get('room')||'').toLowerCase().replace(/[^a-z0-9-]/g,'').slice(0,32);
-const SEED=1,WORLD='blockcraft-7f3a91c4/'+(ROOM?'r5-'+ROOM:'w5'); // a new land needs a new name: w1 to w4 were the ones before
+const SEED=1,WORLD='blockcraft-7f3a91c4/'+(ROOM?'r6-'+ROOM:'w6'); // a new land needs a new name: w1 to w5 were the ones before
 const START={x:2077,z:4425};  // a lake below a glacier, where everyone began in the worlds before
 const PORT={x:4044,z:944,pier:[4046,4096],boat:[4088,939.3,-Math.PI/2]};  // the beach where everyone begins now: a pier to the east, and beside it lies a submarine
 const LIVE=['wss://broker.emqx.io:8084/mqtt'];
@@ -828,7 +828,7 @@ function explodeData(cx,cy,cz,r){
 // The land follows the way of the water. Snow on the highest mountains packs into glaciers; they creep down and melt into
 // big highland lakes; from the lowest place of the rim a river runs to the sea; the sea is shallow and sandy at the shore
 // and falls away to a deep floor with trenches.
-const hCache=new Map(),rawHCache=new Map(),lowCache=new Map();
+const hCache=new Map(),rawHCache=new Map(),lowCache=new Map();let MEMO=60000; // so many columns are remembered; fewer on a phone
 const cl01=v=>v<0?0:v>1?1:v,smooth=(a,b,v)=>{v=cl01((v-a)/(b-a));return v*v*(3-2*v);};
 const COAST=0.00033; // so much the shore noise changes per block: turns it into a distance
 function shoreAt(wx,wz){return fbm(wx+9137.5,wz-4451.2,3,0.00021)+noise2(wx*0.0031+3.3,wz*0.0031-8.1)*0.03+noise2(wx*0.0093-5.1,wz*0.0093+1.7)*0.009+0.015;}
@@ -862,7 +862,7 @@ function lowHeight(wx,wz){ // the land without its great mountains
     const lift=SEA+1+Math.min(3,d*0.02);if(h<lift)h=lift; // land never dips below the sea, but for the pools of the marshes
     if(h<SEA+15&&d>30){const m=smooth(0.04,0.13,fbm(wx+2222.2,wz-888.8,2,0.0045))*smooth(30,90,d)*smooth(15,9,h-SEA);if(m>0)h+=(SEA+0.9+noise2(wx*0.055+8.8,wz*0.055)*4.5-h)*m;}
   }
-  if(lowCache.size>60000)lowCache.clear();lowCache.set(k,h);return h;
+  if(lowCache.size>MEMO)lowCache.clear();lowCache.set(k,h);return h;
 }
 const MG=1300,massMemo=new Map(); // one great mountain, or none, in every square this wide
 function massifAt(gx,gz){
@@ -888,7 +888,7 @@ function baseHeightAt(wx,wz){ // before water carves it
   const k=wx*67108864+wz;let h=rawHCache.get(k);if(h!==undefined)return h;
   h=lowHeight(wx,wz)+(shoreAt(wx,wz)>0?massifAdd(wx,wz):0);
   if(h>370)h=370+(h-370)*0.4;if(h<3)h=3;if(h>WH-10)h=WH-10;
-  if(rawHCache.size>90000)rawHCache.clear();rawHCache.set(k,h);return h;
+  if(rawHCache.size>MEMO*1.5)rawHCache.clear();rawHCache.set(k,h);return h;
 }
 
 // --- hydrology ----------------------------------------------------------------
@@ -1059,7 +1059,7 @@ function waterAt(wx,wz,big){ // rivers, lakes and glaciers near a column; big: w
 }
 function riverInfo(wx,wz){
   const k=wx*67108864+wz;let c=riCache.get(k);if(c!==undefined)return c;
-  c=waterAt(wx,wz,false);if(riCache.size>60000)riCache.clear();riCache.set(k,c);return c;
+  c=waterAt(wx,wz,false);if(riCache.size>MEMO)riCache.clear();riCache.set(k,c);return c;
 }
 function heightAt(wx,wz){ // where one stands: the ground, the bed under water, or the ice of a glacier
   const k=wx*67108864+wz;let h=hCache.get(k);if(h!==undefined)return h;
@@ -1072,7 +1072,7 @@ function heightAt(wx,wz){ // where one stands: the ground, the bed under water, 
     else if(r.ed<3&&r.smax>SEA&&r.smax>=h&&r.smax-h<9)h=r.smax+1; // a low bank keeps the water in
   }
   h=Math.floor(h);if(h<2)h=2;if(h>WH-6)h=WH-6;
-  if(hCache.size>60000)hCache.clear();hCache.set(k,h);return h;
+  if(hCache.size>MEMO)hCache.clear();hCache.set(k,h);return h;
 }
 // Ice caps: whole islands of ice in the coldest seas, with cliffs, ridges and cracks, reaching far down, and icebergs that broke off around them.
 function iceCapAt(x,z,h){ // [top, bottom] of the ice, or null; h: the sea floor
@@ -1420,7 +1420,7 @@ function genChunk(cx,cz){
   placeStrongholdSlice(b,bx,bz);
   for(const pl of [pierAt(bx,bz),jun,geodeAt(Math.floor(bx/GR),Math.floor(bz/GR)),ancAt(Math.floor(bx/CITR),Math.floor(bz/CITR)),trialAt(Math.floor(bx/TLR),Math.floor(bz/TLR)),vil,dungeonAt(Math.floor(bx/DR),Math.floor(bz/DR)),shipAt(Math.floor(bx/SR),Math.floor(bz/SR)),mineAt(Math.floor(bx/MR),Math.floor(bz/MR)),templeAt(Math.floor(bx/TR),Math.floor(bz/TR)),uranAt(Math.floor(bx/UR),Math.floor(bz/UR)),seaPlaceAt(Math.floor(bx/PLR),Math.floor(bz/PLR)),post,hut]){
     const l=pl&&pl.b.get(ckey(cx,cz));
-    if(l)for(let i=0;i<l.length;i+=2){const t=l[i+1];if(t<1024)b[l[i]]=t;else if((b[l[i]]===AIR)===t>=2048)b[l[i]]=t&1023;}
+    if(l)for(let i=0;i<l.length;i+=2){const t=l[i+1];if(t<1024)b[l[i]]=t;else if(t>=3072){if(b[l[i]]===AIR||isWaterAny(b[l[i]]))b[l[i]]=t&1023;}else if((b[l[i]]===AIR)===t>=2048)b[l[i]]=t&1023;}
   }
   return b;
 }
@@ -1924,16 +1924,135 @@ function planPut(pl){return (x,y,z,t)=>{
   l.push((x&15)+(z&15)*16+y*256,t);
 };}
 function villageNear(x,z){return villageAt(Math.floor(x/VR),Math.floor(z/VR));}
-let PIER=null;
-function pierAt(bx,bz){ // the pier of the harbour where everyone begins
-  if(bx<PORT.pier[0]-20||bx>PORT.pier[1]+20||Math.abs(bz-PORT.z)>40)return null;if(PIER)return PIER;
-  PIER={b:new Map()};const put=planPut(PIER),[a,b]=PORT.pier,y=SEA+1;
-  for(let x=a;x<=b;x++){
-    if(heightAt(x,PORT.z)>y)continue;
-    for(let w=-1;w<=1;w++)put(x,y,PORT.z+w,x%8===0&&w?LOG:PLANKS);
-    if(x%8===0)for(const w of [-1,1]){for(let h=y-1;h>heightAt(x,PORT.z+w);h--)put(x,h,PORT.z+w,LOG);if(w>0||x===b){put(x,y+1,PORT.z+w,FENCE);put(x,y+2,PORT.z+w,LANT);}}
+let PIER=null;const SIGN_AT=new Map(); // place -> what is written on a sign that came with the land
+function pierAt(bx,bz){ // the harbour where everyone begins: a stone quay, a pier with a crane, a boathouse, a workshop, a fishing boat, a breakwater with a lighthouse
+  if(bx<PORT.x-46||bx>PORT.x+190||Math.abs(bz-PORT.z)>64)return null;return PIER||(PIER=makePier(heightAt));
+}
+function makePier(ground){ // the page itself only wants to know what is written and what lies in the chests: it gives a flat ground, which is quick
+  const plan={b:new Map()},HM=new Map(),raw=planPut(plan),Y=SEA+1,put=(x,h,z,t)=>raw(x,Y+h,z,t),H=(x,z)=>{const k=x*4096+z;let h=HM.get(k);if(h===undefined)HM.set(k,h=ground(x,z)-Y);return h;},R=(x,h,z)=>hash2(x*13+h*7,z*17-h*5); // h=0 is the floor of the quay, one above the water
+  const box=(a,b,c,d,e,f,t)=>{for(let x=a;x<=b;x++)for(let h=c;h<=d;h++)for(let z=e;z<=f;z++){const q=typeof t==='function'?t(x,h,z):t;if(q!==undefined)put(x,h,z,q);}};
+  const foot=(x,z,t,from=-1,to=-18)=>{for(let h=from;h>=to;h--)put(x,h,z,3072+(typeof t==='function'?t(x,h,z):t));}; // down to the ground: 3072 and up only takes the place of air and water
+  const lamp=(x,z,t=FENCE)=>{put(x,1,z,t);put(x,2,z,FENCE);put(x,3,z,LANT);},sign=(x,h,z,d,...l)=>{put(x,h,z,SIGN+d);SIGN_AT.set(x+','+(Y+h)+','+z,l);};
+  const chest=(x,h,z,d)=>{put(x,h,z,CHEST+d);LOOT_AT.set(x+','+(Y+h)+','+z,['harbour',(hash2(x*7+1,z*13-5)*1e9)|0]);};
+  const stone=(x,h,z)=>{const r=R(x,h,z);return r<0.5?STONEBRICK:r<0.8?COBBLE:MOSSY;},rock=(x,h,z)=>{const r=R(x,h,z);return r<0.45?STONE:r<0.8?COBBLE:MOSSY;};
+  const crate=(x,h,z)=>put(x,h,z,[BPLANK,SPLANK,JPLK,HAY][R(x,h+3,z)*4|0]);
+  // the quay
+  const X0=4037,X1=4053,Z0=926,Z1=963;
+  for(let x=X0-1;x<=X1;x++)for(let z=Z0;z<=Z1;z++){
+    const e=x===X1||z===Z0||z===Z1||x===X0-1,way=Math.abs(z-945)<3||Math.abs(x-4050)<2;
+    put(x,0,z,e?STONEBRICK:way?STONEBRICK:R(x,0,z)<0.3?GRAVEL:COBBLE);foot(x,z,stone,-1,-6);for(let h=1;h<=12;h++)put(x,h,z,AIR);
   }
-  return PIER;
+  for(let z=Z0;z<=Z1;z+=1)if((z<940||z>951))put(X1,1,z,(z-Z0)%6===0?STONEBRICK:(z-Z0)%6===3?SPRUCELOG:AIR); // bollards at the edge
+  for(const z of [932,938,956])put(X1,2,z,LANT);
+  for(const [x,z] of [[4040,942],[4040,949],[4047,938],[4048,952]])lamp(x,z,STONEBRICK);
+  for(let x=4035;x>=4016;x--){for(let w=-1;w<=1;w++){const h=H(x,945+w);put(x,h,945+w,R(x,1,w)<0.7?GRAVEL:COBBLE);for(let k=1;k<4;k++)put(x,h+k,945+w,AIR);}if(x%8===0){const h=H(x,943);put(x,h+1,943,FENCE);put(x,h+2,943,FENCE);put(x,h+3,943,LANT);}} // the way inland
+  // houses: walls, a roof along x, open to the east if they say so
+  const house=(a,b,c,d,w,wall,post,roof,{floor=SPLANK,open=false}={})=>{
+    for(let x=a;x<=b;x++)for(let z=c;z<=d;z++){
+      const ex=x===a||x===b,ez=z===c||z===d;if(floor)put(x,0,z,ex||ez?STONEBRICK:floor);
+      for(let h=1;h<=w;h++)if(ex&&ez||open&&x===b&&ez)put(x,h,z,post);else if(open&&x===b)put(x,h,z,AIR);else put(x,h,z,ex||ez?h===w?post===LOG?PLANKS:SPLANK:wall:AIR);
+    }
+    const n=d-c+3;for(let i=0;i<n;i++){
+      const z=c-1+i,up=Math.min(i,n-1-i),mid=n%2&&i===(n>>1);
+      for(let x=a-1;x<=b+1;x++){put(x,w+up,z,mid?MATS[roof]:stairId(roof,i<n/2?2:0,0));if(x>=a&&x<=b)for(let h=w+(i?1:0);h<w+up;h++)if(i&&i<n-1)put(x,h,z,x===a||x===b?wall:AIR);}
+    }
+  };
+  // the harbour office
+  house(4039,4047,928,934,3,CALC,SPRUCELOG,14);
+  for(const x of [4041,4042,4045])put(x,2,934,GLASS);for(const z of [930,931,932]){put(4047,2,z,GLASS);put(4039,2,z,GLASS);}for(const x of [4041,4043,4045])put(x,2,928,GLASS);
+  put(4043,1,934,DOORB+0);put(4043,2,934,DOORT+0);put(4044,3,935,LANTH);sign(4042,3,935,0,'','HARBOUR OFFICE');put(4043,4,931,SPLANK);
+  chest(4040,1,929,2);put(4041,1,929,SHELF);put(4041,2,929,SHELF);put(4042,1,929,SHELF);put(4044,1,929,LECT+0);put(4046,1,929,SPLANK);put(4046,2,929,CANDL+2);put(4046,1,930,SPLANK);put(4046,2,930,FPOT+1);put(4045,1,930,stairId(4,3,0));put(4040,1,932,BEDH);put(4040,1,933,BEDF);put(4043,3,930,LANTH);
+  put(4041,7,931,FENCE);for(let h=8;h<=11;h++)put(4041,h,931,BARS);put(4040,10,931,BARS);put(4042,10,931,BARS);put(4041,12,931,LANT); // the aerial
+  for(const x of [4040,4041,4045,4046])put(x,1,935,x%2?FPOT+2:LEAVES);
+  // the workshop, where torpedoes are looked after
+  house(4038,4048,955,962,4,BRICK,LOG,4,{floor:STONE});
+  for(let x=4042;x<=4044;x++)for(let h=1;h<=3;h++)put(x,h,955,AIR);for(const x of [4040,4046]){put(x,2,955,GLASS);put(x,3,955,GLASS);}for(const z of [957,958,959,960])for(const x of [4038,4048])put(x,2,z,GLASS);
+  sign(4043,4,954,2,'','WORKSHOP');put(4041,4,954,LANTH);put(4045,4,954,LANTH);
+  for(let x=4041;x<=4044;x++)put(x,2,959,x===4044?WOOLR:IRONBLK);for(const x of [4041,4043])put(x,1,959,BARS);put(4040,2,959,BARS);
+  put(4039,1,961,CRAFT);put(4040,1,961,FURN+2);put(4041,1,961,FURN+2);put(4043,1,961,ANVIL);chest(4045,1,961,2);chest(4047,1,961,2);put(4047,1,956,COPO);put(4047,1,957,IRONBLK);put(4047,2,956,COMP);put(4043,5,958,LANTH);put(4043,6,958,FENCE);put(4039,1,956,COMP);
+  // a stall with fish, seen from the pier
+  for(const x of [4040,4043])for(const z of [937,940])for(let h=1;h<=2;h++)put(x,h,z,FENCE);
+  for(let x=4039;x<=4044;x++)for(let z=937;z<=940;z++)put(x,3,z,x%2?WOOLR:WOOLW);
+  for(let x=4041;x<=4042;x++){put(x,1,940,slabTop(4));put(x,1,937,COMP);}put(4040,1,938,slabTop(4));put(4043,1,938,slabTop(4));put(4041,2,940,FPOT+1);put(4042,2,940,CAKE);chest(4040,1,939,3);
+  // benches, crates, plants
+  for(const z of [933,934])put(4051,1,z,stairId(4,3,0));for(const z of [932,935])put(4051,1,z,FPOT+3);for(const z of [952,953])put(4050,1,z,stairId(4,3,0));
+  for(const [x,z,n] of [[4051,960,2],[4051,961,3],[4050,961,1],[4052,960,1],[4049,929,2],[4049,928,1],[4050,928,1]])for(let h=1;h<=n;h++)crate(x,h,z);
+  // the gate of the pier
+  for(const z of [940,950])for(let h=1;h<=5;h++)put(4053,h,z,h===1?STONEBRICK:SPRUCELOG);for(let z=939;z<=951;z++){put(4053,6,z,SPLANK);put(4053,7,z,slabItem(14));}for(let z=941;z<=949;z++)put(4053,5,z,z===941||z===949?LANTH:AIR);
+  sign(4052,6,944,1,'','BLOCKCRAFT','HARBOUR');sign(4052,6,946,1,'','SUBMARINES');sign(4052,6,947,1,'','AND BOATS');
+  // the pier
+  const [,PE]=PORT.pier,PZ=948,END=4108,pile=(x,z,top=-1)=>foot(x,z,(a,h,c)=>h<-3&&R(a,h,c)<0.35?MOSSY:SPRUCELOG,top);
+  for(let x=X1+1;x<=END;x++)for(let z=943;z<=PZ;z++){
+    put(x,0,z,z===943||z===PZ?SPLANK:x%8===4?SPLANK:PLANKS);if(z===943||z===PZ)put(x,-1,z,SPRUCELOG);else if(x%6===0)put(x,-1,z,SPRUCELOG);
+    if(x%6===0&&(z===943||z===PZ)){pile(x,z,-2);if(z===PZ||x%12===0)put(x,1,z,SPRUCELOG);if(z===PZ&&x%12===0)put(x,2,z,LANT);if(z===943&&x%12===0&&H(x,z)<-7)put(x,-5,z,SEALAN);}
+    else if(z===PZ&&(x<4068||x>4094&&x<4100))put(x,1,z,FENCE);
+  }
+  // deck beside it for the crane, and the head of the pier
+  const deck=(a,b,c,d)=>{for(let x=a;x<=b;x++)for(let z=c;z<=d;z++){const e=x===a||x===b||z===d;put(x,0,z,e?SPLANK:PLANKS);if(e)put(x,-1,z,SPRUCELOG);if((x===a||x===b||(x-a)%6===0)&&(z===d||(z-c)%5===2))pile(x,z,-2);}};
+  deck(4079,4094,949,957);deck(4100,END,949,957);
+  for(let x=4079;x<=4094;x++)if(x!==4080&&x!==4081)put(x,1,957,x===4079||x===4094?SPRUCELOG:FENCE);for(const x of [4079,4094])put(x,2,957,LANT);
+  for(let x=4100;x<=END;x++)put(x,1,957,x===4100||x===END?SPRUCELOG:FENCE);for(let z=943;z<957;z++)if(z<944||z>948)put(END,1,z,z===943?SPRUCELOG:FENCE);for(let z=944;z<=948;z++)put(END,1,z,FENCE);for(const z of [943,957])put(END,2,z,LANT);
+  for(const z of [951,952,954,955])put(4106,1,z,stairId(4,3,0));put(4106,1,953,FPOT+1);
+  for(let h=1;h<=11;h++)put(4104,h,953,h<3?SPRUCELOG:FENCE);for(let x=4101;x<=4103;x++)for(let h=9;h<=10;h++)put(x,h,953,h===9?WOOLW:WOOLB);put(4104,12,953,LANT); // the flag
+  // the crane
+  const cy=(x,h,z)=>put(x,h,z,WOOLY);
+  for(const x of [4085,4089])for(const z of [950,954]){for(let h=1;h<=6;h++)cy(x,h,z);put(x,1,z,DSTI);}
+  for(let h=2;h<=6;h+=2)for(let i=1;i<=3;i++){put(4085+i,h,954,BARS);put(4085,h,950+i,BARS);put(4089,h,950+i,BARS);}
+  box(4084,4090,7,7,949,955,DSTI);for(let x=4084;x<=4090;x++)for(let z=949;z<=955;z++)if((x===4084||x===4090||z===955)&&(x!==4090||z!==950))put(x,8,z,BARS);
+  for(let h=1;h<=8;h++)put(4090,h,950,h>6?LADDER+3:LADDER+3);put(4090,7,950,LADDER+3);put(4089,7,950,DSTI);
+  box(4085,4086,8,10,950,952,(x,h,z)=>h===10?WOOLY:h===9?GLASS:WOOLY);put(4086,8,951,AIR);put(4086,9,951,AIR);box(4087,4087,8,12,951,952,WOOLY);
+  for(let z=933;z<=958;z++){cy(4087,12,z);if(z>=942&&z<=955)cy(4087,15,z);if(z>=938&&z<942)cy(4087,14,z);if(z<938&&z>=935)cy(4087,13,z);if(z>=942&&z<=955)for(const h of [13,14])put(4087,h,z,(z+h)%3===0?WOOLY:BARS);else if(z>=938&&z<942)put(4087,13,z,BARS);}
+  box(4086,4088,10,12,956,958,DSTI);put(4087,16,951,FENCE);put(4087,17,951,LANT);put(4087,11,933,LANTH);
+  for(let h=6;h<=11;h++)put(4087,h,946,BARS);put(4087,5,946,IRONBLK);box(4086,4088,3,4,946,947,(x,h)=>x===4087?JPLK:BPLANK); // a crate on the hook
+  // what goes aboard
+  for(const z of [951,952]){put(4080,1,z,WOOLY);put(4080,2,z,slabItem(14));}sign(4081,1,951,3,'URANIUM','','KEEP AWAY');
+  for(let x=4091;x<=4093;x++)put(x,2,953,x===4091?WOOLR:IRONBLK);put(4091,1,953,FENCE);put(4093,1,953,FENCE);put(4094,2,953,BARS);
+  for(const [x,z,n] of [[4081,955,2],[4082,955,1],[4082,954,1],[4080,955,1],[4070,947,1],[4096,947,1],[4097,947,2],[4076,947,1]])for(let h=1;h<=n;h++)crate(x,h,z);
+  chest(4092,1,956,0);chest(4093,1,956,0);put(4071,1,947,COMP);put(4077,1,947,COMP);
+  for(const x of [4098,4068])for(let h=0;h>-5;h--)put(x,h,949,LADDER); // out of the water
+  // the boathouse stands on piles, open to the sea
+  const b0=4056,b1=4066,c0=953,c1=963;
+  for(let x=X1+1;x<b0;x++)for(let z=949;z<=c1;z++){put(x,0,z,z%7===3?SPLANK:PLANKS);if(z===c1||x===X1+1&&z%5===0)foot(x,z,SPRUCELOG);}
+  for(let x=b0;x<=b1;x++)for(let z=c0;z<=c1;z++){const wet=x>b0+2&&z>c0+1&&z<c1-1;if(!wet){put(x,0,z,SPLANK);if((x-b0)%5===0&&(z===c0||z===c1)||x===b0&&z%5===0)pile(x,z);}for(let h=1;h<=9;h++)put(x,h,z,AIR);}
+  house(b0,b1,c0,c1,3,CPLANK,SPRUCELOG,14,{floor:null,open:true});
+  for(let h=1;h<=2;h++)for(const z of [957,958])put(b0,h,z,AIR);for(const x of [4059,4063])for(const z of [c0,c1])put(x,2,z,GLASS);for(let z=c0+1;z<c1;z++)for(let h=4;h<=4+Math.min(z-c0,c1-z)-1;h++)put(b1,h,z,h===4?SPLANK:AIR);
+  sign(b0-1,3,958,1,'','BOATHOUSE');put(b0-1,3,956,LANTH);put(4061,4,958,FENCE);put(4061,3,958,LANTH);for(let h=5;h<=8;h++)put(4061,h,958,FENCE);chest(4057,1,962,0);put(4057,1,961,COMP);put(4058,1,954,CRAFT);put(4057,1,954,SPLANK);put(4057,2,954,slabItem(3));for(let z=954;z<=962;z++)put(4058,4,z,z%3===0?SPRUCELOG:AIR);
+  // a landing for small boats, and the fishing boat that lies at it
+  for(let z=949;z<=952;z++)for(const x of [4069,4070]){put(x,0,z,PLANKS);if(z===952)pile(x,z);}put(4069,1,952,SPRUCELOG);
+  const bx0=4074,half=z=>z>962?0:z>960?1:2;
+  for(let z=950;z<=963;z++){const w=half(z);for(let x=bx0-w;x<=bx0+w;x++){const e=Math.abs(x-bx0)===w||z===950;put(x,-1,z,SPLANK);if(Math.abs(x-bx0)<w)put(x,-2,z,SPRUCELOG);put(x,0,z,e?WPLANK:AIR);if(e&&z>959)put(x,1,z,z===963?SPRUCELOG:slabItem(4));else if(e)put(x,1,z,AIR);}}
+  box(bx0-1,bx0+1,0,2,953,956,(x,h,z)=>x===bx0&&z<956&&z>953?AIR:x===bx0&&z===956?h<2?AIR:CALC:h===1?GLASS:CALC);box(bx0-2,bx0+2,3,3,952,957,slabItem(12));
+  for(let h=0;h<=8;h++)put(bx0,h,959,h<4?SPRUCELOG:FENCE);put(bx0,9,959,LANT);for(const x of [bx0-1,bx0+1])put(x,6,959,FENCE);for(let h=3;h<=5;h++)put(bx0,h,958,AIR);
+  put(bx0+1,0,951,HAY);put(bx0-1,0,951,COMP);chest(bx0-1,0,958,0);put(bx0,4,954,FENCE);put(bx0,5,954,BARS);
+  // over the beach to the breakwater, and the breakwater itself
+  for(let z=904;z<Z0;z++)for(let x=4042;x<=4044;x++){put(x,0,z,z%4===0?SPLANK:PLANKS);foot(x,z,x===4043?SAND:SPRUCELOG,-1,-6);for(let h=1;h<4;h++)put(x,h,z,AIR);if(z%8===0&&x===4042){put(x,1,z,FENCE);put(x,2,z,LANT);}}
+  sign(4041,1,926,0,'','LIGHTHOUSE','straight on');
+  const L=[4102,906];
+  for(let x=4042;x<=4116;x++)for(let z=892;z<=920;z++){
+    const q=Math.hypot(Math.max(0,4046-x,x-L[0]),z-L[1]),out=x>L[0]-8?5.5:2.5,top=Math.round(-(q-out)*1.35+(R(x,3,z)-0.5)*1.6);if(q>out+13)continue;
+    if(q<=out){put(x,0,z,Math.abs(z-L[1])<2||out>3?(R(x,2,z)<0.6?STONEBRICK:COBBLE):rock(x,0,z));foot(x,z,rock);if(q>out-1.2&&R(x,5,z)<0.25&&x>4048)put(x,1,z,rock(x,1,z));}
+    else foot(x,z,rock,Math.min(top,0));
+  }
+  for(let x=4056;x<4094;x+=12){put(x,1,904,STONEBRICK);put(x,2,904,LANT);}
+  // the lighthouse
+  for(let h=1;h<=22;h++)for(let a=-5;a<=5;a++)for(let b=-5;b<=5;b++){
+    const r=Math.hypot(a,b),x=L[0]+a,z=L[1]+b,wall=r<3.5&&r>=2.5,rail=r<5.3&&r>=4.3;
+    if(h===19){if(r<5.3)put(x,h,z,a===0&&b===-2?LADDER:CALC);continue;}
+    if(h>19){if(wall)put(x,h,z,a>1&&!b&&h<22?AIR:GLASS);else if(rail&&h===20)put(x,h,z,FENCE);else if(r<2.5)put(x,h,z,!a&&!b?h===20?STONEBRICK:SEALAN:AIR);continue;}
+    if(wall)put(x,h,z,h===1?STONEBRICK:(h-2)%6<3?CALC:WOOLR);else if(r<2.5)put(x,h,z,a===0&&b===-2?LADDER:h===7||h===13?SPLANK:AIR);
+  }
+  put(L[0],19,L[1]-2,LADDER);for(let k=0;k<4;k++)for(let a=-4;a<=4;a++)for(let b=-4;b<=4;b++)if(Math.hypot(a,b)<4.4-k*1.1)put(L[0]+a,23+k,L[1]+b,WOOLR);put(L[0],27,L[1],FENCE);
+  for(const h of [4,10,16]){put(L[0]+3,h,L[1],GLASS);put(L[0],h,L[1]+3,GLASS);if(h>4)put(L[0]-3,h,L[1],GLASS);}
+  put(L[0]-3,1,L[1],DOORB+2);put(L[0]-3,2,L[1],DOORT+2);put(L[0]-4,3,L[1]-1,LANTH);put(L[0]-3,3,L[1]-1,STONEBRICK);put(L[0]-4,4,L[1]-1,slabItem(2));sign(L[0]-4,2,L[1]+1,1,'','LIGHTHOUSE');
+  put(L[0]+1,1,L[1]+1,CRAFT);chest(L[0]-1,1,L[1]+1,0);put(L[0]+1,8,L[1]+1,SHELF);put(L[0]-1,8,L[1]+1,BEDH);put(L[0]-1,8,L[1],BEDF);for(const h of [6,12,18])put(L[0],h,L[1],LANTH);
+  for(const h of [7,13])put(L[0],h,L[1],SPLANK);
+  // buoys: red ones to the north, green ones to the south of the way out
+  for(let x=4128;x<=4224;x+=32)for(const [z,t] of [[922,WOOLR],[957,WOOLG]]){put(x,-1,z,t);put(x,0,z,t);put(x,1,z,LANT);}
+  // BROUGHT: a house that players had begun on the beach of the world before, block for block
+  box(4026,4040,0,10,912,925,(x,h,z)=>h>H(x,z)?AIR:undefined);
+  {const l=[4028,0,913,8,4030,0,913,8,4033,0,914,8,4032,0,917,8,4037,0,918,8,4033,0,919,8,4030,0,920,8,4031,0,921,8,4031,0,922,8,4032,0,922,8,4034,0,923,8,4028,1,913,8,4029,1,913,8,4030,1,913,8,4031,1,913,8,4032,1,913,8,4033,1,913,8,4034,1,913,8,4035,1,913,8,4036,1,913,8,4037,1,913,8,4038,1,913,8,4028,1,914,8,4029,1,914,8,4030,1,914,8,4031,1,914,8,4032,1,914,8,4033,1,914,8,4034,1,914,8,4035,1,914,8,4036,1,914,8,4037,1,914,8,4038,1,914,8,4028,1,915,8,4029,1,915,8,4030,1,915,8,4031,1,915,8,4032,1,915,8,4033,1,915,8,4034,1,915,8,4035,1,915,8,4036,1,915,8,4037,1,915,8,4038,1,915,8,4027,1,916,8,4028,1,916,8,4029,1,916,8,4030,1,916,8,4031,1,916,8,4032,1,916,8,4033,1,916,8,4034,1,916,8,4035,1,916,8,4036,1,916,8,4037,1,916,8,4038,1,916,8,4029,1,917,8,4030,1,917,8,4031,1,917,8,4032,1,917,8,4033,1,917,8,4034,1,917,8,4035,1,917,8,4036,1,917,8,4037,1,917,8,4038,1,917,8,4029,1,918,8,4030,1,918,8,4031,1,918,8,4032,1,918,8,4033,1,918,8,4034,1,918,8,4035,1,918,8,4036,1,918,8,4037,1,918,8,4038,1,918,8,4039,1,918,790,4029,1,919,8,4030,1,919,8,4031,1,919,8,4032,1,919,8,4033,1,919,8,4034,1,919,8,4035,1,919,8,4036,1,919,8,4037,1,919,8,4038,1,919,8,4039,1,919,790,4029,1,920,8,4030,1,920,8,4031,1,920,8,4032,1,920,8,4033,1,920,8,4034,1,920,8,4035,1,920,8,4036,1,920,8,4037,1,920,8,4038,1,920,8,4029,1,921,8,4030,1,921,8,4031,1,921,8,4032,1,921,8,4033,1,921,8,4034,1,921,8,4035,1,921,8,4036,1,921,8,4037,1,921,8,4038,1,921,8,4029,1,922,8,4030,1,922,8,4031,1,922,8,4032,1,922,8,4033,1,922,8,4034,1,922,8,4035,1,922,8,4036,1,922,8,4037,1,922,8,4038,1,922,8,4029,1,923,8,4030,1,923,8,4031,1,923,8,4032,1,923,8,4033,1,923,8,4034,1,923,8,4035,1,923,8,4036,1,923,8,4037,1,923,8,4038,1,923,8,4032,1,924,8,4033,1,924,8,4034,1,924,8,4035,1,924,8,4036,1,924,8,4037,1,924,8,4038,1,924,8,4028,2,913,8,4029,2,913,8,4030,2,913,8,4031,2,913,8,4032,2,913,8,4033,2,913,8,4034,2,913,8,4035,2,913,8,4036,2,913,8,4037,2,913,8,4038,2,913,8,4028,2,914,8,4038,2,914,8,4028,2,915,8,4038,2,915,8,4028,2,916,8,4038,2,916,8,4028,2,917,8,4038,2,917,8,4028,2,918,8,4038,2,918,91,4028,2,919,8,4038,2,919,92,4028,2,920,8,4038,2,920,8,4028,2,921,8,4038,2,921,8,4028,2,922,8,4038,2,922,8,4028,2,923,8,4038,2,923,8,4028,2,924,8,4029,2,924,8,4030,2,924,8,4031,2,924,8,4032,2,924,8,4033,2,924,8,4034,2,924,8,4035,2,924,8,4036,2,924,8,4037,2,924,8,4038,2,924,8,4028,3,913,8,4029,3,913,8,4030,3,913,8,4031,3,913,8,4032,3,913,8,4033,3,913,10,4034,3,913,10,4035,3,913,10,4036,3,913,8,4037,3,913,8,4038,3,913,8,4028,3,914,8,4038,3,914,8,4028,3,915,8,4038,3,915,8,4028,3,916,8,4038,3,916,8,4028,3,917,8,4038,3,917,10,4028,3,918,8,4038,3,918,99,4028,3,919,10,4038,3,919,100,4028,3,920,10,4038,3,920,10,4028,3,921,10,4038,3,921,8,4028,3,922,10,4038,3,922,8,4028,3,923,8,4038,3,923,8,4028,3,924,8,4029,3,924,8,4030,3,924,8,4031,3,924,8,4032,3,924,8,4033,3,924,10,4034,3,924,10,4035,3,924,10,4036,3,924,8,4037,3,924,8,4038,3,924,8,4028,4,913,8,4029,4,913,8,4030,4,913,8,4031,4,913,8,4032,4,913,8,4033,4,913,10,4034,4,913,10,4035,4,913,10,4036,4,913,8,4037,4,913,8,4038,4,913,8,4028,4,914,8,4038,4,914,8,4028,4,915,8,4038,4,915,8,4028,4,916,8,4038,4,916,8,4028,4,917,8,4038,4,917,10,4028,4,918,8,4038,4,918,10,4028,4,919,10,4038,4,919,10,4028,4,920,10,4038,4,920,10,4028,4,921,10,4038,4,921,8,4028,4,922,10,4038,4,922,8,4028,4,923,8,4038,4,923,8,4028,4,924,8,4029,4,924,8,4030,4,924,8,4031,4,924,8,4032,4,924,8,4033,4,924,10,4034,4,924,10,4035,4,924,10,4036,4,924,8,4037,4,924,8,4038,4,924,8,4028,5,913,8,4029,5,913,8,4030,5,913,8,4031,5,913,8,4032,5,913,8,4033,5,913,8,4034,5,913,8,4035,5,913,8,4036,5,913,8,4037,5,913,8,4038,5,913,8,4028,5,914,8,4038,5,914,8,4028,5,915,8,4038,5,915,8,4028,5,916,8,4038,5,916,8,4028,5,917,8,4038,5,917,8,4028,5,918,8,4038,5,918,8,4028,5,919,8,4038,5,919,8,4028,5,920,8,4038,5,920,8,4028,5,921,8,4038,5,921,8,4028,5,922,8,4038,5,922,8,4028,5,923,8,4038,5,923,8,4028,5,924,8,4029,5,924,8,4030,5,924,8,4031,5,924,8,4032,5,924,8,4033,5,924,8,4034,5,924,8,4035,5,924,8,4036,5,924,8,4037,5,924,8,4038,5,924,8,4029,6,914,789,4030,6,914,789,4031,6,914,789,4032,6,914,789,4033,6,914,789,4035,6,914,788,4036,6,914,789,4037,6,914,790,4029,6,915,788,4037,6,915,790,4029,6,916,788,4037,6,916,790,4029,6,917,788,4037,6,917,790,4029,6,918,788,4037,6,918,790,4038,6,918,789,4029,6,919,788,4037,6,919,790,4029,6,920,788,4037,6,920,790,4029,6,921,788,4037,6,921,790,4029,6,922,788,4037,6,922,790,4029,6,923,787,4030,6,923,787,4031,6,923,787,4032,6,923,787,4033,6,923,787,4034,6,923,787,4035,6,923,787,4036,6,923,787,4037,6,923,790];for(let i=0;i<l.length;i+=4)put(l[i],l[i+1],l[i+2],l[i+3]);}
+  // END BROUGHT
+  return plan;
 }
 const VTRY=new Map(),VSPOT=new Map();
 function villageAt(rx,rz){
@@ -2522,6 +2641,7 @@ const LOOT_TAB={
   ship:[[GEM,3,8,8],[ROCKET,8,20,10],[PEARL,2,5,8],[OBSIDIAN,3,8,6],[GAPPLE,1,2,4],[TOOL0+15,1,1,5]],
   trial:[[TKEY,1,1,9],[ARROW,4,12,9],[BREAD,2,5,8],[IRONI,2,6,8],[WINDC,2,6,8],[EMERALD,1,4,6],[COPI,3,9,7],[GAPPLE,1,1,3],[BOOK,1,3,4],[HONEY,1,2,5]],
   vault:[[EMERALD,3,8,10],[GEM,1,4,8],[IRONI,4,9,8],[WINDC,6,14,9],[GAPPLE,1,2,6],[BOOK,2,5,6],[TOOL0+15,1,1,3],[ARM0+5,1,1,3],[TOOL0+3,1,1,3],[BRROD,1,2,4],[SHIELD,1,1,4],[TRIDENT,1,1,1]],
+  harbour:[[FISH,2,6,10],[SALMON,1,4,7],[BREAD,2,5,9],[COAL,3,10,8],[IRONI,2,6,7],[FROD,1,1,6],[MAPI,1,1,4],[SPYGL,1,1,4],[STRING,2,6,6],[LANT,1,4,6],[KAYAKI,1,1,4],[SPEARG,1,1,3]],
   home:[[BREAD,1,4,10],[APPLE,1,4,8],[WHEATI,2,8,8],[SEEDS,2,8,8],[STICK,2,8,6],[SAPLING,1,3,5],[EMERALD,1,2,4],[COAL,1,5,5]]};
 function lootOf(key){
   const q=LOOT_AT.get(key);
@@ -3413,7 +3533,7 @@ function workerMain(){
   };
   self.onmessage=ev=>{
     const j=ev.data;
-    if(j.k==='hi'){TAVG=j.tavg;initNoise();return;}
+    if(j.k==='hi'){TAVG=j.tavg;if(j.small)MEMO=20000;initNoise();return;}
     if(j.k==='keep'){for(let d=0;d<3;d++)for(const [k,c] of DIMCHUNKS[d])if(d!==j.d||Math.max(Math.abs(c.cx-j.x),Math.abs(c.cz-j.z))>j.r)drop(d,k);
       for(const k of EDS.keys()){const q=k.split('/').map(Number);if(q[0]!==j.d||Math.max(Math.abs(q[1]-j.x),Math.abs(q[2]-j.z))>j.r)EDS.delete(k);}return;}
     try{
@@ -3440,8 +3560,13 @@ const touchSay=s=>{if(isTouch)for(const [a,b] of TOUCHSAY)s=s.replace(a,b);retur
 window.addEventListener('error',e=>{$('err').textContent=e.message;});
 
 // --- three.js setup ----------------------------------------------------------
-const renderer=new THREE.WebGLRenderer({antialias:false,powerPreference:'high-performance'});
-renderer.setPixelRatio(Math.min(window.devicePixelRatio||1,1.75));
+const renderer=new THREE.WebGLRenderer({antialias:false,powerPreference:isTouch?'default':'high-performance'});
+let saver=isTouch&&kept('saver')==='1';
+// A page that ends while somebody looks at it was closed by the phone, mostly for want of memory: from then on this phone keeps less land.
+const CRASHED=isTouch&&+kept('alive')>0;if(CRASHED)keep('lean','1');const LEAN=isTouch&&kept('lean')==='1';
+if(isTouch){MEMO=20000;keep('alive','0');}
+const sharp=()=>Math.min(window.devicePixelRatio||1,isTouch?saver?1.2:1.5:1.75);
+renderer.setPixelRatio(sharp());
 renderer.setSize(window.innerWidth,window.innerHeight);
 renderer.autoClear=false;
 document.body.insertBefore(renderer.domElement,document.getElementById('ui'));
@@ -4213,15 +4338,16 @@ function seedChunkFluids(c,known){
       if((t>=DOORB&&t<DOORB+8)||isTrap(t)||isGate(t)||isDisp(t)||t===NOTE)rsDoors([[bx+(i&15),i>>8,bz+(i>>4&15)]]);}
     for(const i of c.edited)queueFluidAround(bx+(i&15),i>>8,bz+(i>>4&15));c.edited=null;}
 }
+const sentOff=function(){this.array=null;},sent=g=>{if(!g.boundingSphere)g.computeBoundingSphere();for(const k in g.attributes)g.attributes[k].onUpload(sentOff);g.index.onUpload(sentOff);return g;}; // once it lies on the graphics card, the copy here can go
 const partGeo=(A,typed)=>{
   const g=new THREE.BufferGeometry(),F=(v,n)=>typed?new THREE.BufferAttribute(v,n):new THREE.Float32BufferAttribute(v,n);
   g.setAttribute('position',F(A.p,3));g.setAttribute('color',F(A.c,3));g.setAttribute('uv',F(A.u,2));g.setAttribute('alight',F(A.l,2));
-  g.setIndex(typed?new THREE.BufferAttribute(A.i,1):A.i);return g;};
+  g.setIndex(typed?new THREE.BufferAttribute(A.i,1):A.i);return sent(g);};
 function showChunk(c,S,W,L,typed){
   dropMesh(c);
   for(const k of ['signs','hoppers','beacons','jukes','fires','cmps','sens','buds','rods','nests'])c[k]=L[k];
-  if(S&&S.p.length){c.mesh=new THREE.Mesh(partGeo(S,typed),matSolid);scene.add(c.mesh);}
-  if(W&&W.p.length){c.wmesh=new THREE.Mesh(partGeo(W,typed),matWater);c.wmesh.renderOrder=2;scene.add(c.wmesh);}
+  if(S&&S.p.length){c.mesh=new THREE.Mesh(partGeo(S,typed),matSolid);c.mesh.matrixAutoUpdate=false;scene.add(c.mesh);}
+  if(W&&W.p.length){c.wmesh=new THREE.Mesh(partGeo(W,typed),matWater);c.wmesh.renderOrder=2;c.wmesh.matrixAutoUpdate=false;scene.add(c.wmesh);}
   c.made=(c.made||0)+1;if(!c.built)farHole(c,true);c.built=true;
 }
 function buildChunkMesh(cx,cz){ // right now, on the page itself
@@ -4268,7 +4394,7 @@ function tokOf(cx,cz){
 }
 function startPool(){
   if(!CORESRC||typeof Worker==='undefined')return;
-  const cores=navigator.hardwareConcurrency||4,n=isTouch?(cores>5?2:1):Math.max(1,Math.min(3,cores>>1));
+  const cores=navigator.hardwareConcurrency||4,n=isTouch?(cores>5&&(navigator.deviceMemory||4)>4&&!LEAN?2:1):Math.max(1,Math.min(3,cores>>1));
   try{
     const url=URL.createObjectURL(new Blob(['const IN_WORKER=1;'+CORESRC],{type:'text/javascript'}));
     for(let i=0;i<n;i++){
@@ -4276,7 +4402,7 @@ function startPool(){
       w.onmessage=e=>{const r=e.data,j=JOBS.get(r.id);if(!j)return;JOBS.delete(r.id);quiet=0;j.o[j.far?'far':'near']--;if(r.k==='bad'){console.warn('worker',r.why);o.know.clear();w.postMessage({k:'keep',r:-1}); // it starts afresh
         if(j.far){j.far.job=0;j.far.bad=performance.now()+20000;}else{jobEnd(j);if(chunks===DIMCHUNKS[j.d])buildChunkMesh(j.cx,j.cz);}return;}arrived.push([j,r]);};
       w.onerror=e=>{e.preventDefault();poolGone();};
-      w.postMessage({k:'hi',tavg:TILEAVG});POOL.push(o);
+      w.postMessage({k:'hi',tavg:TILEAVG,small:isTouch});POOL.push(o);
     }
   }catch(e){poolGone();}
 }
@@ -4328,7 +4454,7 @@ function updateChunkQueue(){
   }
   queue.sort((a,b)=>((a.cx-pcx)*(a.cx-pcx)+(a.cz-pcz)*(a.cz-pcz))-
                     ((b.cx-pcx)*(b.cx-pcx)+(b.cz-pcz)*(b.cz-pcz)));
-  const keep=Math.max(12,R+4);
+  const keep=isTouch?R+3:Math.max(12,R+4);
   chunks.forEach((c,k)=>{
     const d=Math.max(Math.abs(c.cx-pcx),Math.abs(c.cz-pcz));
     if(c.built&&d>R+1)disposeChunkMesh(c);
@@ -4337,8 +4463,8 @@ function updateChunkQueue(){
       chunks.delete(k);
     }
   });
-  for(const o of POOL)if(!o.at||o.at[0]!==DIM||Math.max(Math.abs(o.at[1]-pcx),Math.abs(o.at[2]-pcz))>4){ // the worker forgets what we left behind
-    o.at=[DIM,pcx,pcz];const r=R+6;o.w.postMessage({k:'keep',d:DIM,x:pcx,z:pcz,r});
+  for(const o of POOL)if(!o.at||o.at[0]!==DIM||Math.max(Math.abs(o.at[1]-pcx),Math.abs(o.at[2]-pcz))>(isTouch?1:4)){ // the worker forgets what we left behind
+    o.at=[DIM,pcx,pcz];const r=R+(isTouch?3:6);o.w.postMessage({k:'keep',d:DIM,x:pcx,z:pcz,r});
     if(o.kd!==DIM){o.know.clear();o.kd=DIM;}else for(const k of o.know.keys()){const q=k.split(',');if(Math.max(Math.abs(q[0]-pcx),Math.abs(q[1]-pcz))>r)o.know.delete(k);}
   }
 }
@@ -4413,7 +4539,7 @@ function takeFar(j,r){
   const q=j.far;q.job=0;if(q.dead)return;
   const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.BufferAttribute(r.pos,4));g.setAttribute('color',new THREE.BufferAttribute(r.col,4,true));g.setIndex(new THREE.BufferAttribute(r.idx,1));
   g.boundingSphere=new THREE.Sphere(new THREE.Vector3(FARN/2,(r.lo+r.hi)/2,FARN/2),Math.hypot(FARN*0.71,(r.hi-r.lo)/2));
-  if(q.mesh){farG.remove(q.mesh);q.mesh.geometry.dispose();}
+  sent(g);if(q.mesh){farG.remove(q.mesh);q.mesh.geometry.dispose();}
   q.mesh=new THREE.Mesh(g,matFar);q.mesh.position.set(q.tx*FARN,0,q.tz*FARN);q.mesh.matrixAutoUpdate=false;q.mesh.updateMatrix();farG.add(q.mesh);q.s=j.s;
 }
 function updateFar(dt){
@@ -4774,7 +4900,7 @@ function updatePlayer(dt){
   if(P.swim){if(mz>0.3&&inWater)P.swimT=0.3;else P.swimT-=dt;if(P.fly||web||P.swimT<=0)standUp();}
   else if(mz>0.3&&!P.fly&&!web&&!onLad&&!dead&&!P.rip&&isWaterAny(getBlock(wx,Math.floor(P.y+P.eye),wzz))&&getBlock(wx,Math.floor(P.y+P.eye+0.25),wzz)!==AIR)lieDown();
   const swimming=P.swim&&inWater,fast=swimming&&(shift||sprintLatch)&&(food>6||!survival);
-  if(P.swim)sp=swimming?(fast?5.8:3.9)*(1+0.2*fxL(4))*(eatT>0||bowT>0?0.5:1):1.3;
+  if(P.swim)sp=swimming?(fast?5.8:3.9)*(besideDolphin(dt)?1.45:1)*(1+0.2*fxL(4))*(eatT>0||bowT>0?0.5:1):1.3;
   if(web)sp*=0.2;else if(!P.fly&&fb1>=BUSH+1&&fb1<BUSH+4)sp*=0.45;
   if(!P.fly){sp*=1+0.2*fxL(4);if(P.onGround&&getBlock(wx,Math.floor(P.y-0.1),wzz)===SOUL)sp*=0.5;}
   const tx=(fx*mz+rx*mx)*sp, tz=(fz*mz+rz*mx)*sp;
@@ -4985,26 +5111,30 @@ function updateMe(dt){
 
 // --- passive mobs --------------------------------------------------------------
 const MOBS=[];
-const mobMatList=[];
-const mobMatCache=new Map();
-function shadedMats(hex){
-  let a=mobMatCache.get(hex);
-  if(a)return a;
-  const sh=[0.8,0.8,1.0,0.55,0.7,0.7]; // +x -x +y -y +z -z, matches world shading
-  a=sh.map(f=>{
-    const base=new THREE.Color(hex).multiplyScalar(f);
-    const m=new THREE.MeshBasicMaterial({color:base.clone()});
-    m.userData.base=base;
-    mobMatList.push(m);
-    return m;
-  });
-  mobMatCache.set(hex,a);
-  return a;
+// One material for all of them, the colours lie in the corners: a box is drawn in one go, not in six.
+const SIDES=[0.8,0.8,1.0,0.55,0.7,0.7]; // +x -x +y -y +z -z, matches world shading
+const mobMat=new THREE.MeshBasicMaterial({vertexColors:true}),slimeMat=new THREE.MeshBasicMaterial({vertexColors:true,transparent:true,opacity:0.6});
+function shaded(g,hex){ // g: a box
+  const c=new THREE.Color(hex),a=new Float32Array(72);
+  for(let i=0;i<24;i++){const f=SIDES[i>>2];a[i*3]=c.r*f;a[i*3+1]=c.g*f;a[i*3+2]=c.b*f;}
+  g.setAttribute('color',new THREE.BufferAttribute(a,3));g.deleteAttribute('uv');g.deleteAttribute('normal');g.clearGroups();return g;
+}
+function pack(b){ // boxes that never move against each other become one. Not where a model changes its own boxes (it has functions)
+  const vals=Object.values(b),keep=new Set(),see=v=>{if(Array.isArray(v))v.forEach(see);else if(v&&v.isObject3D)keep.add(v);};
+  if(vals.some(v=>typeof v==='function'))return b;
+  vals.forEach(see);const all=[];b.group.traverse(o=>all.push(o));
+  for(const p of all){
+    const l=p.children.filter(m=>m.isMesh&&m.material===mobMat&&m.visible&&!m.children.length&&!keep.has(m));if(l.length<2)continue;
+    const pos=[],col=[],idx=[];
+    for(const m of l){const n=pos.length/3,g=m.geometry;m.updateMatrix();g.applyMatrix4(m.matrix);pos.push(...g.attributes.position.array);col.push(...g.attributes.color.array);for(const i of g.index.array)idx.push(n+i);p.remove(m);g.dispose();}
+    const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.Float32BufferAttribute(pos,3));g.setAttribute('color',new THREE.Float32BufferAttribute(col,3));g.setIndex(idx);p.add(new THREE.Mesh(g,mobMat));
+  }
+  return b;
 }
 function mbox(sx,sy,sz,hex,tx,ty,tz){
   const g=new THREE.BoxGeometry(sx,sy,sz);
   g.translate(tx||0,ty||0,tz||0);
-  return new THREE.Mesh(g,shadedMats(hex));
+  return new THREE.Mesh(shaded(g,hex),mobMat);
 }
 function makeLegs(group,pts,w,h,pivotY,hex){
   const legs=[];
@@ -5156,9 +5286,9 @@ function buildSkeleton(dark){ // dark: the taller kind that guards Nether fortre
   if(dark){arms[0].rotation.x=0.1;arms[1].rotation.x=0.7;for(const s of [-1,1])hp.add(mbox(0.1,0.08,0.05,0xf0e8d8,s*0.11,0.24,-0.21));}
   return dark?{group:g,legs,head:hp,arms,w:0.36,h:2.28,speed:1.05,base:1.2}:{group:g,legs,head:hp,w:0.3,h:1.9,speed:0.95};
 }
-const isBlob=k=>k==='magma'||k==='slime',slimeMat=shadedMats(0x7fd064).map(m=>{const o=m.clone();o.transparent=true;o.opacity=0.6;o.userData.base=m.userData.base;mobMatList.push(o);return o;});
+const isBlob=k=>k==='magma'||k==='slime';
 function buildSlime(){ // three sizes, like magma cubes
-  const g=new THREE.Group(),q=new THREE.Group(),hp=new THREE.Group(),skin=mbox(0.94,0.94,0.94,0x7cc864,0,0.47,0);skin.material=slimeMat;skin.renderOrder=2;
+  const g=new THREE.Group(),q=new THREE.Group(),hp=new THREE.Group(),skin=mbox(0.94,0.94,0.94,0x7fd064,0,0.47,0);skin.material=slimeMat;skin.renderOrder=2;
   q.add(mbox(0.56,0.56,0.56,0x5aa848,0,0.45,0));for(const s of [-1,1])q.add(mbox(0.17,0.17,0.06,0x22381c,s*0.2,0.6,-0.3));q.add(mbox(0.1,0.1,0.06,0x22381c,0.07,0.36,-0.3));q.add(skin);
   g.add(q);g.add(hp);
   return {group:g,legs:[],head:hp,body:q,w:0.5,h:0.95,speed:1,look:ex=>q.scale.setScalar(MAGSIZE[ex&3]||1)};
@@ -5264,6 +5394,8 @@ function buildSquid(){
 }
 function seaLook(m,t){ // how they move their tails and arms
   if(m.sp){const o=0.42+0.1*Math.sin(t*2.2);for(const s of m.sp)s.position.set(s.userData.v.x*o,0.42+s.userData.v.y*o,s.userData.v.z*o);m.tail.rotation.y=Math.sin(t*5)*0.45;return;}
+  if(m.kind==='dolphin'){const [b,p,q,f]=m.bend;b.rotation.x=Math.sin(t*f+1.1)*0.05;p.rotation.x=Math.sin(t*f)*0.2;q.rotation.x=Math.sin(t*f-0.9)*0.42;return;} // up and down, not from side to side
+  if(m.kind==='turtle'){const wet=wetAt(m.x,m.y+0.25,m.z);m.bend.forEach((f,i)=>{const s=i%2?1:-1,a=i<2?1:0.4;if(wet){f.rotation.z=s*(0.05+Math.sin(t*2.1)*0.6*a);f.rotation.y=-s*(0.1+Math.cos(t*2.1)*0.3*a);f.rotation.x=Math.cos(t*2.1)*0.25*a;}else{f.rotation.x=0;f.rotation.z=-s*0.16;f.rotation.y=s*Math.sin(t*3.2+(i===1||i===2?Math.PI:0))*0.45;}});return;} // in the water it flies, on the beach it crawls
   if(m.bend){const [b,p,q,f,jaw]=m.bend,a=m.kind==='grouper'?0.16:0.2;b.rotation.y=Math.sin(t*f+1.1)*a*0.3;p.rotation.y=Math.sin(t*f)*a;q.rotation.y=Math.sin(t*f-0.9)*a*2;if(jaw)jaw.rotation.x+=((m.ex&1?-0.55:0)-jaw.rotation.x)*0.2;return;}
   if(m.tent)m.tent.forEach(o=>{o.rotation.x=0.35+0.35*Math.sin(t*2.6);});
   else m.tail.rotation.y=Math.sin(t*11)*0.5;
@@ -5289,19 +5421,19 @@ function buildGuardian(){
     tail.position.set(0,0.42,0.36);tail.add(mbox(0.24,0.24,0.34,c,0,0,0.14));tail.add(mbox(0.16,0.16,0.34,c,0,0,0.44));tail.add(mbox(0.05,0.42,0.24,d,0,0,0.68));body.add(tail);
     body.scale.setScalar(z);}};
 }
-const SEAKIND=new Set(['fish','squid','guardian','tuna','grouper','swordf','shark']);
+const SEAKIND=new Set(['fish','squid','guardian','tuna','grouper','swordf','shark','dolphin','turtle']);
 // ---- big fish: tuna, grouper, swordfish and sharks ----
 // A body of cut blocks: rings of [z, width, top, middle, bottom], dark above and pale below, on two joints that bend when it swims.
 const BIGF=new Set(['tuna','grouper','swordf','shark']);
-function taper(a,b,lo,hi,kl,kh,mats){ // between two rings; lo, hi: which heights; kl, kh: how wide there
+function taper(a,b,lo,hi,kl,kh,hex){ // between two rings; lo, hi: which heights; kl, kh: how wide there
   const g=new THREE.BoxGeometry(1,1,1),p=g.attributes.position;
   for(let i=0;i<p.count;i++){const r=p.getZ(i)<0?a:b,up=p.getY(i)>0,x=Math.sign(p.getX(i));p.setXYZ(i,x*r[1]/2*(up?kh:kl),r[up?hi:lo],r[0]);}
-  return new THREE.Mesh(g,mats);
+  return new THREE.Mesh(shaded(g,hex),mobMat);
 }
 function plate(c,x,y,z,len,h,sweep,k,rz=0,rx=0){ // a thin plate that gets shorter outwards
   const g=new THREE.BoxGeometry(0.05,h,len),p=g.attributes.position;g.translate(0,h/2,0);
   for(let i=0;i<p.count;i++)if(p.getY(i)>h/2)p.setXYZ(i,p.getX(i)*0.4,p.getY(i),p.getZ(i)*k+sweep);
-  const m=new THREE.Mesh(g,shadedMats(c));m.position.set(x,y,z);m.rotation.z=rz;m.rotation.x=rx;return m;
+  const m=new THREE.Mesh(shaded(g,c),mobMat);m.position.set(x,y,z);m.rotation.z=rz;m.rotation.x=rx;return m;
 }
 const BFISH={
   tuna:{top:0x1f3d66,bot:0xc4ced6,fin:0xd8b13a,w:0.42,h:0.62,cy:0.34,speed:3,flee:8.6,shy:7,hp:10,beat:9,j:[0.3,0.72],
@@ -5313,15 +5445,19 @@ const BFISH={
       for(const [x,y,z] of [[1,0.2,-0.3],[1,-0.1,0.05],[1,0.24,0.16],[-1,0.12,-0.12],[-1,-0.12,-0.34],[-1,0.22,0.2]])b.add(mbox(0.03,0.12,0.15,0x4a3020,x*0.28,y,z));b.add(mbox(0.36,0.04,0.06,0x2a1a10,0,-0.1,-0.95));}},
   swordf:{top:0x243a5c,bot:0xb4bcc6,fin:0x1a2b47,w:0.42,h:0.66,cy:0.36,speed:3.4,flee:10,shy:8,hp:20,beat:8,j:[0.4,0.95],
     r:[[-1.05,0.1,0.06,0,-0.06],[-0.7,0.3,0.19,0,-0.19],[-0.2,0.38,0.28,0,-0.28],[0.4,0.27,0.19,0,-0.19],[0.95,0.08,0.06,0,-0.06],[1.1,0.06,0.05,0,-0.05]],
-    add(b,t1,t2,f,c){b.add(taper([-2.0,0.02,0.02,0,-0.01],[-1.05,0.1,0.04,0,-0.02],4,2,1,1,shadedMats(0x3a4a60)),plate(c,0,0.22,-0.42,0.34,0.55,0.32,0.22),plate(c,0.16,-0.1,-0.5,0.18,0.42,0.24,0.3,-2.2),plate(c,-0.16,-0.1,-0.5,0.18,0.42,0.24,0.3,2.2));t1.add(f(0,-0.15,0.1,0.18,0.24,0.18,0.3,Math.PI));for(const s of [0,1])t2.add(plate(c,0,0,0.14,0.22,0.62,0.36,0.3,s*Math.PI));}},
+    add(b,t1,t2,f,c){b.add(taper([-2.0,0.02,0.02,0,-0.01],[-1.05,0.1,0.04,0,-0.02],4,2,1,1,0x3a4a60),plate(c,0,0.22,-0.42,0.34,0.55,0.32,0.22),plate(c,0.16,-0.1,-0.5,0.18,0.42,0.24,0.3,-2.2),plate(c,-0.16,-0.1,-0.5,0.18,0.42,0.24,0.3,2.2));t1.add(f(0,-0.15,0.1,0.18,0.24,0.18,0.3,Math.PI));for(const s of [0,1])t2.add(plate(c,0,0,0.14,0.22,0.62,0.36,0.3,s*Math.PI));}},
   shark:{top:0x5b6670,bot:0xd6dadb,fin:0x4d5861,w:0.75,h:0.95,cy:0.5,speed:2.1,flee:6.6,shy:0,hp:36,beat:4,j:[0.55,1.25],
     r:[[-1.6,0.2,0.1,0.02,-0.04],[-1.15,0.56,0.3,0,-0.24],[-0.5,0.76,0.44,0,-0.38],[0.55,0.5,0.32,0,-0.28],[1.25,0.18,0.15,0.02,-0.1],[1.45,0.13,0.12,0.02,-0.08]],
     add(b,t1,t2,f,c){b.add(plate(c,0,0.38,-0.1,0.56,0.6,0.36,0.24),plate(c,0.32,-0.16,-0.45,0.44,0.86,0.46,0.3,-1.95),plate(c,-0.32,-0.16,-0.45,0.44,0.86,0.46,0.3,1.95));t1.add(f(0,0.22,0.35,0.18,0.16,0.12,0.4),f(0,-0.18,0.3,0.18,0.16,0.12,0.4,Math.PI),f(0.1,-0.24,0.02,0.24,0.24,0.14,0.4,-2.5),f(-0.1,-0.24,0.02,0.24,0.24,0.14,0.4,2.5));
       t2.add(plate(c,0,0,0.16,0.34,0.86,0.5,0.3),plate(c,0,0,0.14,0.3,0.5,0.22,0.35,Math.PI));for(const s of [-1,1])for(let i=0;i<4;i++)b.add(mbox(0.02,0.2,0.03,0x39424a,s*(0.32+i*0.014),0.02,-0.95+i*0.1));
       const jaw=new THREE.Group();jaw.position.set(0,-0.12,-1.0);jaw.add(mbox(0.4,0.07,0.42,0xc4c8c9,0,-0.08,-0.14),mbox(0.34,0.03,0.38,0x7a2a2a,0,-0.03,-0.13));for(let i=0;i<5;i++)jaw.add(mbox(0.04,0.07,0.03,0xffffff,-0.14+i*0.07,-0.01,-0.33));b.add(jaw);b.jaw=jaw;}}
 };
+BFISH.dolphin={top:0x5d7488,bot:0xdbe2e6,fin:0x485b6c,w:0.5,h:0.78,cy:0.4,speed:3.2,beat:5.5,j:[0.35,0.9],
+    r:[[-1.02,0.26,0.13,0.01,-0.13],[-0.72,0.46,0.28,0.02,-0.22],[-0.2,0.56,0.35,0.02,-0.3],[0.35,0.42,0.28,0.02,-0.22],[0.9,0.17,0.13,0.01,-0.1],[1.1,0.1,0.07,0,-0.06]],
+    add(b,t1,t2,f,c){b.add(taper([-1.32,0.12,0.02,-0.03,-0.08],[-0.98,0.2,0.07,-0.03,-0.12],3,2,1,0.8,0x5d7488),taper([-1.3,0.11,0.02,-0.03,-0.08],[-0.98,0.19,0.07,-0.03,-0.12],4,3,0.8,1,0xdbe2e6),plate(c,0,0.3,-0.02,0.42,0.4,0.3,0.25),plate(c,0.22,-0.14,-0.42,0.26,0.5,0.26,0.4,-2.15),plate(c,-0.22,-0.14,-0.42,0.26,0.5,0.26,0.4,2.15));
+      for(const s of [-1,1])t2.add(plate(c,s*0.02,0,0.16,0.3,0.46,0.2,0.3,-s*Math.PI/2));}};
 function buildBig(kind){
-  const S=BFISH[kind],g=new THREE.Group(),b=new THREE.Group(),t1=new THREE.Group(),t2=new THREE.Group(),up=shadedMats(S.top),lo=shadedMats(S.bot);
+  const S=BFISH[kind],g=new THREE.Group(),b=new THREE.Group(),t1=new THREE.Group(),t2=new THREE.Group(),up=S.top,lo=S.bot;
   g.rotation.order='YXZ';b.position.y=S.cy;t1.position.z=S.j[0];t2.position.z=S.j[1]-S.j[0];g.add(b);b.add(t1);t1.add(t2);
   for(let i=0;i+1<S.r.length;i++){const p=S.r[i][0]>=S.j[1]?t2:S.r[i][0]>=S.j[0]?t1:b,o=p===t2?S.j[1]:p===t1?S.j[0]:0,q=n=>[S.r[n][0]-o,...S.r[n].slice(1)];p.add(taper(q(i),q(i+1),3,2,1,0.42,up),taper(q(i),q(i+1),4,3,0.5,1,lo));}
   const e=S.r[1],nose=S.r[0];for(const s of [-1,1])b.add(mbox(0.03,0.08,0.08,0x0c0c10,s*(e[1]*0.5*0.86),e[2]*0.34,(e[0]*2+nose[0])/3));
@@ -5374,6 +5510,158 @@ function updateBig(m,dt){
   m.group.position.set(m.x,m.y,m.z);m.group.rotation.set(m.tilt,m.yaw,m.bank);
 }
 const r_aboard=r=>!!r.j,SELFV=P; // somebody who is in a submarine is out of reach
+// ---- dolphins ----
+// They live in small schools near the top of the deep sea, leap, and like company: they circle a swimmer, who gets faster beside them,
+// and race ahead of boats and submarines. Raw fish makes one lead the way to the nearest wreck or ruin.
+const SMALLSEA=k=>SEAKIND.has(k)&&!BIGF.has(k)&&k!=='dolphin'&&k!=='turtle',isDol=m=>m.kind==='dolphin',RAWFISH=t=>t===FISH||t===SALMON||t===TUNA;
+const wetAt=(x,y,z)=>isWaterAny(getBlock(Math.floor(x),Math.floor(y),Math.floor(z)));
+function spawnDolphins(){
+  if(Math.random()>0.15||Math.abs(P.y-SEA)>40||[...MOBS,...ghostMobs()].some(m=>isDol(m)&&near(m.x,m.z,100)))return;
+  for(let i=0;i<5;i++)if(dolphinsAt(Math.random()*6.283,26+Math.random()*22))return;
+}
+function dolphinsAt(a,d){
+  const x=P.x+Math.cos(a)*d,z=P.z+Math.sin(a)*d,y=SEA-3;
+  for(const [p,q] of [[0,0],[3,0],[-3,0],[0,3],[0,-3]]){const c=chunks.get(ckey(Math.floor(x+p)>>4,Math.floor(z+q)>>4));if(!c||!c.built||!wetAt(x+p,y,z+q)||!wetAt(x+p,y-5,z+q)||inBoat(x+p,y,z+q))return false;}
+  let lead=null;const n=2+(Math.random()*3|0),yw=Math.random()*6.283;
+  for(let k=0;k<n;k++){const f=spawnMob('dolphin',x+(k%2)*1.8,y-(k>>1)*0.8,z+(k>>1)*2,0,k===2&&Math.random()<0.6);f.lead=lead;f.side=k&1?1:-1;f.rank=k;f.yaw=f.tyaw=yw;lead=lead||f;}
+  return true;
+}
+function dolSplash(m,dt){ // what one hears and sees of it, on every computer
+  const wet=wetAt(m.x,m.y+0.4,m.z);
+  if(m.wasWet!==undefined&&wet!==m.wasWet&&Math.hypot(m.x-P.x,m.z-P.z)<60&&!(m.splT>0)){
+    m.splT=0.25;for(let i=0;i<(wet?3:1);i++)blockParticles(Math.floor(m.x),Math.floor(m.y),Math.floor(m.z),WATER);
+    SND.from(m.x,m.y,m.z,()=>{splashSound(wet?0.4:0.16);if(!wet)SND.noise({f:1500,q:0.7,dur:0.28,vol:0.16,atk:0.02,sweep:0.5});}); // out: it breathes
+  }
+  m.wasWet=wet;m.splT=(m.splT||0)-dt;m.snd=(m.snd===undefined?Math.random()*6:m.snd)-dt;
+  if(m.snd<=0){m.snd=4+Math.random()*9;if(Math.hypot(m.x-P.x,m.y-P.y,m.z-P.z)<36)mobVoice('dolphin',0.16,false,m.baby?1.3:1,m);}
+}
+function dolFriend(m){ // the nearest one it likes to be with: who swims, rows, or sails in a submarine; [x, y, z, kind, id]
+  let best=null,bd=m.pal?70:38;
+  const see=(o,sub,boat,id)=>{const d=Math.hypot(o.x-m.x,o.y-m.y,o.z-m.z)-(m.pal===id?100:0);if(d<bd&&(sub||boat||wetAt(o.x,o.y+0.3,o.z))){bd=d;best=[o.x,o.y,o.z,sub?2:boat?1:0,id];}};
+  if((playing||invOpen)&&!dead)see(P,!!modHook('aboard'),!!riding,MYID);
+  for(const r of REM.values())if(r.dim===DIM&&r.active&&!r.dead)see(r,r_aboard(r),!r_aboard(r)&&!wetAt(r.x,r.y+0.6,r.z)&&wetAt(r.x,r.y-0.6,r.z),r.id);
+  return best;
+}
+function feedDolphin(m,id){ // it knows where something lies
+  const l=seaPlaces(m.x,m.z,900).map(q=>[q[1],q[2],Math.hypot(q[1]-m.x,q[2]-m.z)]).filter(q=>q[2]>30).sort((a,b)=>a[2]-b[2]);
+  m.pal=id;m.fun=300;m.goal=l[0]||null;m.flee=0;m.jumpT=0.3;
+}
+function clearOfHull(m,dt){ // a submarine that comes by shoves it aside
+  for(let i=0;i<4;i++){const b=HULLS.value[i];if(!b.w)continue;const a=m.x-b.x,c=m.z-b.z,h=m.y-b.y;if(h<-2.5||h>9.6||a*a+c*c>440)continue;const t=HULLT.value[i],u=a*t.x-c*t.y,v=a*t.y+c*t.x,W=h>5?2.6:5.2;
+    if(v>-17&&v<20&&Math.abs(u)<W){const s=(u<0?-1:1)*Math.min(W-Math.abs(u),14*dt);m.x+=s*t.x;m.z-=s*t.y;}}
+}
+function updateDolphin(m,dt){
+  const S=BFISH.dolphin,cy=m.y+m.h*0.5,wet=wetAt(m.x,cy,m.z),wat=(a,b,c)=>wetAt(a,b,c)&&!inBoat(a,b,c);
+  dolSplash(m,dt);m.age=(m.age||0)+dt;clearOfHull(m,dt);
+  if(m.leap||!wet){ // through the air, or on land by mistake
+    m.vy-=17*dt;moveEnt(m,dt);m.leapT=(m.leapT||0)+dt;
+    if(wet&&m.vy<0||m.leapT>3){m.leap=false;m.leapT=0;}
+    if(!wet&&m.onGround){m.vx*=0.8;m.vz*=0.8;if(Math.random()<dt*2.5){let to=Math.random()*6.283;for(let k=0;k<16;k++){const a=k*0.3927;if(wetAt(m.x-Math.sin(a)*4,m.y-0.5,m.z-Math.cos(a)*4)){to=a;break;}}m.yaw=to;m.vy=4.6;m.vx=-Math.sin(to)*3.4;m.vz=-Math.cos(to)*3.4;}}
+    m.tilt=Math.atan2(m.vy,Math.max(1.5,Math.hypot(m.vx,m.vz)));seaLook(m,m.age*0.5);m.group.position.set(m.x,m.y,m.z);m.group.rotation.set(m.tilt,m.yaw,0);return;
+  }
+  m.t-=dt;m.flee=Math.max(0,m.flee-dt);m.fun=(m.fun===undefined?25+Math.random()*30:m.fun)-dt;m.jumpT=(m.jumpT===undefined?2+Math.random()*6:m.jumpT)-dt;
+  if(m.fun<-18){m.fun=25+Math.random()*35;m.pal=null;m.goal=null;} // for a while it has its own things to do
+  if((m.lookT=(m.lookT||0)-dt)<=0){ // how far up to the air, how far down to the floor
+    m.lookT=0.2;let u=0;while(u<14&&wetAt(m.x,cy+u+1,m.z))u++;m.top=getBlock(Math.floor(m.x),Math.floor(cy)+u+1,Math.floor(m.z))===AIR?Math.floor(cy)+u+0.88:null;
+    const f=m.flee>0||m.fun<0?null:dolFriend(m);if(f&&m.pal&&f[4]!==m.pal)m.goal=null;
+    if(f&&m.fr&&m.fr[4]===f[4]){m.fvx=(m.fvx||0)*0.5+(f[0]-m.fr[0])/0.2*0.5;m.fvz=(m.fvz||0)*0.5+(f[2]-m.fr[2])/0.2*0.5;}else m.fvx=m.fvz=0;m.fr=f;
+  }
+  const F=m.fr,top=m.top===null||m.top===undefined?cy+3:m.top;let want=S.speed,turn=2.6,ty=top-1.3-(m.rank||0)*0.35+Math.sin(m.age*0.7+(m.rank||0))*0.7,race=false;
+  const to=(x,z)=>{m.tyaw=Math.atan2(m.x-x,m.z-z);return Math.hypot(x-m.x,z-m.z);};
+  if(m.flee>0){want=9;turn=6;ty=cy-2;}
+  else if(F){
+    const fs=Math.hypot(m.fvx,m.fvz),R=F[3]===2?7.5:F[3]?3:3.4,dx=F[0]-m.x,dz=F[2]-m.z,d=Math.hypot(dx,dz)||1;turn=4.5;
+    if(m.goal&&Math.hypot(m.goal[0]-m.x,m.goal[1]-m.z)<16){m.goal=null;m.fun=20;m.jumpT=0.2;mobVoice('dolphin',0.4,false,1.1,m);hearts(m,3);if(F[4]===MYID)goalDone('dolphin');else NET.event({t:'dolph',to:F[4],s:1});}
+    if(m.goal){ // it leads, and waits for who is slow
+      const a=Math.atan2(m.goal[0]-F[0],m.goal[1]-F[2]);if(d>20){want=1.4;to(F[0],F[2]);}else{to(F[0]+Math.sin(a)*14,F[2]+Math.cos(a)*14);want=Math.max(3.4,Math.min(12,fs+(14-d)*0.7));}
+      ty=Math.min(top-1.2,F[1]+0.8);race=d<14;
+    }else if(fs>2.2){ // ahead of the bow and beside it
+      const s=(m.side||1)*(R+(m.rank>>1||0)*1.6),q=to(F[0]+m.fvx/fs*(R+3)-m.fvz/fs*s,F[2]+m.fvz/fs*(R+3)+m.fvx/fs*s);want=Math.max(2.5,Math.min(13,fs+(((F[0]-m.x)*m.fvx+(F[2]-m.z)*m.fvz)/fs+R+3)*0.8));if(q<1.5)m.tyaw=Math.atan2(-m.fvx,-m.fvz);
+      if(top-F[1]>5)ty=F[1]+1+(m.rank||0)*0.6;race=true;
+    }else if(d>R+6){to(F[0],F[2]);want=6;if(top-F[1]>5)ty=F[1]+1;}
+    else{const a=Math.atan2(-dx,-dz)+(m.side||1)*0.7;to(F[0]+Math.sin(a)*(R+0.6),F[2]+Math.cos(a)*(R+0.6));want=3.6;ty=Math.min(top-0.9,F[1]+0.9+Math.sin(m.age*0.9+(m.rank||0)*2)*1.3);}
+  }else if(m.t<=0){m.t=2+Math.random()*4;m.tyaw=m.lead&&!m.lead.dead?Math.atan2(m.x-m.lead.x-(m.side||1)*2,m.z-m.lead.z):m.yaw+(Math.random()-0.5)*1.4;}
+  if(!F&&m.lead&&!m.lead.dead&&Math.hypot(m.lead.x-m.x,m.lead.z-m.z)>9)want=5.5;
+  // not into rock and not into a hull: look ahead, turn to the freer side
+  const L=1.7+want*0.3,ray=a=>wat(m.x-Math.sin(a)*L,cy,m.z-Math.cos(a)*L)&&wat(m.x-Math.sin(a)*L*0.55,cy,m.z-Math.cos(a)*L*0.55);
+  if(!ray(m.yaw)){const l=ray(m.yaw+0.9),r=ray(m.yaw-0.9);m.dodge=m.dodge||(l&&!r?1:r&&!l?-1:Math.random()<0.5?1:-1);m.tyaw=m.yaw+m.dodge*1.4;turn=6;if(!l&&!r){want*=0.4;ty=cy+2;}}else m.dodge=0;
+  if(!wat(m.x,m.y-0.6,m.z))ty=Math.max(ty,cy+1);ty=Math.min(ty,top-0.5);
+  const k=1-Math.exp(-3.5*dt),st=Math.max(-turn,Math.min(turn,angDiff(m.tyaw,m.yaw)*3))*dt;m.yaw+=st;m.bank=(m.bank||0)+((dt>0?st/dt:0)*0.14-(m.bank||0))*k;
+  m.vx+=(-Math.sin(m.yaw)*want-m.vx)*k;m.vz+=(-Math.cos(m.yaw)*want-m.vz)*k;m.vy+=(Math.max(-4,Math.min(4,(ty-cy)*1.6))-m.vy)*k;moveEnt(m,dt);
+  if(m.jumpT<=0&&m.top!==null&&top-cy<2.1&&!m.dodge){ // a leap, where it lands in water again and under nobody's keel
+    const v=Math.max(6.4,Math.min(11,want)),fx=-Math.sin(m.yaw),fz=-Math.cos(m.yaw);let ok=true;
+    for(let q=1;q<=Math.ceil(v*1.25)&&ok;q++){const X=m.x+fx*q,Z=m.z+fz*q;ok=wat(X,top-1,Z)&&wat(X,top-3,Z)&&getBlock(Math.floor(X),Math.floor(top+0.6),Math.floor(Z))===AIR&&getBlock(Math.floor(X),Math.floor(top+2.6),Math.floor(Z))===AIR&&!KAYAKS.some(o=>Math.hypot(o.x-X,o.z-Z)<1.6);}
+    m.jumpT=ok?(race?2.5:F?5:7)+Math.random()*(race?3:7):0.5;
+    if(ok){m.leap=true;m.leapT=0;m.vx=fx*v;m.vz=fz*v;m.vy=7.6+(top-cy)*0.9+Math.random()*1.4;}
+  }
+  seaLook(m,m.age*(0.55+0.45*want/S.speed));m.tilt=(m.tilt||0)+(Math.atan2(m.vy,Math.max(1.5,want))-(m.tilt||0))*k;
+  m.group.position.set(m.x,m.y,m.z);m.group.rotation.set(m.tilt,m.yaw,m.bank);
+}
+let graceT=0,grace=false;
+const besideDolphin=dt=>{if((graceT-=dt)<=0){graceT=0.25;grace=[...MOBS,...ghostMobs()].some(m=>isDol(m)&&Math.hypot(m.x-P.x,m.y-P.y,m.z-P.z)<9);}return grace;};
+// ---- sea turtles ----
+// They fly slowly through the shallow sea, come up for air, and now and then crawl up a beach to rest in the sun. Sea grass or kelp: they come, and two get a young one.
+function buildTurtle(){
+  const g=new THREE.Group(),hd=new THREE.Group(),S=0x55703c,T=0x6a8a48,D=0x3c5230,K=0x8d9c68,B=0xdccf98;g.rotation.order='YXZ';
+  g.add(mbox(0.8,0.1,1.0,B,0,0.13,0.02),mbox(0.98,0.12,1.04,D,0,0.22,0),mbox(0.8,0.12,1.24,D,0,0.22,0.02),mbox(0.88,0.1,1.06,S,0,0.32,0),mbox(0.68,0.08,0.86,T,0,0.4,0),mbox(0.42,0.06,0.58,S,0,0.46,0));
+  for(const [x,z] of [[0,-0.3],[0,0],[0,0.3]])g.add(mbox(0.24,0.02,0.22,D,x,z?0.445:0.495,z));for(const s of [-1,1])for(const z of [-0.3,0,0.3])g.add(mbox(0.12,0.02,0.2,D,s*0.38,0.372,z));
+  g.add(mbox(0.12,0.08,0.16,K,0,0.2,0.68));
+  hd.position.set(0,0.27,-0.58);hd.add(mbox(0.2,0.17,0.18,K,0,0,-0.02),mbox(0.27,0.23,0.3,K,0,0.03,-0.22),mbox(0.2,0.05,0.2,D,0,0.155,-0.2),mbox(0.17,0.1,0.07,B,0,-0.02,-0.39),mbox(0.03,0.07,0.07,0x101010,-0.14,0.06,-0.27),mbox(0.03,0.07,0.07,0x101010,0.14,0.06,-0.27));g.add(hd);
+  const flip=[[-1,-0.4,1],[1,-0.4,1],[-1,0.46,0],[1,0.46,0]].map(([s,z,f])=>{const o=new THREE.Group();o.position.set(s*(f?0.4:0.34),0.2,z);
+    if(f)o.add(mbox(0.34,0.07,0.28,K,s*0.15,0,0),mbox(0.3,0.06,0.24,K,s*0.4,0,0.09),mbox(0.24,0.05,0.18,D,s*0.6,0,0.2));else o.add(mbox(0.2,0.06,0.24,K,s*0.07,0,0.06),mbox(0.16,0.05,0.2,D,s*0.17,0,0.2));g.add(o);return o;});
+  return {group:g,legs:[],head:hd,bend:flip,w:0.48,h:0.52,speed:1.3};
+}
+const isTurt=m=>m.kind==='turtle';
+function sandNear(x,z,r){ // a place on a beach to rest: sand under the sky, not far above the water
+  for(let i=0;i<14;i++){const a=Math.random()*6.283,d=5+Math.random()*r,X=Math.floor(x+Math.cos(a)*d),Z=Math.floor(z+Math.sin(a)*d);for(let y=SEA+3;y>=SEA;y--){const b=getBlock(X,y,Z);if(b===AIR)continue;if(b===SAND&&getBlock(X,y+1,Z)===AIR)return [X+0.5,y+1.02,Z+0.5];break;}}
+  return null;
+}
+function spawnTurtles(){
+  if(Math.random()>0.12||Math.abs(P.y-SEA)>30||[...MOBS,...ghostMobs()].some(m=>isTurt(m)&&near(m.x,m.z,72)))return;
+  const land=Math.random()<0.4;
+  for(let i=0;i<6;i++){
+    const a=Math.random()*6.283,d=18+Math.random()*22,x=Math.floor(P.x+Math.cos(a)*d)+0.5,z=Math.floor(P.z+Math.sin(a)*d)+0.5,c=chunks.get(ckey(Math.floor(x)>>4,Math.floor(z)>>4));if(!c||!c.built)continue;
+    if(land){const s=sandNear(x,z,8);if(!s)continue;let w=false;for(let k=0;k<12&&!w;k++)w=wetAt(s[0]+Math.cos(k*0.524)*9,SEA-1,s[2]+Math.sin(k*0.524)*9);if(!w)continue;const m=spawnMob('turtle',...s,0,false);m.mode=2;m.rest=20+Math.random()*50;return;}
+    if(!wetAt(x,SEA-2,z)||wetAt(x,SEA-20,z)||inBoat(x,SEA-2,z))continue;
+    for(let k=0,n=1+(Math.random()*2.4|0);k<n;k++)spawnMob('turtle',x+k*1.6,SEA-2-Math.random()*0.6,z+k,0,k===2);return;
+  }
+}
+function updateTurtle(m,dt){ // m.mode 0: in the sea, 1: on its way to a beach (m.to), 2: resting there, 3: back to the water
+  const T=target(m),cy=m.y+0.25,wet=wetAt(m.x,cy,m.z),wat=(a,b,c)=>wetAt(a,b,c)&&!inBoat(a,b,c);
+  m.age=(m.age||0)+dt;m.t-=dt;m.flee=Math.max(0,m.flee-dt);m.air=(m.air===undefined?Math.random()*30:m.air)-dt;clearOfHull(m,dt);
+  const busy=m.flee<=0&&animalThink(m,T,dt);let want=m.speed,turn=1.6;
+  if((m.snd-=dt)<=0){m.snd=9+Math.random()*14;const q=Math.hypot(SELF.x-m.x,SELF.y-m.y,SELF.z-m.z);if(q<14&&!wetAt(m.x,m.y+1,m.z))mobVoice('turtle',0.22/(1+q*0.2),false,m.pitch,m);}
+  if(wet){
+    if(wetAt(m.x,cy-2,m.z))m.sea=[m.x,m.z];if(m.mode===3||m.mode===2){m.mode=0;m.t=5+Math.random()*4;m.stay=m.age+80;}
+    if((m.lookT=(m.lookT||0)-dt)<=0){m.lookT=0.3;let u=0;while(u<16&&wetAt(m.x,cy+u+1,m.z))u++;m.top=Math.floor(cy)+u+0.88;let l=0;while(l<12&&wetAt(m.x,cy-l-1,m.z))l++;m.low=Math.floor(cy)-l;}
+    let ty=m.air<0?m.top-0.15:Math.max(m.low+0.7,Math.min(m.top-1,(m.low+m.top)/2+Math.sin(m.age*0.13+m.phase)*2.5));if(m.air<-5)m.air=25+Math.random()*30; // up for air, then down again
+    if(m.flee>0){want=3.6;turn=4;m.mode=0;}
+    else if(busy){want=m.state==='walk'?2:0.3;ty=m.love>0?ty:Math.min(m.top-0.2,T.y+0.6);const q=m.love>0&&MOBS.find(o=>o!==m&&isTurt(o)&&o.love>0&&!o.dead&&Math.hypot(o.x-m.x,o.z-m.z)<9);if(q)ty=(m.y+q.y)/2+0.25;}
+    else if(m.mode===1){if(m.age>m.till)m.mode=0;m.tyaw=Math.atan2(m.x-m.to[0],m.z-m.to[2]);ty=m.top-0.2;}
+    else if(m.t<=0){m.t=4+Math.random()*6;m.tyaw=m.yaw+(Math.random()-0.5)*1.8;if(!m.baby&&!(m.age<m.stay)&&Math.random()<0.12){const s=sandNear(m.x,m.z,26);if(s){m.mode=1;m.to=s;m.till=m.age+60;}}}
+    const L=1.4,ray=a=>wat(m.x-Math.sin(a)*L,cy,m.z-Math.cos(a)*L);
+    if(!busy&&m.mode!==1&&!ray(m.yaw)){const l=ray(m.yaw+0.9),r=ray(m.yaw-0.9);m.dodge=m.dodge||(l&&!r?1:r&&!l?-1:Math.random()<0.5?1:-1);m.tyaw=m.yaw+m.dodge*1.4;turn=3;want*=0.6;}else m.dodge=0;
+    const k=1-Math.exp(-2.2*dt);m.yaw+=Math.max(-turn,Math.min(turn,angDiff(m.tyaw,m.yaw)*2))*dt;want*=0.8+0.35*Math.sin(m.age*2.1); // each stroke pushes
+    m.vx+=(-Math.sin(m.yaw)*want-m.vx)*k;m.vz+=(-Math.cos(m.yaw)*want-m.vz)*k;m.vy+=(Math.max(-1.2,Math.min(1.2,(ty-cy)*1.1))-m.vy)*k;moveEnt(m,dt);
+    if(m.hitWall&&(m.mode===1||busy)&&m.top-cy<0.9)m.vy=5.4; // over the edge of the beach
+    m.tilt=(m.tilt||0)+(Math.atan2(m.vy,1.4)*0.8-(m.tilt||0))*k;
+  }else{
+    m.vy-=20*dt;want=0;
+    if(m.mode===undefined||m.mode===0)m.mode=m.vy<-1&&!m.onGround?0:3;
+    if(busy)want=m.state==='walk'?0.8:0;
+    else if(m.mode===1){const d=Math.hypot(m.to[0]-m.x,m.to[2]-m.z);m.tyaw=Math.atan2(m.x-m.to[0],m.z-m.to[2]);want=0.7;if(d<0.7||m.age>m.till){m.mode=2;m.rest=25+Math.random()*45;for(let i=0;i<3;i++)blockParticles(Math.floor(m.x),Math.floor(m.y),Math.floor(m.z),SAND);}}
+    else if(m.mode===2){if((m.rest-=dt)<=0||m.flee>0)m.mode=3;}
+    if(m.mode===3&&!busy){ // it knows where it came from, or looks for the nearest water
+      if(!m.sea||m.lost>14){m.lost=0;let b=null,bd=1e9;for(let i=0;i<40;i++){const a=Math.random()*6.283,d=2+Math.random()*24,x=m.x+Math.cos(a)*d,z=m.z+Math.sin(a)*d;if(d<bd&&wetAt(x,SEA-1,z)&&getBlock(Math.floor(x),SEA+1,Math.floor(z))===AIR){bd=d;b=[x,z];}}m.sea=b;}
+      if(m.sea){m.tyaw=Math.atan2(m.x-m.sea[0],m.z-m.sea[1]);want=m.flee>0?1.3:0.7;}m.lost=(m.lost||0)+dt;
+    }
+    const k=1-Math.exp(-6*dt);if(want)m.yaw+=Math.max(-1.6,Math.min(1.6,angDiff(m.tyaw,m.yaw)*3))*dt;
+    m.vx+=(-Math.sin(m.yaw)*want-m.vx)*k;m.vz+=(-Math.cos(m.yaw)*want-m.vz)*k;moveEnt(m,dt);if(m.hitWall&&m.onGround&&want)m.vy=6.6;m.tilt=(m.tilt||0)*(1-k);
+  }
+  if(wet||want){m.stroke=(m.stroke||0)+dt*(m.flee>0?2:1);seaLook(m,wet?m.age:m.stroke);}
+  m.head.rotation.x=!wet&&!want?-0.12+Math.sin(m.age*0.5)*0.1:0;
+  m.group.position.set(m.x,m.y,m.z);m.group.rotation.set(m.tilt,m.yaw,0);
+}
 function spawnBig(){ // out of sight, where the water is deep enough; which ones depends on the place
   const all=[...MOBS,...ghostMobs()].filter(m=>BIGF.has(m.kind)&&near(m.x,m.z,80));if(all.length>=8)return;
   for(let i=0;i<4;i++){
@@ -5450,8 +5738,8 @@ function updateRays(dt){
 }
 function spawnSea(){ // schools of fish and lone squid, where the water is deep enough
   if(DIM!==0)return;
-  spawnPillagers();spawnWitch();spawnBig();
-  const n=MOBS.filter(m=>SEAKIND.has(m.kind)&&!BIGF.has(m.kind)).length+ghostMobs().filter(g=>SEAKIND.has(g.kind)&&!BIGF.has(g.kind)&&near(g.x,g.z,60)).length;
+  spawnPillagers();spawnWitch();spawnBig();spawnDolphins();spawnTurtles();
+  const n=MOBS.filter(m=>SMALLSEA(m.kind)).length+ghostMobs().filter(g=>SMALLSEA(g.kind)&&near(g.x,g.z,60)).length;
   if(n>=12)return;
   for(let i=0;i<5;i++){
     const a=Math.random()*6.283,d=10+Math.random()*26,x=Math.floor(P.x+Math.cos(a)*d),z=Math.floor(P.z+Math.sin(a)*d),c=chunks.get(ckey(x>>4,z>>4));
@@ -5534,10 +5822,10 @@ function buildWarden(){
   return {group:g,legs,arms,head:hp,glow,flap,w:0.55,h:2.85,speed:0.85};
 }
 const isPet=m=>(m.kind==='wolf'||m.kind==='cat'||m.kind==='parrot')&&!!(m.ex&1);
-const MOBHP={hghast:20,breeze:30,parrot:6,panda:20,warden:250,bee:10,cat:10,fox:10,rabbit:3,piglin:16,zpig:20,hoglin:40,strider:20,slime:4,witch:26,pillager:24,vindic:24,evoker:24,ravager:90,wskel:20,magma:4,ghast:10,fish:3,tuna:10,grouper:16,swordf:20,shark:36,squid:10,guardian:30,shulker:30,sheep:8,pig:10,cow:10,chicken:4,enderman:40,blaze:20,zombie:20,creeper:20,skeleton:20,spider:16,cspider:12,wither:150,wolf:8,horse:22,villager:20,golem:100};
-const MODEL={hghast:buildHappy,breeze:buildBreeze,parrot:buildParrot,panda:buildPanda,warden:buildWarden,bee:buildBee,cat:buildCat,fox:buildFox,rabbit:buildRabbit,piglin:()=>buildPiglin(false),zpig:()=>buildPiglin(true),hoglin:buildHoglin,strider:buildStrider,slime:buildSlime,witch:buildWitch,pillager:()=>buildIllager('pillager'),vindic:()=>buildIllager('vindic'),evoker:()=>buildIllager('evoker'),ravager:buildRavager,wskel:()=>buildSkeleton(true),magma:buildMagma,ghast:buildGhast,fish:buildFish,tuna:()=>buildBig('tuna'),grouper:()=>buildBig('grouper'),swordf:()=>buildBig('swordf'),shark:()=>buildBig('shark'),squid:buildSquid,guardian:buildGuardian,shulker:buildShulker,wolf:buildWolf,horse:buildHorse,villager:buildVillager,golem:buildGolem,sheep:buildSheep,pig:buildPig,cow:buildCow,chicken:buildChicken,enderman:buildEnderman,blaze:buildBlaze,zombie:buildZombie,creeper:buildCreeper,skeleton:()=>buildSkeleton(),spider:()=>buildSpider(),cspider:()=>buildSpider(true),wither:buildWither};
+const MOBHP={hghast:20,breeze:30,parrot:6,panda:20,warden:250,bee:10,cat:10,fox:10,rabbit:3,piglin:16,zpig:20,hoglin:40,strider:20,slime:4,witch:26,pillager:24,vindic:24,evoker:24,ravager:90,wskel:20,magma:4,ghast:10,fish:3,tuna:10,grouper:16,swordf:20,shark:36,dolphin:10,turtle:20,squid:10,guardian:30,shulker:30,sheep:8,pig:10,cow:10,chicken:4,enderman:40,blaze:20,zombie:20,creeper:20,skeleton:20,spider:16,cspider:12,wither:150,wolf:8,horse:22,villager:20,golem:100};
+const MODEL={hghast:buildHappy,breeze:buildBreeze,parrot:buildParrot,panda:buildPanda,warden:buildWarden,bee:buildBee,cat:buildCat,fox:buildFox,rabbit:buildRabbit,piglin:()=>buildPiglin(false),zpig:()=>buildPiglin(true),hoglin:buildHoglin,strider:buildStrider,slime:buildSlime,witch:buildWitch,pillager:()=>buildIllager('pillager'),vindic:()=>buildIllager('vindic'),evoker:()=>buildIllager('evoker'),ravager:buildRavager,wskel:()=>buildSkeleton(true),magma:buildMagma,ghast:buildGhast,fish:buildFish,tuna:()=>buildBig('tuna'),grouper:()=>buildBig('grouper'),swordf:()=>buildBig('swordf'),shark:()=>buildBig('shark'),dolphin:()=>buildBig('dolphin'),turtle:buildTurtle,squid:buildSquid,guardian:buildGuardian,shulker:buildShulker,wolf:buildWolf,horse:buildHorse,villager:buildVillager,golem:buildGolem,sheep:buildSheep,pig:buildPig,cow:buildCow,chicken:buildChicken,enderman:buildEnderman,blaze:buildBlaze,zombie:buildZombie,creeper:buildCreeper,skeleton:()=>buildSkeleton(),spider:()=>buildSpider(),cspider:()=>buildSpider(true),wither:buildWither};
 function spawnMob(kind,x,y,z,ex,young){
-  const hostile=HOSTILE.has(kind),b=MODEL[kind]();
+  const hostile=HOSTILE.has(kind),b=pack(MODEL[kind]());
   const baby=young!==undefined?young:!hostile&&kind!=='bee'&&kind!=='villager'&&kind!=='golem'&&Math.random()<0.2;
   if(ex===undefined)ex=kind==='sheep'?[0,0,0,0,0,0,0,0,0,0,0,0,0,9,9,8][Math.random()*16|0]:kind==='horse'?Math.random()*6|0:kind==='rabbit'?Math.random()*4|0:kind==='parrot'?(Math.random()*5|0)<<2:0;
   if(b.look)b.look(ex);
@@ -5659,6 +5947,8 @@ function updateMob(m,dt){
   if(m.kind==='ghast')return updateGhast(m,dt);
   if(m.kind==='wither')return updateWither(m,dt);
   if(m.kind==='guardian')return updateGuardian(m,dt);
+  if(m.kind==='dolphin')return updateDolphin(m,dt);
+  if(m.kind==='turtle')return updateTurtle(m,dt);
   if(BIGF.has(m.kind))return updateBig(m,dt);
   if(SEAKIND.has(m.kind))return updateSea(m,dt);
   if(m.kind==='shulker')return updateShulker(m,dt);
@@ -5896,7 +6186,7 @@ function killMob(m,fromPlayer,src){
   if(i>=0){removeMob(m);MOBS.splice(i,1);}
   if(isBlob(m.kind)&&(m.ex&3)&&MOBS.length<60)for(let i=0,n=2+(Math.random()*2|0);i<n;i++){const o=spawnMob(m.kind,m.x+(Math.random()-0.5)*m.w,m.y+0.1,m.z+(Math.random()-0.5)*m.w,(m.ex&3)-1,false);o.vy=4;o.vx=(Math.random()-0.5)*5;o.vz=(Math.random()-0.5)*5;o.atk=0.8;}
 }
-const LOOT={breeze:[[BRROD,1,2]],panda:[[BAMB,0,2]],warden:[[SCULK,4,9],[SENS,1,2],[ECHO,1,2]],rabbit:[[RABBIT,0,1],[LEATHER,0,1]],cat:[[STRING,0,2]],piglin:[[GOLDI,0,1]],zpig:[[ROTTEN,0,1]],hoglin:[[PORK,2,4],[LEATHER,0,1]],strider:[[STRING,2,5]],witch:[[GLOWSTONE,0,1],[REDST,0,2],[GUNPOW,0,1],[BOTTLE,0,2],[SPEYE,0,1],[STICK,0,2]],pillager:[[ARROW,0,3],[EMERALD,0,1]],vindic:[[EMERALD,0,1]],evoker:[[EMERALD,0,1]],ravager:[[LEATHER,0,3]],guardian:[[PSHARD,0,2],[PCRYST,0,1],[FISH,0,1]],wither:[[STAR,1,1]],cspider:[[STRING,0,2],[SPEYE,0,1]],wskel:[[COAL,0,1],[BONE,0,2]],magma:[[MCREAM,0,1]],ghast:[[GTEAR,1,1],[GUNPOW,0,2]],fish:[[FISH,1,1]],tuna:[[TUNA,1,2]],grouper:[[GROUPF,1,2]],swordf:[[SWORDF,1,3]],shark:[[SHARKM,1,3],[STOOTH,0,2]],squid:[[INK,1,3]],shulker:[[SHELL,0,1],[PEARL,0,1],[ROCKET,1,3]],sheep:[[WOOLW,1,1],[MUTTON,1,2]],pig:[[PORK,1,3]],cow:[[BEEF,1,3],[LEATHER,0,2]],chicken:[[CHICK,1,1],[FEATHER,0,2]],zombie:[[ROTTEN,0,2]],
+const LOOT={turtle:[[SEAG,0,2]],breeze:[[BRROD,1,2]],panda:[[BAMB,0,2]],warden:[[SCULK,4,9],[SENS,1,2],[ECHO,1,2]],rabbit:[[RABBIT,0,1],[LEATHER,0,1]],cat:[[STRING,0,2]],piglin:[[GOLDI,0,1]],zpig:[[ROTTEN,0,1]],hoglin:[[PORK,2,4],[LEATHER,0,1]],strider:[[STRING,2,5]],witch:[[GLOWSTONE,0,1],[REDST,0,2],[GUNPOW,0,1],[BOTTLE,0,2],[SPEYE,0,1],[STICK,0,2]],pillager:[[ARROW,0,3],[EMERALD,0,1]],vindic:[[EMERALD,0,1]],evoker:[[EMERALD,0,1]],ravager:[[LEATHER,0,3]],guardian:[[PSHARD,0,2],[PCRYST,0,1],[FISH,0,1]],wither:[[STAR,1,1]],cspider:[[STRING,0,2],[SPEYE,0,1]],wskel:[[COAL,0,1],[BONE,0,2]],magma:[[MCREAM,0,1]],ghast:[[GTEAR,1,1],[GUNPOW,0,2]],fish:[[FISH,1,1]],tuna:[[TUNA,1,2]],grouper:[[GROUPF,1,2]],swordf:[[SWORDF,1,3]],shark:[[SHARKM,1,3],[STOOTH,0,2]],squid:[[INK,1,3]],shulker:[[SHELL,0,1],[PEARL,0,1],[ROCKET,1,3]],sheep:[[WOOLW,1,1],[MUTTON,1,2]],pig:[[PORK,1,3]],cow:[[BEEF,1,3],[LEATHER,0,2]],chicken:[[CHICK,1,1],[FEATHER,0,2]],zombie:[[ROTTEN,0,2]],
   skeleton:[[BONE,0,2],[ARROW,0,2]],spider:[[STRING,0,2],[SPEYE,0,1]],creeper:[[GUNPOW,0,2]],enderman:[[PEARL,1,1]],blaze:[[ROD,1,2]],horse:[[LEATHER,0,2]],golem:[[IRONI,3,5],[POPPY,0,2]]};
 function mobLoot(kind,x,y,z,fromPlayer,ex,baby){
   if(!fromPlayer||!survival)return;
@@ -6488,7 +6778,7 @@ const GENTLE=new Set(['hghast','parrot','villager','golem','wolf','horse','cat',
 function hearts(m,n=5){for(let i=0;i<n;i++){const k=pNext;blockParticles(m.x-0.5,m.y+m.h*0.7,m.z-0.5,WOOLR);for(let j=0;j<11;j++)pDat[(k+j)%PMAX].life=0.02;}}
 
 // --- animals: feeding, young ones, shearing, dogs and horses ---------------------------------
-const FEED={panda:[BAMB],parrot:[SEEDS,MSEEDS,PSEEDS],rabbit:[CARROT,GCARROT,DANDELION],fox:[BERRY],cat:[FISH,SALMON],cow:[WHEATI],sheep:[WHEATI],pig:[WHEATI,APPLE,CARROT,POTATO],chicken:[SEEDS,MSEEDS,PSEEDS],horse:[APPLE,WHEATI,GAPPLE,GCARROT],wolf:[BEEF,STEAK,PORK,PORKC,CHICK,CHICKC,MUTTON,MUTTONC,ROTTEN]};
+const FEED={turtle:[SEAG,KELP],panda:[BAMB],parrot:[SEEDS,MSEEDS,PSEEDS],rabbit:[CARROT,GCARROT,DANDELION],fox:[BERRY],cat:[FISH,SALMON],cow:[WHEATI],sheep:[WHEATI],pig:[WHEATI,APPLE,CARROT,POTATO],chicken:[SEEDS,MSEEDS,PSEEDS],horse:[APPLE,WHEATI,GAPPLE,GCARROT],wolf:[BEEF,STEAK,PORK,PORKC,CHICK,CHICKC,MUTTON,MUTTONC,ROTTEN]};
 const KEPT=[]; // animals of ours that are far away: they wait there
 const mobRec=m=>({k:m.kind,x:m.x,y:m.y,z:m.z,d:m.dim===undefined?DIM:m.dim,e:m.ex|0,b:m.baby?Math.max(1,m.grow|0):0,h:m.hp,c:m.cool>0?m.cool|0:0,l:m.love>0?m.love|0:0,...(m.nm?{n:m.nm}:{}),...(Array.isArray(m.rope)?{o:m.rope}:{})});
 function spawnRec(r){
@@ -6540,13 +6830,14 @@ let nameT0=0;
 function tellNames(dt){if((nameT0-=dt)>0||!NET)return;nameT0=MOBS.some(m=>m.rope)?2.5:6;const l=MOBS.filter(m=>(m.nm||m.rope||m.told>0)&&m.nid&&!m.dead).slice(0,12).map(m=>{if(m.told>0&&--m.told)nameT0=1;return [m.nid,m.nm||'',m.rope===1?MYID:m.rope||0];});if(l.length&&REM.size)NET.event({t:'named',l});}
 const FEEDTAME=r=>((r.k==='wolf'||r.k==='cat'||r.k==='parrot')&&r.e&1)||(r.k==='horse'&&r.e&8)||((r.k==='strider'||r.k==='hghast')&&r.e&16); // saved first
 let wantMob=0; // an animal somebody else's computer moves: ask for it, then do what we were about to do
-const KEEPS=new Set(['hghast','cow','sheep','pig','chicken','wolf','horse','strider','cat','fox','rabbit','parrot','panda']); // may be saved with a player, so a name is not lost
+const KEEPS=new Set(['hghast','cow','sheep','pig','chicken','wolf','horse','strider','cat','fox','rabbit','parrot','panda','turtle']); // may be saved with a player, so a name is not lost
 const animalUse=m=>{ // what a right click would do to this animal: a function, or null
   const it=heldT(),k=m.kind,ex=m.ex|0,food=FEED[k]&&FEED[k].includes(it),baby=m.baby||(m.ghost&&(m.fl&1));
   const eat=()=>{useHeld();SND.noise({f:900,q:1.2,dur:0.09,vol:0.22});m.keep=true;};
   if(m.rope)return ()=>{unrope(m,false);if(survival&&give(LEADI,1))spawnDrop(m.x,m.y+0.5,m.z,LEADI);blockSound(WOOLW,'place');};
   if(it===LEADI&&ROPEK.has(k)&&!m.ridden)return ()=>{useHeld();m.rope=1;m.keep=true;nameT0=0;blockSound(WOOLW,'place');};
   if(it===NTAG&&KEEPS.has(k))return ()=>{const s=cleanName(prompt('What is its name?',m.nm||'')||'');if(!s)return;useHeld();nameMob(m,s);m.keep=true;nameT0=0;goalDone('name');SND.tone({f:900,dur:0.08,vol:0.12,type:'triangle',slide:1.3});};
+  if(k==='dolphin')return RAWFISH(it)?()=>{eat();hearts(m);mobVoice('dolphin',0.4,false,1,m);toast('It knows a place. Follow it');if(m.ghost)NET.event({t:'dolph',to:m.owner,i:m.n});else feedDolphin(m,MYID);}:null;
   if(k==='piglin')return it===GOLDI&&!(ex&8)&&!m.aggro?()=>{if(giveGold(m)){useHeld();goalDone('barter');}}:null;
   if(k==='strider'){
     if(it===SADDLE&&!(ex&16)&&!baby)return ()=>{useHeld();setEx(m,ex|16);m.keep=true;blockSound(WOOLW,'place');};
@@ -6576,7 +6867,7 @@ const animalUse=m=>{ // what a right click would do to this animal: a function, 
   }:null;
   if(k==='cow'&&it===BUCKET&&!baby)return ()=>{m.keep=true;swapHeld(MILK);SND.noise({f:1400,q:1.4,dur:0.25,vol:0.2,sweep:0.6});goalDone('milk');};
   if((k==='wolf'&&food&&m.hp<20||k==='cat'&&food&&m.hp<10)&&!m.ghost)return ()=>{eat();m.hp=Math.min(k==='cat'?10:20,m.hp+(FOOD[it]?FOOD[it][0]:2));hearts(m,2);};
-  if(food&&(k!=='wolf'||ex&1)&&(k!=='horse'||ex&8)&&!baby&&!(m.cool>0)&&!(m.love>0))return ()=>{eat();m.love=30;hearts(m);mobVoice(k,0.3,false,1,m);};
+  if(food&&(k!=='wolf'||ex&1)&&(k!=='horse'||ex&8)&&!baby&&!(m.cool>0)&&!(m.love>0))return ()=>{eat();m.love=30;hearts(m);mobVoice(k,0.3,false,1,m);if(k==='turtle')goalDone('turtle');};
   if(food&&baby)return ()=>{eat();m.grow=(m.grow||300)*0.8;hearts(m,1);};
   if(k==='wolf'||k==='cat')return ()=>{setEx(m,ex^2);m.state='idle';SND.tone({f:500,dur:0.05,vol:0.1});};
   if(k==='hghast'&&!baby){
@@ -6598,13 +6889,13 @@ function useMob(m){
   const f=animalUse(m);
   if(!f)return false;
   if(m.ghost&&m.kind==='piglin'){NET.event({t:'gold',to:m.owner,i:m.n});useHeld();goalDone('barter');swing();return true;} // stays with its computer
-  if(m.ghost){wantMob=performance.now();NET.event({t:'adopt',to:m.owner,i:m.n});swing();return true;}
+  if(m.ghost&&m.kind!=='dolphin'){wantMob=performance.now();NET.event({t:'adopt',to:m.owner,i:m.n});swing();return true;}
   f();swing();return true;
 }
 function giveMob(id,i){ // another player wants to do something with an animal we move
   const m=MOBS.find(o=>o.nid===i);
   if(!m||m.dead)return;
-  if(m.hostile||m.kind==='villager'||m.kind==='golem'||m.kind==='bee')return;
+  if(m.hostile||m.kind==='villager'||m.kind==='golem'||m.kind==='bee'||m.kind==='dolphin')return;
   if(m.ridden||m.rope===1||(m.keep&&m.kind==='strider'&&m.ex&16)||(m.keep&&(isPet(m)||(m.kind==='horse'&&m.ex&8)))){NET.event({t:'mine',to:id});return;}
   // the one that was clicked goes first; a mate that waits for it comes along
   for(const o of [m,...MOBS.filter(o=>o!==m&&o.kind===m.kind&&o.love>0&&!o.dead&&!o.ridden&&o.rope!==1&&!(o.keep&&(isPet(o)||(o.kind==='horse'&&o.ex&8)))&&Math.hypot(o.x-m.x,o.z-m.z)<9).slice(0,1)]){
@@ -6618,7 +6909,7 @@ function takeMob(r){
   if(performance.now()-wantMob<4000){wantMob=0;const f=animalUse(m);if(f)f();}
 }
 function growUp(m){
-  m.baby=false;const b=MODEL[m.kind]();
+  m.baby=false;const b=pack(MODEL[m.kind]());
   m.w=b.w;m.h=b.h;m.speed=b.speed;m.pitch=1;m.group.scale.setScalar(1);
   b.group.traverse(o=>{if(o.isMesh)o.geometry.dispose();});
 }
@@ -7131,7 +7422,7 @@ function updateSpawners(dt){
   if(best!==spLook){
     if(spMini){dropTree(spMini);spMini=null;}
     spLook=best;
-    if(best){spMini=MODEL[best.mob]().group;spMini.scale.setScalar(best.mob==='spider'?0.4:0.36);spMini.position.set(best.x+0.5,best.y+0.12,best.z+0.5);scene.add(spMini);}
+    if(best){spMini=pack(MODEL[best.mob]()).group;spMini.scale.setScalar(best.mob==='spider'?0.4:0.36);spMini.position.set(best.x+0.5,best.y+0.12,best.z+0.5);scene.add(spMini);}
   }
   if(!best)return;
   const d=best,k=DIM+','+d.x+','+d.z,hot=d.mob==='blaze';
@@ -9734,6 +10025,11 @@ function mobVoice(kind,vol,hurt,pm,at){ // every call is a little different: pit
     V(hurt?[190,120]:[250,140,260],0.45,0.9,{type:'triangle',vib:[18,p*40],fm:[[500,2,1],[1200,3,0.5]]});N(700*p,2,0.25,0.5,{sweep:0.5});
   }else if(kind==='shark'){
     N(hurt?500:300,0.8,0.24,1,{type:'lowpass',sweep:0.4});T(hurt?90:70,0.25,0.8,{type:'triangle',slide:0.5});if(!hurt)for(let i=0;i<4;i++)N(r(1500,2300),4,0.035,0.9,{at:0.05+i*0.04});
+  }else if(kind==='turtle'){
+    N((hurt?1100:620)*p,0.9,hurt?0.25:0.7,0.7,{atk:hurt?0.02:0.2,sweep:0.55});if(hurt)T(210*p,0.2,0.5,{type:'triangle',slide:0.7});
+  }else if(kind==='dolphin'){
+    if(!hurt)for(let i=0,n=some(5,14),t=0;i<n;i++,t+=r(0.018,0.045))N(r(4200,6400)*p,7,0.012,0.8,{at:t});
+    for(let i=0,n=hurt?1:some(1,3),t=hurt?0:0.35;i<n;i++,t+=r(0.2,0.4)){const f=r(2300,3400)*p;T(f,r(0.12,0.2),0.42,{type:'sine',slide:r(1.4,2),at:t});T(f*1.7,r(0.1,0.18),0.3,{type:'sine',slide:r(0.55,0.8),at:t+0.15});}
   }else if(SEAKIND.has(kind)){
     if(hurt){N(800,1,0.1,0.6,{type:'lowpass'});N(420,0.7,0.2,0.4,{type:'lowpass',at:0.05});}
   }else if(isBlob(kind)){
@@ -10218,9 +10514,11 @@ function sounds(x,y,z,p,i,at){
 function signText(x,y,z){
   const m=NET.chunk(DIM+3,x,z),o=[];
   for(let l=0;l<4;l++){let s='';for(let i=0;i<15;i++){const k=l*15+i,a=m&&m.get(y*256+k),b=a&&a[0]&&m.get(y*256+k+64),v=a?a[0]|(b&&b[0]&1)<<15:0;s+=v>=32&&(v<0x7f||v>0x9f)?String.fromCharCode(v):v?'?':' ';}o.push(s.trimEnd());}
+  if(DIM===0&&!o.some(s=>s)){if(!SIGN_AT.size)makePier(()=>SEA);const w=SIGN_AT.get(x+','+y+','+z),q=w&&m&&m.get(y*256+63);if(w&&!(q&&q[0]))return [0,1,2,3].map(i=>w[i]||'');} // cell 63: somebody wrote here since
   return o;
 }
 function writeSign(x,y,z,lines){
+  if(DIM===0&&SIGN_AT.has(x+','+y+','+z))cput(x,y,z,63,1);
   for(let l=0;l<4;l++)for(let i=0;i<15;i++){const v=(lines[l]||'').charCodeAt(i)||0,k=l*15+i;cput(x,y,z,k,v===32?0:v&32767);cput(x,y,z,k+64,v>>15);}
   signT=0;
 }
@@ -10963,7 +11261,7 @@ const GOALS=[['wood','Getting Wood','punch a tree to get logs',[LOG,BIRCH,SPRUCE
   ['ipick','Isn\'t It Iron Pick','make an iron pickaxe',[TOOL0+2,TOOL0+3]],['village','Good Neighbours','find a village, people there trade',[]],['trade','What a Deal','sell something to a villager for emeralds',[EMERALD]],
   ['gem','Diamonds!','find diamonds deep down',[GEM]],['ench','Enchanter','make an enchanting table (book, 2 diamonds, 4 obsidian) and use it',[]],['rod','Into Fire','build an obsidian portal, get a blaze rod in the Nether',[ROD]]];
 let goals={};
-const EXTRA={hunt:'Catch of the Day',shark:'Bigger Boat',hghast:'Stay Hydrated!',sky4:'Room For Four',trial:'Minecraft: Trial Edition',vault:'Under Lock and Key',wind:'Who Needs Rockets?',mace:'Over-Overkill',lect:'Dear Diary',banner:'Under One Flag',lead:'Come Along',scaf:'High Works',paint:'A Real Masterpiece',stand:'Well Dressed',name:'Hello, My Name Is',jungle:'Welcome to the Jungle',cherry:'In Full Bloom',bamboo:'Grows Like a Weed',parrot:'Pretty Polly',shoulder:'Shoulder to Lean On',jtemple:'Lost Temple',geode:'Crystal Clear',lrod:'Surge Protector',spy:'Is It a Bird?',sculk:'Did You Hear That?',ancient:'Sneak 100',deep:'It Was Worth It',warden:'Oh No',scrape:'Wax Off',cake:'The Lie',honey:'Bee Our Guest',cat:'A Complete Catalogue',compost:'Waste Not',camp:'Campfire Song',milk:'Got Milk?',egg:'Which Came First?',observe:'It Saw That',compare:'Full House',breed:'The Parrots and the Bats',map:'Cartographer',dog:'Best Friends Forever',horse:'Saddle Up',power:'Power On',rail:'On A Rail',fish:'Fishy Business',city:'The City at the End of the Game',wings:'Sky\'s the Limit',fort:'A Terrible Fortress',potion:'Local Brewery',shield:'Not Today, Thank You',ghast:'Return to Sender',anvil:'Good as New',fireres:'Hot Stuff',mine:'Lost Tracks',temple:'Tomb Raider',wreck:'Sunken Treasure',trident:'A Throwaway Joke',wither:'Withering Heights',beacon:'Bring Home the Beacon',bolt:'Very Very Frightening',dye:'A Sheep of Another Colour',hopper:'It Sorts Itself Out',note:'Play It Again',debris:'Hidden in the Depths',netherite:'Cover Me in Debris',box:'Moving House',totem:'Postmortal',raid:'Hero of the Village',captain:'Voluntary Exile',xbow:'Ol\' Betsy',slime:'Sticky Situation',witch:'Bubble, Bubble',juke:'Sound of Music',frame:'On Display',nforest:'Hot Tourist Destinations',barter:'Oh Shiny',strider:'This Boat Has Legs'}; // surprises, not in the list
+const EXTRA={hunt:'Catch of the Day',dolphin:'So Long, and Thanks',turtle:'Slow and Steady',shark:'Bigger Boat',hghast:'Stay Hydrated!',sky4:'Room For Four',trial:'Minecraft: Trial Edition',vault:'Under Lock and Key',wind:'Who Needs Rockets?',mace:'Over-Overkill',lect:'Dear Diary',banner:'Under One Flag',lead:'Come Along',scaf:'High Works',paint:'A Real Masterpiece',stand:'Well Dressed',name:'Hello, My Name Is',jungle:'Welcome to the Jungle',cherry:'In Full Bloom',bamboo:'Grows Like a Weed',parrot:'Pretty Polly',shoulder:'Shoulder to Lean On',jtemple:'Lost Temple',geode:'Crystal Clear',lrod:'Surge Protector',spy:'Is It a Bird?',sculk:'Did You Hear That?',ancient:'Sneak 100',deep:'It Was Worth It',warden:'Oh No',scrape:'Wax Off',cake:'The Lie',honey:'Bee Our Guest',cat:'A Complete Catalogue',compost:'Waste Not',camp:'Campfire Song',milk:'Got Milk?',egg:'Which Came First?',observe:'It Saw That',compare:'Full House',breed:'The Parrots and the Bats',map:'Cartographer',dog:'Best Friends Forever',horse:'Saddle Up',power:'Power On',rail:'On A Rail',fish:'Fishy Business',city:'The City at the End of the Game',wings:'Sky\'s the Limit',fort:'A Terrible Fortress',potion:'Local Brewery',shield:'Not Today, Thank You',ghast:'Return to Sender',anvil:'Good as New',fireres:'Hot Stuff',mine:'Lost Tracks',temple:'Tomb Raider',wreck:'Sunken Treasure',trident:'A Throwaway Joke',wither:'Withering Heights',beacon:'Bring Home the Beacon',bolt:'Very Very Frightening',dye:'A Sheep of Another Colour',hopper:'It Sorts Itself Out',note:'Play It Again',debris:'Hidden in the Depths',netherite:'Cover Me in Debris',box:'Moving House',totem:'Postmortal',raid:'Hero of the Village',captain:'Voluntary Exile',xbow:'Ol\' Betsy',slime:'Sticky Situation',witch:'Bubble, Bubble',juke:'Sound of Music',frame:'On Display',nforest:'Hot Tourist Destinations',barter:'Oh Shiny',strider:'This Boat Has Legs'}; // surprises, not in the list
 // every goal with a picture and how to get it; the screen on L shows them
 const GSHOW=[['FIRST STEPS',GOALS.map(g=>[g[0],{wood:LOG,table:CRAFT,pick:TOOL0,stone:TOOL0+1,furn:FURN,iron:IRONI,ipick:TOOL0+2,village:HAY,trade:EMERALD,gem:GEM,ench:ENCHT,rod:ROD}[g[0]],g[2]])],
   ['FARM AND ANIMALS',[['breed',WHEATI,'feed two animals of a kind their favourite food'],['dog',BONE,'tame a wolf with bones'],['horse',SADDLE,'tame a horse and put a saddle on it'],['dye',DYE+4,'dye a sheep'],['fish',FROD,'catch a fish with a rod']]],
@@ -10975,7 +11273,7 @@ const GSHOW=[['FIRST STEPS',GOALS.map(g=>[g[0],{wood:LOG,table:CRAFT,pick:TOOL0,
   ['THE DEEP',[['geode',SHARD,'find a hollow ball of amethyst inside the rock'],['spy',SPYGL,'look at an animal or a friend far away through a spyglass (copper, amethyst)'],['lrod',LROD,'see lightning strike a copper lightning rod'],['scrape',COPB+3,'scrape green copper clean with an axe'],['sculk',SENS,'let a sculk sensor hear you'],['ancient',DSBR,'find the ancient city: a ladder in a ring of dark bricks up in the hills'],['deep',ECHO,'open a chest in the ancient city'],['warden',SCULK,'meet the Warden. Then run']]],
   ['GARDEN AND KITCHEN',[['cake',CAKE,'bake a cake (milk, sugar, egg, wheat) and eat a slice'],['milk',MILK,'milk a cow with a bucket'],['egg',EGG,'hatch a chick from a thrown egg'],['honey',HONEY,'get honey from a full bee nest: bottle or shears, with a campfire below'],['cat',FISH,'tame a village cat with raw fish'],['compost',COMP,'fill a composter with plants for bone meal'],['camp',CAMP,'cook something on a campfire']]],
   ['WORKSHOP',[['observe',OBSV+4,'let an observer notice a change'],['compare',CMPR,'let a comparator look into a chest'],['power',LEVER+8,'switch something on with redstone'],['rail',RAIL,'ride a minecart'],['hopper',HOPPER,'let a hopper move things for you'],['note',NOTE,'play a note block'],['anvil',ANVIL,'mend something on an anvil'],['potion',BREW,'brew a potion'],['shield',SHIELD,'stop a hit with a shield (sneak)'],['map',MAPI,'open the world map (M)']]],
-  ['BIG FISH',[['hunt',SPEARG,'catch a tuna, a grouper or a swordfish with a spear gun (sticks, string, iron), then cook it'],['shark',STOOTH,'beat a shark. It only comes when you swim close to it, or carry raw fish']]],
+  ['BIG FISH',[['hunt',SPEARG,'catch a tuna, a grouper or a swordfish with a spear gun (sticks, string, iron), then cook it'],['shark',STOOTH,'beat a shark. It only comes when you swim close to it, or carry raw fish'],['dolphin',FISH,'give a dolphin raw fish and follow it: it knows where something lies in the sea'],['turtle',SEAG,'give a sea turtle sea grass or kelp. They rest on the beaches; two that were fed get a young one']]],
   ['RUINS AND TREASURE',[['mine',PRAIL,'open a chest in an abandoned mine'],['temple',CHIS,'open a chest under a desert temple'],['wreck',TRIDENT,'open a chest in a shipwreck. They are very rare'],['trident',TRIDENT,'hit something with a thrown trident (from a shipwreck)'],['bolt',WIRE,'get struck by lightning']]],
   ['SWAMPS AND MUSIC',[['slime',SLIMEI,'get a slimeball: slimes come out at night in swamps'],['witch',POT+9,'beat a witch; some live in huts in the swamp'],['juke',JUKE,'play a music disc (from treasure chests) in a jukebox'],['frame',FRAME,'put something into an item frame']]],
   ['VILLAGE UNDER ATTACK',[['captain',XBOW,'beat a pillager captain (the one with the banner)'],['xbow',XBOW,'hit something with a crossbow'],['raid',EMERALD,'win a raid: beat a captain, then walk into a village'],['totem',TOTEM,'let a totem save you from death']]],
@@ -11358,7 +11656,7 @@ if(isTouch){
   click('bMap',()=>{if(!playing||invOpen)return;closeGoals();mapOpen?closeMap():openMap();});
   click('bGoal',()=>{if(!playing||invOpen)return;closeMap();goalsOpen?closeGoals():openGoals();});
   click('bChat',()=>{if(!playing||invOpen)return;closeMap();closeGoals();cmdOpen?closeCmd():openChat();});
-  click('bMenu',()=>{if(!playing||invOpen)return;if(cmdOpen)closeCmd();playing=false;keys={};mineHeld=placeHeld=false;showOverlay();});
+  const pauseMenu=()=>{if(!playing||invOpen)return;if(cmdOpen)closeCmd();playing=false;keys={};mineHeld=placeHeld=false;showOverlay();};click('bMenu',pauseMenu);
   $('goalP').style.pointerEvents='auto';$('goalP').addEventListener('click',closeGoals);
   $('cmdgo').addEventListener('click',e=>{e.stopPropagation();cmdSend();});$('cmdx').addEventListener('click',e=>{e.stopPropagation();closeCmd();});
   document.addEventListener('touchstart',e=>{if(!chatMode||e.target.closest('.crow,.qb,#cmdhint'))return;e.preventDefault();e.stopPropagation();closeCmd();},{capture:true,passive:false}); // a tap beside it closes it
@@ -11405,7 +11703,14 @@ if(isTouch){
   const goFull=()=>{if(!canFull||full())return;try{const r=root.requestFullscreen?root.requestFullscreen({navigationUI:'hide'}):root.webkitRequestFullscreen();if(r&&r.then)r.then(sideways,()=>{});}catch(e){}};
   const sideways=()=>{try{const r=(page.defaultView||window).screen.orientation.lock('landscape');if(r&&r.catch)r.catch(()=>{});}catch(e){}};
   let lamp=null;const awake=async()=>{try{if(navigator.wakeLock&&!document.hidden&&(!lamp||lamp.released))lamp=await navigator.wakeLock.request('screen');}catch(e){}};
-  onTouchPlay=()=>{if(wantFull)goFull();awake();SND.tone({f:200,dur:0.02,vol:0.0002});}; // iPhones allow sound only from a touch on
+  const alive=()=>keep('alive',started&&!document.hidden?String(Date.now()):'0');setInterval(alive,4000);
+  document.addEventListener('visibilitychange',alive);for(const w of new Set([window,page.defaultView]))w.addEventListener('pagehide',()=>keep('alive','0'));
+  if(CRASHED)setTimeout(()=>toast('The phone closed the game last time. It sees a little less far now, that needs less memory'),2500);
+  // Back, also by a thumb that slides in from the edge of the screen: opens the menu, and only from there leaves the game.
+  const W=page.defaultView||window,guard=()=>{try{if(playing&&!(W.history.state&&W.history.state.game))W.history.pushState({game:1},'');}catch(e){}};
+  document.addEventListener('touchend',guard,{capture:true,passive:true});
+  W.addEventListener('popstate',()=>{if(invOpen)closeInventory();else if(mapOpen)closeMap();else if(chatMode)closeCmd();else if(goalsOpen)closeGoals();else if(playing)pauseMenu();});
+  onTouchPlay=()=>{guard();if(wantFull)goFull();awake();SND.tone({f:200,dur:0.02,vol:0.0002});}; // iPhones allow sound only from a touch on
   document.addEventListener('visibilitychange',()=>{if(!document.hidden&&started)awake();});
   const helpText=()=>document.querySelector('#helpP .ctl').innerHTML=[['Left thumb','walk &middot; push far up to run'],['Drag','look around, also on the buttons'],...(crossMode?[[PX.of('dig')+' '+PX.of('put'),'dig and hit &middot; use, place, open, all at the cross']]:[['Tap','use, place, open, hit a monster'],['Hold','dig there &middot; eat, drink, draw a bow']]),
     [PX.of('up')+' '+PX.of('sneak'),'jump, swim or fly up &middot; sneak, go down'],[PX.of('up')+' twice','fly, in creative mode'],[PX.of('dots')+' '+PX.of('run'),'your things and crafting &middot; run'],['Item bar','tap: choose &middot; hold: throw one away'],['In a chest','tap: take, put &middot; hold: half or one &middot; twice: move over']].map(([a,b])=>'<div><kbd>'+a+'</kbd></div><div>'+b+'</div>').join('');
@@ -11574,6 +11879,7 @@ if(isTouch){RD=4;FAR=384;}else if((navigator.hardwareConcurrency||4)<6){RD=6;FAR
 try{const o=JSON.parse(localStorage.getItem(OPTKEY))||{};
   if(o.v===2&&o.rd>=2&&o.rd<=16){RD=o.rd|0;FAR=FARS.includes(o.far)?o.far:FAR;}else if(o.rd>=2&&o.rd<4){RD=o.rd|0;FAR=0;} // somebody with a slow computer
   if(o.sens>=0.4&&o.sens<=3)mouseSens=0.0023*o.sens;}catch(e){}
+if(LEAN){RD=Math.min(RD,3);FAR=Math.min(FAR,256);}
 const CHOSEN={rd:RD,far:FAR}; // what the player set; a slow computer may be using less at the moment
 function saveOptions(){try{localStorage.setItem(OPTKEY,JSON.stringify({v:2,rd:CHOSEN.rd,far:CHOSEN.far,sens:mouseSens/0.0023}));}catch(e){}}
 (function(){
@@ -11683,6 +11989,14 @@ function lakeBoat(s){ // on the lake of the mountain a boat lies ready, unless t
   const near=k=>Math.hypot(k.x-s.x,k.z-s.z)<30;if(KAYAKS.some(near)||[...REM.values()].some(r=>r.dim===0&&[...r.ents.values()].some(e=>e.kind==='kayak'&&near(e))))return;
   for(let d=3;d<16;d++){const x=s.x-Math.sin(s.look)*d,z=s.z-Math.cos(s.look)*d;for(let y=Math.floor(s.y)+2;y>s.y-6;y--)if(isWaterAny(getBlock(Math.floor(x),y,Math.floor(z)))){if(!bodyHits(x,y+0.9,z,0.6,0.5)&&isWaterAny(getBlock(Math.floor(x-Math.sin(s.look)*2),y,Math.floor(z-Math.cos(s.look)*2)))){spawnKayak(x,(waterSurfY(x,y+0.5,z)||y+0.8)-0.14,z,s.look);return;}break;}}
 }
+function portBoats(){ // two rowing boats lie in the boathouse of the harbour. One of us sees to it, when there is none about
+  if(window.PLAIN||DIM!==0||dead||!playing||!near(P.x,P.z,1e9)||Math.hypot(P.x-PORT.x,P.z-PORT.z)>70)return;
+  const by=(k,r)=>Math.hypot(k.x-4062,k.z-958)<r,l=[...REM.values()].filter(r=>r.dim===0);if(l.some(r=>r.id<MYID&&Math.hypot(r.x-PORT.x,r.z-PORT.z)<70)||KAYAKS.length>5)return;
+  const c=chunks.get(ckey(4062>>4,958>>4));if(!c||!c.built||!isWaterAny(getBlock(4062,SEA,958)))return;
+  if(KAYAKS.some(k=>by(k,45))||l.some(r=>[...r.ents.values()].some(e=>e.kind==='kayak'&&by(e,45))))return;
+  for(const z of [956.9,960.1])spawnKayak(4062.5,(waterSurfY(4062,SEA+0.5,Math.floor(z))||SEA+0.88)-0.14,z,-Math.PI/2);
+}
+setInterval(portBoats,4000);
 function tpCommand(p){
   const rest=p.slice(1).join(' ').trim(),q=rest.toLowerCase(),[x,y,z]=p.slice(1).map(parseFloat);
   if(dead)return;
@@ -12100,7 +12414,7 @@ function updateEnv(dt){
   if(hasShield())for(const m of shieldMesh.children)m.material.color.copy(m.userData.c).multiplyScalar(light);
   entMat.color.setScalar(light);
   cloudMat.opacity=0.25+0.5*light;
-  for(const mm of mobMatList)mm.color.copy(mm.userData.base).multiplyScalar(light);
+  mobMat.color.setScalar(light);slimeMat.color.setScalar(light);
   const th=(tday-0.25)*Math.PI*2;
   const sdx=Math.sin(th),sdy=Math.cos(th);
   sun.position.set(camera.position.x+sdx*430,camera.position.y+sdy*430,camera.position.z-130);
@@ -12205,10 +12519,24 @@ function initialBuild(){
 let last=performance.now();
 // Slow graphics: lower the resolution step by step, and go back if that does not help (then the processor is the limit).
 let farLow=0,resOff=false,resWait=16,resLow=0,resFrom=0,resPrev=0;
+// A phone gets hot from pictures nobody needs: 20 a second in the menus, 30 while nothing moves and no finger is down, else 60 (battery saver: 30).
+let fingers=0,busyAt=0,slowed=false;const seenAt=new THREE.Vector3();let seenYaw=0,seenPit=0;
+if(isTouch)for(const ev of ['touchstart','touchmove','touchend','touchcancel'])document.addEventListener(ev,e=>{fingers=e.touches.length;busyAt=performance.now();},{capture:true,passive:true});
+function pace(now){ // the shortest time between two pictures, ms
+  const p=camera.position;if(Math.abs(p.x-seenAt.x)+Math.abs(p.y-seenAt.y)+Math.abs(p.z-seenAt.z)>0.03||Math.abs(yaw-seenYaw)+Math.abs(pitch-seenPit)>0.004)busyAt=now;
+  seenAt.copy(p);seenYaw=yaw;seenPit=pitch;
+  if(!playing&&!invOpen)return 43;
+  if(saver||invOpen||cmdOpen||(!fingers&&now-busyAt>2500))return 26;
+  return 10.5; // 120 a second: every second one is enough
+}
+let paceT=0;
+function setSaver(v){saver=v;keep('saver',v?'1':'0');$('batBtn').querySelector('b').textContent=v?'ON':'OFF';renderer.setPixelRatio(sharp());resOff=false;resPrev=0;resLow=0;resWait=6;}
+$('batBtn').querySelector('b').textContent=saver?'ON':'OFF';$('batBtn').addEventListener('click',e=>{e.stopPropagation();setSaver(!saver);});
 function tuneRes(){
-  if(!playing||document.hidden){resLow=0;return;}
+  const s=slowed;slowed=false;
+  if(!playing||document.hidden||s){resLow=0;return;} // fewer pictures on purpose say nothing
   if(resOff||renderer.getPixelRatio()<=0.65){ // still slow: see less far, this visit only
-    farLow=fps<28&&!queue.length?farLow+1:0;
+    farLow=fps<(saver?22:28)&&!queue.length?farLow+1:0;
     if(farLow>=8){farLow=0;if(FAR>512)FAR=512;else if(RD>4)RD=Math.max(4,RD-2);else if(FAR>256)FAR=256;}
     if(resOff)return;
   }
@@ -12218,13 +12546,13 @@ function tuneRes(){
     if(fps<resFrom*1.1){renderer.setPixelRatio(resPrev);resPrev=0;resOff=true;return;}
     resPrev=0;
   }
-  resLow=fps<(isTouch?50:40)?resLow+1:0;
+  resLow=fps<(saver?25:isTouch?50:40)?resLow+1:0;
   if(resLow>=4&&pr>0.65){resLow=0;resFrom=fps;resPrev=pr;renderer.setPixelRatio(Math.max(0.65,pr*0.78));resWait=3;}
 }
 function loop(at){
   requestAnimationFrame(loop);
   const now=at>0?at:performance.now(); // the time of the picture, not of this line: steps of the same size look smooth
-  if(isTouch&&now-last<10.5)return; // a phone with 120 pictures a second gets hot: every second one is enough
+  if(isTouch){if(now-last<paceT)return;paceT=pace(now);if(paceT>(saver?30:20))slowed=true;}
   let dt=Math.max(0,now-last)/1000;
   last=now;
   if(dt>0.05)dt=0.05;
@@ -12292,9 +12620,11 @@ function loop(at){
   updateWeather(dt);
   updateHighlight();
   modHook('frame',dt);
+  if(!mapOpen||shotFlag){ // the map covers everything
   renderer.clear();
   renderer.render(scene,camera);
   renderer.clearDepth();
+  }
   if(!third&&!(riding&&riding.oar)&&!mapOpen&&!modHook('seated'))renderer.render(handScene,handCam);
   if(shotFlag){
     shotFlag=false;
@@ -12549,7 +12879,7 @@ const carry=t=>Number.isInteger(t)&&t>0&&!!TILES[t]&&(t<512||t>=CANE); // may li
 const MOBKINDS=new Set(Object.keys(MODEL));
 function makeGhost(kind,fl){
   if(MOBKINDS.has(kind)){
-    const b=MODEL[kind](),baby=!!(fl&1);
+    const b=pack(MODEL[kind]()),baby=!!(fl&1);
     return {mob:true,...b,base:baby?0.55:b.base||1,baby,w:baby?b.w*0.6:b.w,h:baby?b.h*0.58:b.h};
   }
   const g=new THREE.Group();
@@ -12626,6 +12956,7 @@ function updateGhosts(dt){
       if(g.arrow)g.group.children[0].rotation.x=-g.fl;
       if(g.tilt)g.group.rotation.x=g.fl;
       if(g.line)bobLine(g.line,r.x-Math.cos(r.yaw)*-0.35-Math.sin(r.yaw)*0.6-g.x,r.y+1.5-g.y,r.z-Math.sin(r.yaw)*0.35-Math.cos(r.yaw)*0.6-g.z);
+      if(g.kind==='dolphin')dolSplash(g,dt);
       if(SEAKIND.has(g.kind)){seaLook(g,g.age);if(g.bend)g.group.rotation.x+=(Math.atan2((g.ty-g.y)*9,Math.max(1,sp))*0.7-g.group.rotation.x)*Math.min(1,dt*4);}
       if(g.item){
         g.group.rotation.y=g.age*1.8;
@@ -12636,7 +12967,7 @@ function updateGhosts(dt){
 }
 const ghostMobs=()=>{const a=[];for(const r of REM.values())if(r.dim===DIM)for(const g of r.ents.values())if(g.mob)a.push(g);return a;};
 const visiblePlayers=()=>[...REM.values()].filter(r=>r.dim===DIM&&r.active&&!r.dead);
-const EXTRAS=new Set(['hghast','breeze','warden','pillager','vindic','evoker','ravager','guardian','wither','villager','golem','fish','tuna','grouper','swordf','shark','squid','shulker','bee','cat','parrot']); // do not count towards the crowd
+const EXTRAS=new Set(['hghast','breeze','warden','pillager','vindic','evoker','ravager','guardian','wither','villager','golem','fish','tuna','grouper','swordf','shark','dolphin','turtle','squid','shulker','bee','cat','parrot']); // do not count towards the crowd
 const mobCrowd=()=>MOBS.filter(m=>!m.keep&&!EXTRAS.has(m.kind)).length+ghostMobs().filter(g=>!EXTRAS.has(g.kind)&&!isPet(g)&&near(g.x,g.z,70)).length;
 function hitRemote(e,a,fx,npc){ // npc: a mob did it, no player
   if(e.isPlayer){NET.event({t:'hurt',to:e.id,a,x:fx?fx.x:P.x,z:fx?fx.z:P.z,by:1});flashMob(e.group);}
@@ -12796,6 +13127,7 @@ function onEvent(id,m){
   else if(m.t==='totem'){if(fin(m.x,m.y,m.z)&&near(m.x,m.z,90)&&Math.abs(m.y)<1000)totemFx(m.x,m.y,m.z);}
   else if(m.t==='zap'){if(fin(m.x,m.z)&&DIM===0&&stormNow()&&near(m.x,m.z,160)&&BOLTS.length<6)strikeAt(Math.floor(m.x),Math.floor(m.z));}
   else if(m.t==='note'){if(Array.isArray(m.l))for(const q of m.l.slice(0,40))if(Array.isArray(q)&&fin(...q)&&q.length===6&&near(q[0],q[2],64)&&Math.abs(q[1])<1000&&q[3]>=0&&q[3]<25&&q[5]>=0&&q[5]<2000)sounds(q[0],q[1],q[2],q[3],q[4],q[5]/1000);}
+  else if(m.t==='dolph'){if(m.s===1){if(near(r?r.x:P.x,r?r.z:P.z,200))goalDone('dolphin');}else if(r&&Number.isInteger(m.i)){const o=MOBS.find(o=>o.nid===m.i);if(o&&isDol(o)&&!o.dead&&Math.hypot(o.x-r.x,o.z-r.z)<14)feedDolphin(o,id);}}
   else if(m.t==='splash'){if(fin(m.x,m.y,m.z)&&POTIONS[m.k]&&near(m.x,m.z,90)&&Math.abs(m.y)<1000)splashAt(m.x,m.y,m.z,m.k,m.e&7,{id,x:m.x,z:m.z});}
   else if(m.t==='ball'){const q=m.q;if(Array.isArray(q)&&(q.length===6||q.length===7)&&fin(...q)&&near(q[0],q[2],60)&&Math.abs(q[1])<1000&&PROJ.filter(p=>p.ball).length<8)shootBall(...q);}
   else if(m.t==='shark'){SND.tone({f:62,dur:0.5,vol:0.26,type:'triangle'});SND.tone({f:66,dur:0.7,vol:0.26,type:'triangle',at:0.55});}
@@ -12893,9 +13225,7 @@ function openLook(){
     const v=lookView;if(!v||!v.on)return;requestAnimationFrame(tick);
     if(v.code!==myLook){if(v.r){v.sc.remove(v.r.group);dropTree(v.r.group);}v.r={phase:v.r?v.r.phase:0,swing:0,x:0,y:0,z:0,yaw:0,pitch:0,...buildAvatar(myLook)};v.sc.add(v.r.group);v.code=myLook;}
     if(!v.drag)v.a+=0.008;v.r.yaw=v.a;poseAvatar(v.r,1.6,1/60);
-    const was=[];v.r.group.traverse(o=>{if(o.isMesh)for(const m of o.material)was.push([m,m.color.getHex()]);});
-    for(const [m] of was)m.color.copy(m.userData.base); // as in daylight, whatever time it is in the world
-    v.rd.render(v.sc,v.cam);for(let i=was.length;i--;)was[i][0].color.setHex(was[i][1]);
+    const was=mobMat.color.r;mobMat.color.setScalar(1);v.rd.render(v.sc,v.cam);mobMat.color.setScalar(was); // as in daylight, whatever time it is in the world
   };
   tick();
 }
