@@ -11538,7 +11538,7 @@ function grabMouse(tries=6){
 }
 function startPlay(){
   if(!booted||dead||win||invOpen)return;
-  if(!started){started=true;netSendPos(true);if(navigator.storage&&navigator.storage.persist&&!/firefox/i.test(navigator.userAgent))navigator.storage.persist().catch(()=>0);} // please do not throw away what is kept here (Firefox would ask the player)
+  if(!started){started=true;startT=performance.now();netSendPos(true);if(navigator.storage&&navigator.storage.persist&&!/firefox/i.test(navigator.userAgent))navigator.storage.persist().catch(()=>0);} // please do not throw away what is kept here (Firefox would ask the player)
   if(isTouch){playing=true;hideOverlay();onTouchPlay();return;}
   grabMouse();
   setTimeout(()=>{
@@ -13339,11 +13339,11 @@ function mirrorDragon(D,dt){
 
 // ---- sending ----
 let posLast='',posSent=0,entAt=0,entMany=false,netRan=0;const MV={x:0,y:0,z:0,ox:0,oy:0,oz:0}; // MV: how fast I really move
-const VER=21;let verTold=false; // goes up with every round that adds blocks or items
+const VER=21;let verTold=false,startT=0; // goes up with every round that adds blocks or items
 function tellNew(){if(verTold)return;verTold=true;toast('There is a newer Blockcraft. Reload the page to get it');chatLine(null,'There is a newer Blockcraft. Please reload the page');}
 window.addEventListener('newversion',e=>{ // from index.html: the new version is already on this computer
   let k='blockcraft.new',had;try{had=sessionStorage.getItem(k);sessionStorage.setItem(k,e.detail);}catch(x){}
-  if(!started&&had!==e.detail)location.reload();else tellNew();
+  if((!started||performance.now()-startT<25000)&&had!==e.detail)location.reload();else tellNew(); // also for somebody who has only just clicked play
 });
 function netSendPos(force){
   if(!NET||!started)return;

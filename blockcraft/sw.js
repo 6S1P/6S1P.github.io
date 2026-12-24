@@ -8,8 +8,8 @@ self.addEventListener('fetch',e=>{
   e.respondWith((async()=>{
     const net=fetch(e.request),had=await caches.match(HOME,{cacheName:'blockcraft'}).catch(()=>null);
     if(!had)return net;
-    net.catch(()=>0);
-    try{return await Promise.race([net.then(r=>{if(!r.ok)throw 0;return r;}),new Promise((_,no)=>setTimeout(no,WAIT))]);}
+    net.catch(()=>0);const built=async r=>+((/BUILT=(\d+);/.exec(await r.clone().text())||[])[1]||0);
+    try{return await Promise.race([net.then(async r=>{if(!r.ok||await built(r)<await built(had))throw 0;return r;}),new Promise((_,no)=>setTimeout(no,WAIT))]);}
     catch(x){return had;}
   })());
 });

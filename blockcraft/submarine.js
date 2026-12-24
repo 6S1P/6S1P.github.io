@@ -1122,8 +1122,8 @@ function drawWeapons(g,w,h,s){
   const T=steered();for(const t of TORPS){const [x,y]=at(t.x,t.z);dot(x,y,t===T?1:0,t.n===s.n?t===T?'#7cff8a':'#3fae58':'#ff3a2a');if(t===T){for(let i=2;i<6;i++){const q=at(t.x-Math.sin(t.a)*WB*i*1.4,t.z-Math.cos(t.a)*WB*i*1.4);dot(q[0],q[1],0,'#3fae58');}if(t.aim){const q=at(...t.aim);g.fillStyle='#ffffff';const X=Math.round(q[0]),Y=Math.round(q[1]);g.fillRect(X-2,Y,5,1);g.fillRect(X,Y-2,1,5);}}}
   g.fillStyle='#ffe0a0';g.fillRect(31,29,2,6);g.fillRect(30,31,4,2);
   write(g,'TUBES',67,2,1,'#c08a4a');for(let i=0;i<3;i++){g.fillStyle=loaded(s,i)?'#e0402c':inTube(s,i)||s.tubes[i].to?'#3a78ff':'#3a2a1c';g.fillRect(67+i*10,9,8,7);write(g,i+1,69+i*10+0.5,10,1,loaded(s,i)?'#ffffff':'#8a6a48');}
-  write(g,'RACK '+s.torp,67,18,1,'#ffb84a');write(g,'NOISE',67,25,1,'#c08a4a');const nz=loud(s);g.fillStyle='#3a2a1c';g.fillRect(67,31,28,2);g.fillStyle=nz>0.6?'#ff5a3c':'#7ad0e8';g.fillRect(67,31,Math.round(28*nz),2);
-  write(g,T?Math.round(Math.hypot(T.x-s.x,T.z-s.z))+'M':'250M',67,34,1,T?'#7cff8a':'#6a4a2c');
+  write(g,'RACK '+s.torp,67,18,1,'#ffb84a');write(g,'NOISE',67,25,1,'#c08a4a');write(g,'DEPTH',67,35,1,'#c08a4a');const nz=loud(s);g.fillStyle='#3a2a1c';g.fillRect(67,31,28,2);g.fillStyle=nz>0.6?'#ff5a3c':'#7ad0e8';g.fillRect(67,31,Math.round(28*nz),2);
+  if(T)write(g,Math.round(Math.hypot(T.x-s.x,T.z-s.z))+'M',1,2,1,'#7cff8a'); // how far away it is, in the corner of the picture
   {const y=ord&&ord.y!==null?ord.y:T?T.y0:s.y+2.5,c=ord&&ord.y!==null?'#ffd84a':'#9a7a4a';g.fillStyle=c;g.fillRect(68,41,1,1);g.fillRect(67,42,3,1);g.fillRect(67,44,3,1);g.fillRect(68,45,1,1);write(g,depthAt(y)+'M',72,41,1,c);} // the depth of the torpedo: yellow once it is set by hand
   g.fillStyle=s.load&&!sunk(s)?'#c8281c':'#3a2018';g.fillRect(FIREB[0],FIREB[1],FIREB[2]-FIREB[0]+1,FIREB[3]-FIREB[1]+1);write(g,'FIRE',81,54,1,s.load?'#ffffff':'#7a5a44',1);
 }
@@ -1285,7 +1285,7 @@ function standUp(){const q=SEATS[me.st];if(!q)return;if(me.st===7)G.setYaw(G.yaw
 function sit(s,st=1){
   if(crew(s).some(r=>r.j.st===st)){G.toast(st===1?'Somebody else steers':st===7?'Somebody is at the chart':st===16?'Somebody is at the periscope':isBed(st)?'Somebody lies there':st===17?'Somebody is at the weapons':'Somebody sits there');return;}
   const q=SEATS[st];if(st===7){me.cur={x:CW/2,y:CH/2};me.kind=me.kind||1;readMarks();}glide(()=>{me.st=st;[me.x,me.y,me.z]=q.p;});me.tube=undefined;seatT=0.4;G.setYaw(st===16?G.yaw:s.yaw+q.yaw,q.pitch);me.zm=0;delete G.keys.ShiftLeft;delete G.keys.ShiftRight;touchShow(true,st===1||st===7);SND.tone({f:340,dur:0.12,vol:0.2,type:'triangle',slide:1.3});
-  if(st===17)G.toast(G.touch?'FIRE sends a torpedo. Tap the picture or use the stick to steer it':'SPACE fires. Click the picture or press A / D to steer the torpedo. SHIFT stands up');else if(st!==7&&st!==16)G.toast(st!==1?(G.touch?isBed(st)&&!G.dayOnly?PX.c.up+' sleeps until morning, '+PX.c.x+' stands up':PX.c.x+' stands up':isBed(st)&&!G.dayOnly?'SHIFT stands up, SPACE sleeps until morning':'SHIFT stands up'):G.touch?'Stick: engine and turning   '+PX.c.fly+' '+PX.c.dive+' up, down   '+PX.c.x+' stands up':'W / S engine, A / D turn, SPACE up, C down, SHIFT stands up');G.sendPos(true);
+  if(st===17)G.toast(G.touch?'FIRE sends a torpedo. Stick up and down: its depth. Left and right: turn it':'SPACE fires. W / S: depth of the torpedo. A / D or a click: turn it. SHIFT stands up');else if(st!==7&&st!==16)G.toast(st!==1?(G.touch?isBed(st)&&!G.dayOnly?PX.c.up+' sleeps until morning, '+PX.c.x+' stands up':PX.c.x+' stands up':isBed(st)&&!G.dayOnly?'SHIFT stands up, SPACE sleeps until morning':'SHIFT stands up'):G.touch?'Stick: engine and turning   '+PX.c.fly+' '+PX.c.dive+' up, down   '+PX.c.x+' stands up':'W / S engine, A / D turn, SPACE up, C down, SHIFT stands up');G.sendPos(true);
 }
 
 // ---- in the water beside it: the hull is solid, and its deck can be climbed ----
