@@ -1,7 +1,7 @@
 // ============================================================================
 // [CORE]  world data, generation, meshing, raycast  (pure JS, no DOM/THREE)
 // ============================================================================
-const CH=16, WH=400, SEA=144, SNOWLINE=314, ROCKLINE=266, NCEIL=64;
+const CH=16, WH=400, YB=-512, SEA=144, SNOWLINE=314, ROCKLINE=266, NCEIL=64;
 const AIR=0,GRASS=1,DIRT=2,STONE=3,SAND=4,LOG=5,LEAVES=6,WATER=7,PLANKS=8,
       COBBLE=9,GLASS=10,BRICK=11,BEDROCK=12,SNOW=13,
       SANDSTONE=14,STONEBRICK=15,MOSSY=16,GRAVEL=17,OBSIDIAN=18,IRONBLK=19,
@@ -835,7 +835,7 @@ function explodeData(cx,cy,cz,r){
     if(d2>r*r)continue;
     if(d2>(r-0.8)*(r-0.8)&&hash3(bx+dx,by+dy+537,bz+dz)<0.45)continue;
     const x=bx+dx,y=by+dy,z=bz+dz;
-    if(y<1||y>=WH)continue;
+    if(y<=LOW()||y>=WH)continue;
     const b=getBlock(x,y,z);
     if(b===AIR)continue;
     if(b===BEDROCK||b===OBSIDIAN||b===ENDFRAME||b===ENDFRAMEEYE||b===ENDPORTAL||b===DEBRIS||b===NBLK||b===ECHEST||b===REIN||isTsp(b)||b===VAULT||(b===PORTAL&&DIM===2))continue;
@@ -854,22 +854,65 @@ function explodeData(cx,cy,cz,r){
 const hCache=new Map(),rawHCache=new Map(),lowCache=new Map();let MEMO=60000; // so many columns are remembered; fewer on a phone
 const cl01=v=>v<0?0:v>1?1:v,smooth=(a,b,v)=>{v=cl01((v-a)/(b-a));return v*v*(3-2*v);};
 const COAST=0.00033; // so much the shore noise changes per block: turns it into a distance
-function shoreAt(wx,wz){return fbm(wx+9137.5,wz-4451.2,3,0.00021)+noise2(wx*0.0031+3.3,wz*0.0031-8.1)*0.03+noise2(wx*0.0093-5.1,wz*0.0093+1.7)*0.009+0.015;}
+function shoreAt(wx,wz){const s=fbm(wx+9137.5,wz-4451.2,3,0.00021)+noise2(wx*0.0031+3.3,wz*0.0031-8.1)*0.03+noise2(wx*0.0093-5.1,wz*0.0093+1.7)*0.009+0.015;return wx<4320?s:s-oceanAt(wx,wz);}
+function oceanAt(x,z){ // the great ocean east of the harbour: here the land sinks away, only its highest parts stay as islands. West of 4320 nothing changes, people live there
+  const e=Math.hypot((x-10400)/7000,(z-1700)/6200)+noise2(x*0.00041+8.2,z*0.00041-5.5)*0.2;return e>1.1?0:0.3*smooth(1.1,0.72,e)*smooth(4320,5500,x);
+}
 const ridgeAt=(x,z)=>Math.abs(fbm(x+9191.3,z-3737.9,2,0.00042))/0.05; // the great ridge through the deep sea, where the floor is young: 0 in the rift, 1 at its foot
-function seaDepth(d,x,z){ // d blocks from the coast (about): beach, shelf, two steps down (here a slope, there a cliff), canyons, deep floor, trenches and a ridge
+// Canyons: long winding valleys in the floor of the deep sea, wide enough for a submarine to turn round in, and they run into each other.
+// Two slow noises draw them, where they are 0. The slope of the noise tells how many blocks away that is.
+const CFLOOR=66,axis=(x,z,a,b)=>{const n=fbm(x+a,z+b,2,0.00031);if(Math.abs(n)>0.13)return 1e4;const g=Math.hypot(fbm(x+a+24,z+b,2,0.00031)-n,fbm(x+a,z+b+24,2,0.00031)-n)/24;return Math.abs(n)/Math.max(g,0.00022);};
+const GULLY=[[4300,939],[4420,930],[4540,985],[4680,960],[4800,1045],[4950,1080],[5080,1010],[5240,1020],[5400,1120],[5560,1110],[5720,1010],[5900,1030],[6080,1140],[6280,1130],[6470,1210],[6660,1200],[6900,1080]]; // one begins at the way out of the harbour
+function gullyAt(x,z){ // [blocks from its middle, how far along it, 0 to 1]
+  if(x<4240||x>7060||z<760||z>1400)return null;let best=null,bd=170,run=0;
+  for(let i=1;i<GULLY.length;i++){const [a,b]=GULLY[i-1],[c,d]=GULLY[i],l=Math.hypot(c-a,d-b),t=cl01(((x-a)*(c-a)+(z-b)*(d-b))/l/l),D=Math.hypot(x-a-(c-a)*t,z-b-(d-b)*t);if(D<bd){bd=D;best=(run+t*l)/2020;}run+=l;}
+  return best===null?null:[bd,Math.min(1,best)];
+}
+function canyonDist(x,z){const a=x+noise2(x*0.0037+1.9,z*0.0037)*85+noise2(x*0.011,z*0.011+7.7)*20,b=z+noise2(x*0.0037,z*0.0037-8.3)*85+noise2(x*0.011-5.5,z*0.011)*20;return Math.min(axis(a,b,1511.1,-2903.3),axis(a,b,-7207.7,5303.9));} // bent, so that no two bends are the same
+function canyonCut(e,x,z,flat){ // how much deeper it is here because of a canyon
+  let o=0;const w=noise2(x*0.017+2.2,z*0.017-6.1)*9+noise2(x*0.05,z*0.05+3.3)*3-Math.max(0,noise2(x*0.0021+6.6,z*0.0021)*70)-6,step=cl01(0.5+noise2(x*0.008-3.1,z*0.008)*1.6),side=t=>{t=cl01(t);const s=t*4,f=Math.floor(s);return 1-t*(1-step)-(f+smooth(0.15,0.75,s-f))/4*step;}; // its walls go down in steps, here more, there less
+  if(e>420){const D=canyonDist(x,z)+w;if(D<CFLOOR+90)o=side((D-CFLOOR)/(66+noise2(x*0.003,z*0.003-4.4)*30))*smooth(420,1000,e)*(238+noise2(x*0.0013-4,z*0.0013+9)*70)*(1-flat);}
+  const g=gullyAt(x+noise2(x*0.009,z*0.009+2.5)*16,z+noise2(x*0.009-7.7,z*0.009)*16);if(g){const F=22+44*smooth(0,0.35,g[1]),D=g[0]+w*smooth(0,0.2,g[1]);if(D<F+80)o=Math.max(o,side((D-F)/(30+46*smooth(0,0.3,g[1])))*(10+225*smooth(0.02,0.75,g[1])));}
+  return o;
+}
+// Volcanoes: none, or one, in every square this wide where the sea is deep; the best places are beside a canyon. They sleep, only the crater glows and smokes.
+const VG=1500,v_near=60,VOLCS=new Map();
+function volcAt(gx,gz){
+  const k=gx+','+gz;let v=VOLCS.get(k);if(v!==undefined)return v;v=null;let best=1e9;
+  if(hash2(gx*83+5,gz*47-11)<0.8)for(let i=0;i<9;i++){
+    const H=125+hash2(gx*13+i*7,gz*29-i)*75,R=H*1.75+20,x=Math.round(gx*VG+400+hash2(gx*31+i*11,gz*17-i*5)*(VG-800)),z=Math.round(gz*VG+400+hash2(gx*19-i*3,gz*41+i*13)*(VG-800)),d=-shoreAt(x,z)/COAST;
+    if(d<1050)continue;const c=canyonDist(x,z),y=seaDepth(d,x,z,true);if(c<CFLOOR+130||y<235||y>350||[[1,0],[-1,0],[0,1],[0,-1]].some(([a,b])=>seaDepth(-shoreAt(x+a*R,z+b*R)/COAST,x+a*R,z+b*R,true)<y-70))continue;
+    const s=Math.abs(c-R*0.8);if(s<best){best=s;v={x,z,H:Math.min(H,y-55),R,rc:15+H*0.05,y};}
+  }
+  VOLCS.set(k,v);return v;
+}
+function inCanyon(x,z){if(shoreAt(x,z)/COAST>-60)return false;const g=gullyAt(x,z);return !!g&&g[0]<150||shoreAt(x,z)/COAST<-350&&canyonDist(x,z)<CFLOOR+95;} // or on its walls
+function volcPlan(v){ // the chimneys in the crater
+  if(v.b)return v;v.b=new Map();v.smoke=[];const put=planPut(v),n=4+(hash2(v.x,v.z*3)*4|0);
+  for(let j=0;j<n;j++){const a=j*2.4+hash2(v.x*3,v.z)*6,e=j?3+Math.sqrt(j)*v.rc*0.24:0,X=Math.round(v.x+Math.cos(a)*e),Z=Math.round(v.z+Math.sin(a)*e),h=heightAt(X,Z),T=(j?4:9)+(hash2(X*7,Z*5)*7|0);
+    for(let y=-2;y<=T;y++){const w=(j?1.5:2.3)*(1-y/T*0.75)+noise2(y*0.5+j*9,2.7)*0.5;for(let p=-3;p<=3;p++)for(let c=-3;c<=3;c++)if(Math.hypot(p,c)<=Math.max(0.4,w))put(X+p,h+y,Z+c,hash3(X+p,y*5,Z+c)<0.16&&p+c?SULF:VENT);}
+    v.smoke.push([X,h+T+1,Z]);}
+  return v;
+}
+function volcNear(x,z,q){const l=[];for(let a=Math.floor((x-q)/VG);a<=Math.floor((x+q)/VG);a++)for(let b=Math.floor((z-q)/VG);b<=Math.floor((z+q)/VG);b++){const v=volcAt(a,b);if(v&&Math.hypot(v.x-x,v.z-z)<q)l.push(v);}return l;}
+function coneAt(x,z){ // [height of the cone here, blocks from its middle, the volcano] or null
+  const v=volcAt(Math.floor(x/VG),Math.floor(z/VG));if(!v)return null;const D=Math.hypot(x-v.x,z-v.z);if(D>v.R*1.3)return null;
+  const q=D/v.R*(1+0.45*fbm(x+77.7,z-33.1,3,0.0105)*Math.min(1,D/90))+noise2(x*0.09,z*0.09)*0.008;if(q>=1)return null;
+  let h=v.H*Math.pow(1-q,1.65);const e=D/v.rc+noise2(x*0.06+9,z*0.06)*0.22;if(e<1){const rim=v.H*Math.pow(1-v.rc/v.R,1.65);h=rim-26*(1-e*e*e*e);} // the crater
+  return h>0?[h,D,v]:null;
+}
+function seaDepth(d,x,z,bare){ // d blocks from the coast (about): beach, shelf, a long slope down (here gentle, there a cliff), the deep plain, a ridge, canyons and volcanoes (bare: without them)
   if(d<14)return d*0.14;
   const e=d>60?d+fbm(x-404.4,z+909.1,2,0.0045)*150*smooth(60,220,d):d; // the edge of the shelf winds
-  let y=2+Math.min(1,(e-14)/200)*13;
-  if(e>100){const k=smooth(-0.12,0.12,fbm(x+1234.5,z-777.1,2,0.0021)),a=95-84*k,b=130-112*k;y+=smooth(235-a,235+a,e)*32+smooth(430-b,430+b,e)*54;}
-  if(d>30)y+=fbm(x+61.7,z-19.3,3,0.012)*(3+smooth(150,560,e)*13);
-  if(e>170&&e<900){const t=1-Math.abs(fbm(x-2020.2,z+606.6,3,0.0024))/0.05;if(t>0)y+=Math.pow(Math.min(1,t*1.7),0.7)*32*smooth(170,300,e)*smooth(900,600,e);} // a canyon
-  if(e>420){
-    const n=fbm(x-3111.4,z+871.9,2,0.0005),t=1-Math.abs(n)/0.06;
-    if(t>0)y+=Math.pow(t,0.8)*36*smooth(420,760,e)*(0.85+0.3*noise2(x*0.004,z*0.004)); // a trench: narrow, long, very deep
-  }
-  if(e>640){const a=ridgeAt(x,z);if(a<1)y+=smooth(640,860,e)*(smooth(0.26,0.12,a)*27-smooth(1,0.3,a)*(36+fbm(x+31.7,z+88.1,3,0.021)*26));}
-  if(e>260){const m=fbm(x+777.7,z-1234.5,3,0.0021);if(m>0.24){const u=y-smooth(0.24,0.5,m)*(y+16)*smooth(260,420,e),q=8+noise2(x*0.03,z*0.03)*4;y=u<q&&noise2(x*0.0011+5.5,z*0.0011-2.2)>-0.1?q-(q-u)*0.06:u;}} // seamounts: most have a flat top just under the light, some are islands
-  return Math.min(y,138);
+  let y=2+Math.min(1,(e-14)/200)*13,flat=0;
+  if(e>100){const k=smooth(-0.12,0.12,fbm(x+1234.5,z-777.1,2,0.0021)),a=95-84*k,b=k*110;y+=smooth(235-a,235+a,e)*30+smooth(400+b,960-b,e)*(250+(e>700?fbm(x-1717.1,z+313.3,2,0.0011)*45:0));}
+  if(d>30)y+=fbm(x+61.7,z-19.3,3,0.012)*(3+smooth(150,560,e)*11);
+  if(e>640){const a=ridgeAt(x,z);if(a<1)y+=smooth(640,1100,e)*(smooth(0.26,0.12,a)*34-smooth(1,0.25,a)*(66+fbm(x+31.7,z+88.1,3,0.021)*30));}
+  if(e>260){const m=fbm(x+777.7,z-1234.5,3,0.0014);if(m>0.22){flat=smooth(0.22,0.3,m);const u=y-smooth(0.24,0.56,m)*(y+16)*smooth(260,420,e),q=8+noise2(x*0.03,z*0.03)*4;y=u<q&&noise2(x*0.0011+5.5,z*0.0011-2.2)>-0.1?q-(q-u)*0.06:u;}} // seamounts: most have a flat top just under the light, some are islands
+  if(bare)return y;
+  if(d>700){const c=coneAt(x,z);if(c)y-=c[0]*(1-flat);}
+  if(e>150)y+=canyonCut(e,x,z,flat);
+  return Math.min(y,SEA-YB-28);
 }
 function lowHeight(wx,wz){ // the land without its great mountains
   const k=wx*67108864+wz;let h=lowCache.get(k);if(h!==undefined)return h;
@@ -910,7 +953,7 @@ function massifAdd(x,z){
 function baseHeightAt(wx,wz){ // before water carves it
   const k=wx*67108864+wz;let h=rawHCache.get(k);if(h!==undefined)return h;
   h=lowHeight(wx,wz)+(shoreAt(wx,wz)>0?massifAdd(wx,wz):0);
-  if(h>370)h=370+(h-370)*0.4;if(h<3)h=3;if(h>WH-10)h=WH-10;
+  if(h>370)h=370+(h-370)*0.4;if(h<YB+26)h=YB+26;if(h>WH-10)h=WH-10;
   if(rawHCache.size>MEMO*1.5)rawHCache.clear();rawHCache.set(k,h);return h;
 }
 
@@ -1094,7 +1137,7 @@ function heightAt(wx,wz){ // where one stands: the ground, the bed under water, 
     else if(r.gt)h=r.gs;
     else if(r.ed<3&&r.smax>SEA&&r.smax>=h&&r.smax-h<9)h=r.smax+1; // a low bank keeps the water in
   }
-  h=Math.floor(h);if(h<2)h=2;if(h>WH-6)h=WH-6;
+  h=Math.floor(h);if(h<YB+24)h=YB+24;if(h>WH-6)h=WH-6;
   if(hCache.size>MEMO)hCache.clear();hCache.set(k,h);return h;
 }
 // Ice caps: whole islands of ice in the coldest seas, with cliffs, ridges and cracks, reaching far down, and icebergs that broke off around them.
@@ -1134,12 +1177,38 @@ let DIM=0; // 0 overworld, 1 nether, 2 end
 const DIMCHUNKS=[new Map(),new Map(),new Map()];
 let chunks=DIMCHUNKS[0];
 const ckey=(cx,cz)=>cx+','+cz;
+// A chunk keeps only the heights where something is: c.b begins at height c.o/256 (land at 0, the deep sea far below that) and ends a little above
+// the highest block. Under it is bedrock, over it air. A cell is counted from height 0 everywhere else: x+z*16+y*256, below 0 when y is.
+const LOW=()=>DIM===0?YB:0,topOf=c=>(c.b.length+c.o)>>8; // the lowest height there can be; the first height a chunk does not keep
+const keptAt=(c,i)=>{const j=i-c.o;return j<0?BEDROCK:j<c.b.length?c.b[j]:AIR;};
+function growTo(c,y){ // room for something higher up
+  const n=Math.min(WH,(y+16)&~15)*256-c.o;if(n<=c.b.length)return;
+  const b=new Uint16Array(n);b.set(c.b);c.b=b;if(c.light){const l=new Uint8Array(n).fill(240);l.set(c.light);c.light=l;}
+}
+function trimmed(b,y0=0,shift=0){ // b begins at height -shift
+  let i=b.length-1;while(i>0&&b[i]===AIR)i--;const t=Math.min(WH,((i>>8)-shift+22)&~15);return {b:b.slice((y0+shift)*256,(t+shift)*256),o:y0*256};
+}
+function waterOf(c){ // [from, to): whole layers of nothing but water, the middle of a deep sea. Most of the work can leave them out
+  if(c.wat&&c.wat[2]===c.b&&c.wat[3]===(c.bv||0))return c.wat;
+  let a=0,z=0;const b=c.b,H=b.length>>8,all=y=>{for(let i=y*256,e=i+256;i<e;i++)if(b[i]!==WATER)return false;return true;};
+  if(c.o<=0&&SEA*256-c.o<=b.length){let y=(SEA*256-c.o>>8)-1;while(y>0&&!all(y))y--;if(y>0){z=y+1;while(y>0&&all(y-1))y--;a=y;}}
+  const o=c.o>>8;return c.wat=z-a>8?[a+o,z+o,b,c.bv||0]:[0,0,b,c.bv||0];
+}
+function rockOf(c){ // up to this height there is nothing but solid blocks
+  if(c.rok&&c.rok[1]===c.b&&c.rok[2]===(c.bv||0))return c.rok[0];
+  const b=c.b;let i=0;while(i<b.length&&OPQ[b[i]])i++;c.rok=[(i+c.o)>>8,b,c.bv||0];return c.rok[0];
+}
+function dullOf(c){ // tells of a height whether there is nothing to see: 2 in the whole layer, 1 all but the rim, 0 look at every block
+  const w=waterOf(c),r=rockOf(c),n=HD.map(([a,b])=>getChunk(c.cx+a,c.cz+b)),nw=n.map(waterOf),nr=n.map(rockOf);let a=w[0]+1,z=w[1]-1,s=r-1,e=r;
+  for(const q of nw){a=Math.max(a,q[0]);z=Math.min(z,q[1]);}for(const q of nr)e=Math.min(e,q);e=Math.min(e,s);
+  return y=>y<e||(y>=a&&y<z)?2:y<s||(y>w[0]&&y<w[1]-1)?1:0;
+}
 function getChunk(cx,cz){
   const k=ckey(cx,cz);
   let c=chunks.get(k);
   if(!c){
     const gen=DIM===0?genChunk:DIM===1?genNether:genEnd;
-    c={cx,cz,b:gen(cx,cz),mesh:null,wmesh:null,built:false,modified:false};
+    const q=gen(cx,cz);c={cx,cz,b:q.b,o:q.o,mesh:null,wmesh:null,built:false,modified:false};
     chunks.set(k,c);
     if(onChunkGen)onChunkGen(c);
   }
@@ -1163,7 +1232,7 @@ function wildAt(x,z,h,bio,st,swamp){ // [block, how high] or null; only from the
 }
 // --- under the sea -------------------------------------------------------------
 // What the sea floor is made of and what lives on it. Zones: 1 coral reef (warm, in the light), 2 kelp forest (cool), 3 sand and sea grass,
-// 4 the slope where the light ends, 5 the deep floor, 6 gardens of glowing coral, 7 the young rock of the ridge.
+// 4 the slope where the light ends, 5 the deep floor, 6 gardens of glowing coral, 7 the young rock of the ridge, 8 a volcano.
 const warmAt=(x,z)=>fbm(x-3333.7,z+7777.3,3,0.0017);
 function seaZone(x,z,h){
   const dep=SEA-h;
@@ -1174,13 +1243,23 @@ function seaZone(x,z,h){
     return dep<27?3:4;
   }
   if(dep<70)return 4;
+  if(dep>50){const c=coneAt(x,z);if(c&&c[0]>7)return 8;}
   if(ridgeAt(x,z)<0.95&&shoreAt(x,z)/COAST<-700)return 7;
   return fbm(x+505.5,z+303.3,2,0.0065)>0.13?6:5;
+}
+const STRATA=[[STONE,STONE,CALC,STONE,SBAS,STONE,GRAVEL,STONE],[DSLA,SBAS,DSLA,STONE,DSLA,CALC,DSLA,SBAS],[DSLA,BASALT,DSLA,SBAS,DSLA,STONE,SBAS,DSLA]];
+function strata(y,wave,q){ // the rock lies in layers, bent like real ones; one sees them in every cliff and canyon
+  const v=y+wave,n=Math.floor(v/6.5),r=hash2(n*7+3,q===7?11:5),thin=r>0.72&&v/6.5-n>0.45;return (q===7?STRATA[2]:v>SEA-95?STRATA[0]:v>SEA-330?STRATA[1]:STRATA[2])[thin?(n*5+3)&7:(r*8|0)&7];
 }
 function seaFloor(x,z,h){ // [top, what lies under it, zone]
   const q=seaZone(x,z,h),n=noise2(x*0.05+7.7,z*0.05-3.3)+(hash2(x*5+3,z*5-7)-0.5)*0.5,steep=Math.max(Math.abs(heightAt(x+1,z)-h),Math.abs(heightAt(x,z+1)-h),Math.abs(heightAt(x-1,z)-h),Math.abs(heightAt(x,z-1)-h));
   if(q===7){const a=ridgeAt(x,z);return a<0.09&&n>0.02?[MAGMA,MAGMA,7]:steep>2||n>0.25?[BASALT,BASALT,7]:n<-0.42&&a<0.2?[SULF,SBAS,7]:[SBAS,SBAS,7];}
-  if(steep>2)return SEA-h>66?[DSLA,DSLA,q]:[STONE,STONE,q];
+  if(q===8){ // black lava, glowing in the crater and in a few cracks that run down from it, yellow round the rim, mud where it meets the plain
+    const c=coneAt(x,z),v=c[2],D=c[1],a=Math.atan2(z-v.z,x-v.x),r=hash2(x*3+1,z*3-7);if(D<v.rc*0.72)return n>0.05||r<0.2?[MAGMA,MAGMA,8]:[BASALT,BASALT,8];
+    const t=Math.abs(noise2(Math.cos(a)*3.1+v.x*0.37+D*0.004,Math.sin(a)*3.1+v.z*0.37))-0.05*(1-D/v.R*1.5);if(t<0&&D<v.R*0.62)return t<-0.012||r<0.4?[MAGMA,MAGMA,8]:[BASALT,BASALT,8];
+    if(D<v.rc*2.4&&n>0.02+(D-v.rc)/v.rc*0.25)return [SULF,SBAS,8];if(c[0]<v.H*0.22&&n>c[0]/v.H*3-0.4&&steep<3)return [OOZE,SBAS,8];return n>0.1?[SBAS,SBAS,8]:[BASALT,BASALT,8];
+  }
+  if(steep>2)return SEA-h>66?[0,0,q]:[STONE,STONE,q];
   if(q===1)return n>0.45?[STONE,STONE,1]:[SAND,SAND,1];
   if(q===2)return n>0.3?[STONE,STONE,2]:n>-0.05?[GRAVEL,GRAVEL,2]:[SAND,SAND,2];
   if(q===3)return SEA-h>12&&n>0.4?[GRAVEL,GRAVEL,3]:[SAND,SAND,3];
@@ -1192,7 +1271,7 @@ const SQ=104,SROCKS=new Map();
 function seaRockAt(rx,rz){
   const k=rx+','+rz;let d=SROCKS.get(k);if(d!==undefined)return d;d=null;
   const X=rx*SQ+30+((hash2(rx*43+5,rz*61-9)*(SQ-60))|0),Z=rz*SQ+30+((hash2(rx*67-3,rz*47+11)*(SQ-60))|0),H=heightAt(X,Z),dep=SEA-H,R=n=>hash2(X*3+n*17,Z*5-n*29),r=riverInfo(X,Z);
-  if(dep>24&&R(1)<0.8&&!(r&&r.rel<1.5)&&!seaPlaces(X,Z,56).length){
+  if(dep>24&&R(1)<0.8&&!(r&&r.rel<1.5)&&!inCanyon(X,Z)&&!coneAt(X,Z)&&!seaPlaces(X,Z,56).length){ // no rocks in a canyon: submarines go there
     d={x:X,z:Z,y:H,b:new Map(),k:0};const put=planPut(d),q=R(2),ridge=seaZone(X,Z,H)===7,M=ridge?BASALT:dep>66?DSLA:STONE,M2=ridge?SBAS:dep>66?SBAS:M,seen=new Set();
     const set=(x,y,z)=>{if(y>SEA-5)return;const i=(x-X+99)+(z-Z+99)*200+y*40000;if(seen.has(i))return;seen.add(i);put(x,y,z,hash3(x>>1,y>>1,z>>1)<0.3?M2:M);};
     const ball=(x,y,z,r)=>{for(let a=-Math.ceil(r);a<=r+1;a++)for(let c=-Math.ceil(r);c<=r+1;c++)for(let h=-Math.ceil(r);h<=r+1;h++){const X1=Math.round(x)+a,Y1=Math.round(y)+h,Z1=Math.round(z)+c;if(Math.hypot(X1-x,Y1-y,Z1-z)<r+(hash3(X1>>1,Y1>>1,Z1>>1)-0.5)*1.4)set(X1,Y1,Z1);}};
@@ -1209,11 +1288,11 @@ function seaRockAt(rx,rz){
   }
   SROCKS.set(k,d);return d;
 }
-function seaLife(b,bx,bz,SZ){ // rocks first, then coral, kelp and what glows. Everything only takes the place of water
-  const soft=(x,y,z,t)=>{const a=x-bx,c=z-bz;if(a<0||a>15||c<0||c>15||y<2||y>SEA-1)return;const i=a+c*16+y*256;if(b[i]===WATER||isWet(b[i]))b[i]=t;};
-  const plant=(x,y,z,t)=>{const a=x-bx,c=z-bz;if(a<0||a>15||c<0||c>15||y<2||y>SEA-1)return;const i=a+c*16+y*256;if(b[i]===WATER&&b[i-256]!==WATER&&!isWet(b[i-256]))b[i]=t;};
+function seaLife(b,bx,bz,SZ,GO){ // rocks first, then coral, kelp and what glows. Everything only takes the place of water
+  const soft=(x,y,z,t)=>{const a=x-bx,c=z-bz;if(a<0||a>15||c<0||c>15||y<=YB+1||y>SEA-1)return;const i=a+c*16+y*256+GO;if(b[i]===WATER||isWet(b[i]))b[i]=t;};
+  const plant=(x,y,z,t)=>{const a=x-bx,c=z-bz;if(a<0||a>15||c<0||c>15||y<=YB+1||y>SEA-1)return;const i=a+c*16+y*256+GO;if(b[i]===WATER&&b[i-256]!==WATER&&!isWet(b[i-256]))b[i]=t;};
   const cx=bx>>4,cz=bz>>4,d=seaRockAt(Math.floor(bx/SQ),Math.floor(bz/SQ)),l=d&&d.b.get(ckey(cx,cz));
-  if(l)for(let i=0;i<l.length;i+=2)if(b[l[i]]===WATER||isWet(b[l[i]]))b[l[i]]=l[i+1];
+  if(l)for(let i=0;i<l.length;i+=2){const j=l[i]+GO;if(b[j]===WATER||isWet(b[j]))b[j]=l[i+1];}
   // ---- coral ----
   const reef=(x,z,need)=>{const h=heightAt(x,z),r=riverInfo(x,z);return SEA-h<need||SEA-h>26||(r&&r.rel<1)||seaZone(x,z,h)!==1?0:h;};
   for(let gx=Math.floor((bx-9)/27);gx<=Math.floor((bx+25)/27);gx++)for(let gz=Math.floor((bz-9)/27);gz<=Math.floor((bz+25)/27);gz++){ // great heads of old coral with a way through
@@ -1239,21 +1318,22 @@ function seaLife(b,bx,bz,SZ){ // rocks first, then coral, kelp and what glows. E
   }
   // ---- what covers the ground, column by column ----
   for(let c=0;c<16;c++)for(let a=0;a<16;a++){
-    const q=SZ[a+c*16];if(!q)continue;const x=bx+a,z=bz+c,h=heightAt(x,z),r=hash2(x*7-3,z*7+13),v=hash2(x*3+11,z*13-5),n=noise2(x*0.08+1.3,z*0.08-9.1);let y=h+1,i=a+c*16+y*256;
+    const q=SZ[a+c*16];if(!q)continue;const x=bx+a,z=bz+c,h=heightAt(x,z),r=hash2(x*7-3,z*7+13),v=hash2(x*3+11,z*13-5),n=noise2(x*0.08+1.3,z*0.08-9.1);let y=h+1,i=a+c*16+y*256+GO;
     while(y<SEA-3&&b[i]!==WATER&&y<h+66){y++;i+=256;} // on top of a rock
-    if(b[i]!==WATER||b[i-256]===WATER||isWet(b[i-256]))y=0;
-    if(y){let t=0;
+    if(b[i]!==WATER||b[i-256]===WATER||isWet(b[i-256]))y=-1e4;
+    if(y>-1e4){let t=0;
       if(q===1)t=r<0.09?COFAN+((noise2(x*0.05,z*0.05)*3+v*2+8|0)%5):r<0.1?ANEM:r<0.17&&n>0.1?SEAG:0;
       else if(q===2){
-        if(n>-0.15&&r<0.11&&y<h+3){const top=Math.min(SEA-1,Math.max(y+3,SEA-1-(v*v*9|0)),y+30);for(let k=y;k<=top;k++){const j=a+c*16+k*256;if(b[j]!==WATER)break;b[j]=k===top||b[j+256]!==WATER?KELPT:KELP;}continue;}
+        if(n>-0.15&&r<0.11&&y<h+3){const top=Math.min(SEA-1,Math.max(y+3,SEA-1-(v*v*9|0)),y+30);for(let k=y;k<=top;k++){const j=a+c*16+k*256+GO;if(b[j]!==WATER)break;b[j]=k===top||b[j+256]!==WATER?KELPT:KELP;}continue;}
         t=r<0.2?SEAG:r<0.206?ANEM:0;
       }else if(q===4)t=r<0.022?WHIP:r<0.034?COFAN+(v*5|0):r<0.04?ANEM:r<0.04+(SEA-h-36)*0.0003?GLOWC:0;
       else if(q===5)t=r<0.004?WHIP:r<0.008?GLOWC:r<0.0095?GLOWD:r<0.011?ANEM:0;
       else if(q===6)t=r<0.075+n*0.05?(n+v*0.5>0.25?GLOWD:GLOWC):r<0.1?WHIP:r<0.108?ANEM:0;
+      else if(q===8)t=b[i-256]===MAGMA||r>0.035?0:b[i-256]===SULF?TUBEW:r<0.008+Math.max(0,n)*0.05?TUBEW:r<0.014?GLOWC:r<0.018?ANEM:0;
       else if(q===7)t=n>0.12&&r<0.13&&b[i-256]!==MAGMA?TUBEW:r<0.006?GLOWC:0;
-      if(t)b[a+c*16+y*256]=t;
+      if(t)b[a+c*16+y*256+GO]=t;
     }
-    for(let k=3;k<h-3;k++){const j=a+c*16+k*256;if(b[j]===WATER&&b[j-256]!==WATER&&!isWet(b[j-256])&&hash3(x*3,k,z*5)<0.05)b[j]=hash2(x>>4,z>>4)<0.5?GLOWC:GLOWD;} // the floors of caves
+    for(let k=Math.max(YB+3,h-60);k<h-3;k++){const j=a+c*16+k*256+GO;if(b[j]===WATER&&b[j-256]!==WATER&&!isWet(b[j-256])&&hash3(x*3,k,z*5)<0.05)b[j]=hash2(x>>4,z>>4)<0.5?GLOWC:GLOWD;} // the floors of caves
   }
 }
 function roomsNear(cx,cz){ // something was built here or right beside: then the caves of the sea keep away, or its rooms would stand open to the water
@@ -1262,18 +1342,20 @@ function roomsNear(cx,cz){ // something was built here or right beside: then the
   for(let a=-1;a<2;a++)for(let c=-1;c<2;c++){const s=strongholdCenter(Math.floor(cx/24)+a,Math.floor(cz/24)+c);if(Math.max(Math.abs(s.x-cx*CH-8),Math.abs(s.z-cz*CH-8))<18)return true;}
   return false;
 }
+const GENB=new Uint16Array(CH*CH*(WH-YB)); // a chunk is worked out in here, from the lowest height there is
 function genChunk(cx,cz){
-  const b=new Uint16Array(CH*CH*WH);
+  const b=GENB.fill(0),GO=-YB*256;
   const bx=cx*CH,bz=cz*CH;
   // cave noise on a stride-4 lattice, trilinearly interpolated per block
   let rooms=null,hMax=0,hMin=WH;const SZ=new Uint8Array(256); // SZ: what kind of sea floor, see seaFloor
   for(let x=0;x<CH;x+=3)for(let z=0;z<CH;z+=3){const h=heightAt(bx+x,bz+z);hMax=Math.max(hMax,h);hMin=Math.min(hMin,h);}
-  const LYN=Math.min(WH/4+1,(hMax>>2)+3);
-  const lat=new Float32Array(5*LYN*5);
-  for(let iy=0;iy<LYN;iy++)for(let iz=0;iz<5;iz++)for(let ix=0;ix<5;ix++)
-    lat[ix+iz*5+iy*25]=cave3(bx+ix*4,iy*4,bz+iz*4);
+  let y0=0;{let lo=hMin;for(let x=-1;x<=CH;x++)for(let z=-1;z<=CH;z++)lo=Math.min(lo,heightAt(bx+x,bz+z));for(const c of holdsNear(bx,bz))if(c.y<3)lo=Math.min(lo,c.y+14);if(lo<24)y0=Math.max(YB,(lo-20)&~15);} // the bedrock follows the floor of the sea down, also where the next chunk is deeper
+  const LYN=Math.min(WH/4+1,(hMax>>2)+3),LY0=y0>>2;
+  const lat=new Float32Array(5*Math.max(1,LYN-LY0)*5);
+  for(let iy=0;iy<LYN-LY0;iy++)for(let iz=0;iz<5;iz++)for(let ix=0;ix<5;ix++)
+    lat[ix+iz*5+iy*25]=cave3(bx+ix*4,(iy+LY0)*4,bz+iz*4);
   function latAt(lx,y,lz){
-    const ix=lx>>2,iz=lz>>2,iy=y>>2;
+    const ix=lx>>2,iz=lz>>2,iy=(y>>2)-LY0;
     const fx=(lx&3)/4,fz=(lz&3)/4,fy=(y&3)/4;
     const i0=ix+iz*5+iy*25;
     const c000=lat[i0],c100=lat[i0+1],c010=lat[i0+5],c110=lat[i0+6];
@@ -1290,40 +1372,43 @@ function genChunk(cx,cz){
     const deep=sea&&h<SEA-9;if(deep&&rooms===null)rooms=roomsNear(cx,cz);
     const wet=deep&&!rooms,dry=!deep&&(h>SEA+3||(h>=SEA-5&&!HD.some(([a,c])=>heightAt(wx+a,wz+c)<SEA-8))); // caves under the sea are full of water; a strip of rock keeps them from those of the land
     const under=sea?sea[1]:top===SAND||top===GRAVEL?top:gl||top===STONE||top===DSLA||(top===SNOW&&!tundra)||h>=ROCKLINE?STONE:DIRT;
-    for(let y=0;y<=h;y++){
+    const bare=sea&&!top,wave=deep?noise2(wx*0.011+4.4,wz*0.011-7.1)*17+noise2(wx*0.06,wz*0.06)*2.5:0; // bare: rock without anything on it
+    for(let y=y0;y<=h;y++){
       let t;
-      if(y===0)t=BEDROCK;
+      if(y===y0)t=BEDROCK;
+      else if(deep&&(bare||y<rock-3))t=STONE;
       else if(y===h)t=top;
       else if(y>rock)t=top===SNOW&&y>h-3?SNOW:ICE;
       else if(y<rock-3)t=(desert&&y>=h-8)?SANDSTONE:STONE;
       else t=top===SNOW&&!gl&&under===STONE&&y>h-2?SNOW:under;
-      if(wet&&y>2&&(y>>2)+1<LYN&&latAt(x,y,z)>(y>h-3?0.72:0.66))t=WATER;
+      if(wet&&y>y0+2&&(y>>2)+1<LYN&&latAt(x,y,z)>(y>h-3?0.72:0.66))t=WATER;
       else if(t===STONE||t===SANDSTONE){
         if(dry&&y>1&&y<rock-3&&(y>>2)+1<LYN&&latAt(x,y,z)>0.74)t=AIR; // caves
         else if(t===STONE){                                // ore veins
           if(hash3(wx>>1,(y>>1)+7777,wz>>1)<0.045&&hash3(wx,y+911,wz)<0.55){
             const s2=hash3(wx+13,y-77,wz+29);
-            if(y<36&&s2<0.12)t=DIAMONDORE;
-            else if(y<80&&s2<0.2)t=GOLDORE;
+            if(y<36&&s2<(y<0?0.015:0.12))t=DIAMONDORE;
+            else if(y<80&&s2<(y<0?0.07:0.2))t=GOLDORE;
             else if(y<SEA+8&&s2<0.52)t=IRONORE;
             else t=COALORE;
           }else if(y<50&&hash3(wx>>1,(y>>1)+3333,wz>>1)<0.022&&hash3(wx,y+411,wz)<0.6)t=REDORE;
           else if(y>16&&y<SEA+44&&hash3(wx>>1,(y>>1)+5555,wz>>1)<0.02&&hash3(wx,y+633,wz)<0.6)t=COPO;
+          if(deep&&t===STONE&&y<SEA-30)t=strata(y,wave,sea[2]);
         }
       }
-      b[x+z*CH+y*256]=t;
+      b[x+z*CH+y*256+GO]=t;
     }
-    for(let y=h+1;y<=wtop;y++)b[x+z*CH+y*256]=ice&&y===wtop?ICE:WATER;
-    if(cap)for(let y=cap[1];y<=cap[0];y++)b[x+z*CH+y*256]=y>cap[0]-2&&y>SEA+2?SNOW:ICE;
+    for(let y=h+1;y<=wtop;y++)b[x+z*CH+y*256+GO]=ice&&y===wtop?ICE:WATER;
+    if(cap)for(let y=cap[1];y<=cap[0];y++)b[x+z*CH+y*256+GO]=y>cap[0]-2&&y>SEA+2?SNOW:ICE;
     if(h<SEA-1&&!inRiv&&!tundra&&h>SEA-22&&(!sea||sea[2]===3)){
       const w=noise2(wx*0.045+40.7,wz*0.045-11.3),q=hash2(wx*7-3,wz*7+13);
-      if(swamp&&hash2(wx*9+1,wz*9-4)<0.09&&SEA+1<WH)b[x+z*CH+(SEA+1)*256]=LILY;
-      if(w>0.05&&q<w*1.1){const upTo=q<w*0.3&&h>SEA-12?SEA-1-((hash2(wx-5,wz+9)*3)|0):h+1;for(let y=h+1;y<=Math.min(upTo,SEA-1);y++)b[x+z*CH+y*256]=SEAG;}
+      if(swamp&&hash2(wx*9+1,wz*9-4)<0.09&&SEA+1<WH)b[x+z*CH+(SEA+1)*256+GO]=LILY;
+      if(w>0.05&&q<w*1.1){const upTo=q<w*0.3&&h>SEA-12?SEA-1-((hash2(wx-5,wz+9)*3)|0):h+1;for(let y=h+1;y<=Math.min(upTo,SEA-1);y++)b[x+z*CH+y*256+GO]=SEAG;}
     }
-    let wild=null;if(!inRiv&&h>=SEA&&!nearStart(wx,wz,170)){const t=wild=wildAt(wx,wz,h,bio,b[x+z*CH+h*256],swamp);if(t)for(let k=1;k<=t[1];k++)b[x+z*CH+(h+k)*256]=t[0];}
+    let wild=null;if(!inRiv&&h>=SEA&&!nearStart(wx,wz,170)){const t=wild=wildAt(wx,wz,h,bio,b[x+z*CH+h*256+GO],swamp);if(t)for(let k=1;k<=t[1];k++)b[x+z*CH+(h+k)*256+GO]=t[0];}
     // surface decorations, tuned per biome
     if(h+1<WH&&!inRiv&&!wild){
-      const st=b[x+z*CH+h*256];
+      const st=b[x+z*CH+h*256+GO];
       if(st===GRASS||st===DRYGRASS){
         let tg=0.07,fl=0.024;
         if(swamp){tg=0.2;fl=0.014;}
@@ -1331,28 +1416,28 @@ function genChunk(cx,cz){
         else if(bio===B_PLAINS){tg=0.12;fl=0.05;}
         else if(bio===B_SAVANNA){tg=0.10;fl=0.006;}
         const r=hash2(wx*3+7,wz*3-5);
-        if(r<tg)b[x+z*CH+(h+1)*256]=TALLGRASS;
-        else if(r<tg+fl/2)b[x+z*CH+(h+1)*256]=POPPY;
-        else if(r<tg+fl)b[x+z*CH+(h+1)*256]=DANDELION;
-        else if(r<tg+fl*1.35)b[x+z*CH+(h+1)*256]=BFLOWER;
+        if(r<tg)b[x+z*CH+(h+1)*256+GO]=TALLGRASS;
+        else if(r<tg+fl/2)b[x+z*CH+(h+1)*256+GO]=POPPY;
+        else if(r<tg+fl)b[x+z*CH+(h+1)*256+GO]=DANDELION;
+        else if(r<tg+fl*1.35)b[x+z*CH+(h+1)*256+GO]=BFLOWER;
       }else if(st===SAND&&desert){
         const r=hash2(wx*5-11,wz*5+3);
         if(r<0.006){
           const chh=2+(((r*10000)|0)%2);
-          for(let cy=1;cy<=chh&&h+cy<WH;cy++)b[x+z*CH+(h+cy)*256]=CACTUS;
+          for(let cy=1;cy<=chh&&h+cy<WH;cy++)b[x+z*CH+(h+cy)*256+GO]=CACTUS;
         }
       }
     }
   }
   let anySea=false;for(let i=0;i<256;i++)if(SZ[i]){anySea=true;break;}
-  if(anySea||SEA-hMin>2)seaLife(b,bx,bz,SZ);
+  if(anySea||SEA-hMin>2)seaLife(b,bx,bz,SZ,GO);
   // trees (deterministic; scans a margin so canopies cross chunk borders)
   const vil=villageNear(bx,bz),post=outpostAt(Math.floor(bx/PR),Math.floor(bz/PR));
   const hut=hutAt(Math.floor(bx/HR),Math.floor(bz/HR)),hang=[];
   const put=(wx,wy,wz,t,onlyAir)=>{
     const lx=wx-bx,lz=wz-bz;
-    if(lx<0||lx>=CH||lz<0||lz>=CH||wy<1||wy>=WH)return;
-    const i=lx+lz*CH+wy*256;
+    if(lx<0||lx>=CH||lz<0||lz>=CH||wy<=YB||wy>=WH)return;
+    const i=lx+lz*CH+wy*256+GO;
     if(onlyAir&&b[i]!==AIR)return;
     b[i]=t;
   };
@@ -1440,32 +1525,32 @@ function genChunk(cx,cz){
     woodTree('giant',tx,h+1,tz,put,hang);
   }
   for(const q of hang)put(...q,true); // vines last, so that no leaf misses its place
-  placeStrongholdSlice(b,bx,bz);
-  for(const pl of [pierAt(bx,bz),jun,geodeAt(Math.floor(bx/GR),Math.floor(bz/GR)),ancAt(Math.floor(bx/CITR),Math.floor(bz/CITR)),trialAt(Math.floor(bx/TLR),Math.floor(bz/TLR)),vil,dungeonAt(Math.floor(bx/DR),Math.floor(bz/DR)),shipAt(Math.floor(bx/SR),Math.floor(bz/SR)),mineAt(Math.floor(bx/MR),Math.floor(bz/MR)),templeAt(Math.floor(bx/TR),Math.floor(bz/TR)),uranAt(Math.floor(bx/UR),Math.floor(bz/UR)),seaPlaceAt(Math.floor(bx/PLR),Math.floor(bz/PLR)),post,hut]){
+  placeStrongholdSlice(b,bx,bz,GO);
+  const vo=volcAt(Math.floor(bx/VG),Math.floor(bz/VG));
+  for(const pl of [vo&&Math.hypot(vo.x-bx-8,vo.z-bz-8)<v_near?volcPlan(vo):null,pierAt(bx,bz),jun,geodeAt(Math.floor(bx/GR),Math.floor(bz/GR)),ancAt(Math.floor(bx/CITR),Math.floor(bz/CITR)),trialAt(Math.floor(bx/TLR),Math.floor(bz/TLR)),vil,dungeonAt(Math.floor(bx/DR),Math.floor(bz/DR)),shipAt(Math.floor(bx/SR),Math.floor(bz/SR)),mineAt(Math.floor(bx/MR),Math.floor(bz/MR)),templeAt(Math.floor(bx/TR),Math.floor(bz/TR)),uranAt(Math.floor(bx/UR),Math.floor(bz/UR)),seaPlaceAt(Math.floor(bx/PLR),Math.floor(bz/PLR)),post,hut]){
     const l=pl&&pl.b.get(ckey(cx,cz));
-    if(l)for(let i=0;i<l.length;i+=2){const t=l[i+1];if(t<1024)b[l[i]]=t;else if(t>=3072){if(b[l[i]]===AIR||isWaterAny(b[l[i]]))b[l[i]]=t&1023;}else if((b[l[i]]===AIR)===t>=2048)b[l[i]]=t&1023;}
+    if(l)for(let i=0;i<l.length;i+=2){const t=l[i+1],j=l[i]+GO;if(t<1024)b[j]=t;else if(t>=3072){if(b[j]===AIR||isWaterAny(b[j]))b[j]=t&1023;}else if((b[j]===AIR)===t>=2048)b[j]=t&1023;}
   }
-  return b;
+  return trimmed(b,y0,-YB);
 }
 
 // --- block access (with a tiny last-chunk cache) -----------------------------
 let _lcx=1e9,_lcz=1e9,_lcd=-1,_lc=null;
 function getBlock(wx,wy,wz){
-  if(wy<0)return DIM===2?AIR:BEDROCK; // the End has no bottom
-  if(wy>=WH)return AIR;
+  if(wy>=WH)return AIR; // and the End has no bottom
   const cx=wx>>4,cz=wz>>4;
   if(cx!==_lcx||cz!==_lcz||_lcd!==DIM||_lc===null){
     _lc=getChunk(cx,cz);_lcx=cx;_lcz=cz;_lcd=DIM;
   }
-  return _lc.b[(wx&15)+(wz&15)*CH+wy*256];
+  const i=(wx&15)+(wz&15)*CH+wy*256-_lc.o;return i<0?(DIM===2?AIR:BEDROCK):i<_lc.b.length?_lc.b[i]:AIR;
 }
 function setBlockData(wx,wy,wz,t){
-  if(wy<1||wy>=WH)return null;
+  if(wy<=LOW()||wy>=WH)return null;
   const cx=wx>>4,cz=wz>>4;
   const c=getChunk(cx,cz);
-  const i2=(wx&15)+(wz&15)*CH+wy*256;
-  const old=c.b[i2];
-  c.b[i2]=t;
+  const i2=(wx&15)+(wz&15)*CH+wy*256;if(i2<c.o)return null;if(i2-c.o>=c.b.length)growTo(c,wy);
+  const old=c.b[i2-c.o];
+  c.b[i2-c.o]=t;
   c.modified=true;c.bv=(c.bv||0)+1;
   if(onBlockSet&&old!==t)onBlockSet(wx,wy,wz,t);
   const oe=EMI[old],ne=EMI[t];
@@ -1523,10 +1608,12 @@ function buildChunkArrays(cx,cz){
   for(let dx=-1;dx<=1;dx++)for(let dz=-1;dz<=1;dz++)ensureLight(cx+dx,cz+dz);
   const S={p:[],c:[],u:[],i:[],l:[],signs:null}, W={p:[],c:[],u:[],i:[],l:[]};
   const bx=cx*CH,bz=cz*CH;
-  for(let y=0;y<WH;y++)for(let z=0;z<CH;z++)for(let x=0;x<CH;x++){
-    const t=c.b[x+z*CH+y*256];
+  const y0=c.o>>8,yT=topOf(c),dull=dullOf(c),B=c.b;
+  for(let y=y0;y<yT;y++)for(let z=0,mid=dull(y);z<CH&&mid<2;z++)for(let x=0;x<CH;x++){
+    if(mid&&x===1&&z>0&&z<15)x=15; // the same all around it: nothing to see
+    const i0=x+z*CH+y*256-c.o,t=B[i0];
     if(t===AIR)continue;
-    const i0=x+z*CH+y*256,B=c.b,inn=x>0&&x<15&&z>0&&z<15&&y>0&&y<WH-1;
+    const inn=x>0&&x<15&&z>0&&z<15&&y>y0&&y<yT-1;
     if(inn&&OPQ[t]&&OPQ[B[i0-1]]&&OPQ[B[i0+1]]&&OPQ[B[i0-16]]&&OPQ[B[i0+16]]&&OPQ[B[i0-256]]&&OPQ[B[i0+256]])continue; // buried
     const wx=bx+x,wz=bz+z;
     if(CROSS(t)){
@@ -1666,8 +1753,14 @@ function buildChunkArrays(cx,cz){
         T.i.push(base,base+1,base+2, base,base+2,base+3);
     }
   }
-  if(DIM===0)swampTint(S,W,bx,bz);
+  if(DIM===0){deepWalls(c,S,bx,bz);swampTint(S,W,bx,bz);}
   return {S,W};
+}
+function deepWalls(c,S,bx,bz){ // the next chunk ends higher up: close the side of its bedrock, for whoever digs that deep beside it
+  const y0=c.o>>8,ti=texOf(BEDROCK,0);
+  for(let f=0;f<4;f++){const [a,,b]=F6[f],n=getChunk(c.cx+a,c.cz+b),y1=n.o>>8;
+    for(let y=y0;y<y1;y++)for(let k=0;k<16;k++){const x=a?(a>0?15:0):k,z=b?(b>0?15:0):k,t=c.b[x+z*16+(y-y0)*256];if(OPQ[t])continue;
+      boxFace(S,[0,0,0,1,1,1,ti,0],f^1,ti,bx+x+a,y,bz+z+b,0.7);for(let i=0;i<4;i++)S.l.push(0,2/15);}}
 }
 const SWT=new Set([0,1,354,355,...[LEAVES,TALLGRASS,GRASS].flatMap(t=>[0,2,4].map(f=>texOf(t,f)))]);
 function swampTint(S,W,bx,bz){ // darker, browner green and murky water, fading in from the edge
@@ -1723,7 +1816,7 @@ const FLUIDQ=new Map(); // key -> [x,y,z]
 let fluidTickN=0;
 const fkey=(x,y,z)=>x+','+y+','+z;
 function queueFluid(x,y,z){
-  if(y<0||y>=WH)return;
+  if(y<LOW()||y>=WH)return;
   FLUIDQ.set(fkey(x,y,z),[x,y,z]);
 }
 function queueFluidAround(x,y,z){
@@ -1808,7 +1901,7 @@ function fluidTick(){
         else if(exp!==L){setF(x,y,z,WF1+exp-1);L=exp;}
       }
       const bt=getBlock(x,y-1,z);
-      if(waterReplaceable(bt)&&y-1>=0)setF(x,y-1,z,WF1+6);
+      if(waterReplaceable(bt)&&y-1>=LOW())setF(x,y-1,z,WF1+6);
       else if(isLavaAny(bt))setF(x,y-1,z,bt===LAVA?OBSIDIAN:COBBLE);
       else if(L>1&&(isSrc(bt)||!isFluid(bt))){
         const nb4=[[1,0],[-1,0],[0,1],[0,-1]];
@@ -1838,7 +1931,7 @@ function fluidTick(){
         if(exp!==L){setF(x,y,z,LF1+exp-1);L=exp;}
       }
       const bt=getBlock(x,y-1,z);
-      if(waterReplaceable(bt)&&y-1>=0)setF(x,y-1,z,LF1+2);
+      if(waterReplaceable(bt)&&y-1>=LOW())setF(x,y-1,z,LF1+2);
       else if(isWaterAny(bt))setF(x,y-1,z,COBBLE);
       else if(L>1&&(bt===LAVA||!isFluid(bt))){
         const nb4=[[1,0],[-1,0],[0,1],[0,-1]];
@@ -1897,7 +1990,7 @@ function strongholdCenter(rx,rz){ // under land where there is some, and always 
   for(let n=0;n<6;n++){
     const x=rx*384+96+((hash2(rx*7+3+n*31,rz*7-9)*192)|0),z=rz*384+96+((hash2(rx*11-5,rz*13+1-n*29)*192)|0);let lo=heightAt(x,z);
     for(const [a,b] of [[-9,-9],[9,-9],[-9,9],[9,9]])lo=Math.min(lo,heightAt(x+a,z+b));
-    if(!c||lo>c.lo)c={x,z,lo,y:Math.max(3,Math.min(42,lo-14))};if(lo>SEA)break;
+    if(!c||lo>c.lo)c={x,z,lo,y:Math.max(YB+3,Math.min(42,lo-14))};if(lo>SEA)break;
   }
   HOLDS.set(k,c);return c;
 }
@@ -1911,11 +2004,13 @@ function nearestStronghold(px,pz){
   }
   return best;
 }
-function placeStrongholdSlice(b,bx,bz){
-  const rx0=Math.floor(bx/384),rz0=Math.floor(bz/384);
-  for(let rx=rx0-1;rx<=rx0+1;rx++)for(let rz=rz0-1;rz<=rz0+1;rz++){
-    const c=strongholdCenter(rx,rz);
-    if(c.x+7<bx||c.x-7>bx+CH||c.z+7<bz||c.z-7>bz+CH)continue;
+function holdsNear(bx,bz){
+  const l=[],rx0=Math.floor(bx/384),rz0=Math.floor(bz/384);
+  for(let rx=rx0-1;rx<=rx0+1;rx++)for(let rz=rz0-1;rz<=rz0+1;rz++){const c=strongholdCenter(rx,rz);if(!(c.x+7<bx||c.x-7>bx+CH||c.z+7<bz||c.z-7>bz+CH))l.push(c);}
+  return l;
+}
+function placeStrongholdSlice(b,bx,bz,GO){
+  for(const c of holdsNear(bx,bz)){
     const y0=c.y;
     for(let wx=c.x-6;wx<=c.x+6;wx++)for(let wz=c.z-6;wz<=c.z+6;wz++){
       const lx=wx-bx,lz=wz-bz;
@@ -1923,14 +2018,14 @@ function placeStrongholdSlice(b,bx,bz){
       const edge=Math.max(Math.abs(wx-c.x),Math.abs(wz-c.z))===6;
       for(let y=y0-1;y<=y0+5;y++){
         const shell=edge||y===y0-1||y===y0+5;
-        b[lx+lz*CH+y*256]=shell?
+        b[lx+lz*CH+y*256+GO]=shell?
           (hash3(wx,y,wz)<0.18?MOSSY:STONEBRICK):AIR;
       }
       // portal frames + prefilled eyes
       const dx=wx-c.x,dz=wz-c.z;
       for(let i=0;i<12;i++){
         if(FRAME_OFF[i][0]===dx&&FRAME_OFF[i][1]===dz){
-          b[lx+lz*CH+y0*256]=hash2(c.x*31+i,c.z*37-i)<0.58?ENDFRAMEEYE:ENDFRAME;
+          b[lx+lz*CH+y0*256+GO]=hash2(c.x*31+i,c.z*37-i)<0.58?ENDFRAMEEYE:ENDFRAME;
         }
       }
     }
@@ -1941,7 +2036,7 @@ function placeStrongholdSlice(b,bx,bz){
 const VR=320,DR=64,VILL=new Map(),DUNG=new Map(),LOOT_AT=new Map(),SPAWN_AT=new Map(); // chest place -> [kind, seed]; spawner place -> monster
 const PROF=['Farmer','Smith','Librarian','Butcher','Fletcher','Mason'];
 function planPut(pl){return (x,y,z,t)=>{
-  if(y<1||y>=WH)return;
+  if(y<=YB||y>=WH)return;
   const k=ckey(x>>4,z>>4);let l=pl.b.get(k);
   if(!l)pl.b.set(k,l=[]);
   l.push((x&15)+(z&15)*16+y*256,t);
@@ -2534,7 +2629,7 @@ function shipAt(rx,rz){
   for(let i=0;i<24&&!d&&hash2(rx*43-7,rz*61+5)<0.5;i++){ // very rare: one in every second square of a kilometre and a half, where that is sea
     const X=rx*SR+20+((hash2(rx*83+i*11,rz*29+i*3)*(SR-40))|0),Z=rz*SR+20+((hash2(rx*17-i*5,rz*97+i*23)*(SR-40))|0),q=(hash2(X,Z*5)*4)|0,D=HD[q],S=HD[(q+1)%4];
     const at=(l,w)=>[X+D[0]*l+S[0]*w,Z+D[1]*l+S[1]*w];
-    let ok=true,lo=999,hi=0;
+    let ok=true,lo=999,hi=-999;
     for(let l=-10;l<=10&&ok;l+=5)for(const w of [-3,0,3]){const [a,b]=at(l,w),h=heightAt(a,b),r=riverInfo(a,b);lo=Math.min(lo,h);hi=Math.max(hi,h);if(h>SEA-5||h<SEA-104||hi-lo>7||(r&&r.rel<1.2)||biomeAt(a,b)===B_TUNDRA){ok=false;break;}}
     if(!ok)continue;
     const y=lo+1,put=planPut(d={x:X,y,z:Z,b:new Map()}),wide=l=>l>8?0:l>6?1:l>4?2:l<-8?2:3; // the bow is at l = 9
@@ -2567,8 +2662,8 @@ function seaPlaceAt(rx,rz){
   const key=rx+','+rz;let d=SPLACES.get(key);if(d!==undefined)return d;d=null;
   if(hash2(rx*61+17,rz*43-29)<0.72)for(let i=0;i<10&&!d;i++){
     const X=rx*PLR+44+((hash2(rx*59+i*23,rz*31-i*7)*(PLR-88))|0),Z=rz*PLR+44+((hash2(rx*13-i*17,rz*83+i*11)*(PLR-88))|0),H=heightAt(X,Z),dep=SEA-H,r=riverInfo(X,Z);
-    if(dep<44||H<12||(r&&r.rel<1.5))continue;
-    const R=n=>hash2(X*3+n*19,Z*5-n*23),q=R(1),ridge=ridgeAt(X,Z)<0.95;let lo=999,hi=0;for(let a=-24;a<=24;a+=8)for(let c=-24;c<=24;c+=8){const h=heightAt(X+a,Z+c);lo=Math.min(lo,h);hi=Math.max(hi,h);}
+    if(dep<44||(r&&r.rel<1.5)||coneAt(X,Z))continue;
+    const R=n=>hash2(X*3+n*19,Z*5-n*23),q=R(1),ridge=ridgeAt(X,Z)<0.95;let lo=999,hi=-999;for(let a=-24;a<=24;a+=8)for(let c=-24;c<=24;c+=8){const h=heightAt(X+a,Z+c);lo=Math.min(lo,h);hi=Math.max(hi,h);}
     const k=ridge?q<0.7?1:4:q<0.22?1:q<0.5?2:q<0.76?3:4;if(hi-lo>(k===1?20:k===2?13:9))continue;
     d={x:X,z:Z,y:H,k,b:new Map(),smoke:[]};const put=planPut(d),g=hash2(X,Z*7)*4|0,F=HD[g],S=HD[(g+1)%4],at=(l,w)=>[X+F[0]*l+S[0]*w,Z+F[1]*l+S[1]*w],P=(l,y,w,t)=>{const [a,c]=at(l,w);put(a,y,c,t);},gr=(l,w)=>heightAt(...at(l,w));
     const chest=(l,y,w,kind)=>{const [a,c]=at(l,w);put(a,y,c,CHEST+(g+2)%4);put(a,y+1,c,WATER);LOOT_AT.set(a+','+y+','+c,[kind,(hash2(a*13+l,c*19-l)*1e9)|0]);};
@@ -2635,7 +2730,7 @@ function uranAt(rx,rz){
   const k=rx+','+rz;let d=URANS.get(k);if(d!==undefined)return d;d=null;
   if(hash2(rx*71+9,rz*37-4)<0.6)for(let i=0;i<8&&!d;i++){
     const x=rx*UR+20+((hash2(rx*53+i*7,rz*19+i*13)*(UR-40))|0),z=rz*UR+20+((hash2(rx*31-i*11,rz*73+i*5)*(UR-40))|0),h=heightAt(x,z),r=riverInfo(x,z);
-    if(h>SEA-28||h<24||(r&&r.rel<1.2))continue;
+    if(h>SEA-28||(r&&r.rel<1.2)||coneAt(x,z))continue;
     d={x,y:h-4-((hash2(x*3,z*5)*5)|0),z,b:new Map(),cells:[]};const put=planPut(d),n=2+((hash2(x*7+1,z*3-2)*3)|0);
     for(const [a,b,c] of [[0,0,0],[1,0,0],[0,0,1],[0,-1,0]].slice(0,n)){put(x+a,d.y+b,z+c,URAN);d.cells.push([x+a,d.y+b,z+c]);}
   }
@@ -2825,7 +2920,7 @@ function hugeFungus(put,x,y,z,k,h){ // k: 0 red, 1 blue; y is the first block of
   }
 }
 function genNether(cx,cz){
-  const b=new Uint16Array(CH*CH*WH);
+  const b=new Uint16Array(CH*CH*(DIM===1?NCEIL+1:WH));
   const bx=cx*CH,bz=cz*CH;
   for(let x=0;x<CH;x++)for(let z=0;z<CH;z++){
     const wx=bx+x,wz=bz+z;
@@ -2868,7 +2963,7 @@ function genNether(cx,cz){
   }
   const l=fortAt(Math.floor(bx/FR),Math.floor(bz/FR)),q=l&&l.b.get(ckey(cx,cz));
   if(q)for(let i=0;i<q.length;i+=2)b[q[i]]=q[i+1];
-  return b;
+  return trimmed(b);
 }
 
 // --- end generator ---------------------------------------------------------------------
@@ -2957,7 +3052,7 @@ function endGate(){ // where the outer gateway stands: on land, a short walk fro
   return egateOut=[c.x+B[0]*9,28,c.z+B[1]*9];
 }
 function genEnd(cx,cz){
-  const b=new Uint16Array(CH*CH*WH);
+  const b=new Uint16Array(CH*CH*(DIM===1?NCEIL+1:WH));
   const bx=cx*CH,bz=cz*CH;
   for(let x=0;x<CH;x++)for(let z=0;z<CH;z++){
     const wx=bx+x,wz=bz+z;
@@ -2993,14 +3088,14 @@ function genEnd(cx,cz){
     if(x<0||x>15||z<0||z>15)continue;
     b[x+z*CH+(g[1]+h)*256]=h===0?(Math.abs(c)<2?OBSIDIAN:ENDSTONE):a?AIR:Math.abs(c)===1||h===3?(Math.abs(c)<2?OBSIDIAN:AIR):c===0&&h<3?PORTAL:AIR;
   }
-  return b;
+  return trimmed(b);
 }
 
 // --- block light engine (torches, glowstone, lava, portals) -----------------------
 // A cell holds block light | sky light << 4. A new chunk is calculated whole; after that relight() only touches the cells a changed block affects.
 const OPQ=Uint8Array.from({length:1024},(_,t)=>TILES[t]&&isOpaque(t)?1:0),EMI=Uint8Array.from({length:1024},(_,t)=>lightEmit(t));
 const LIT=new Set(); // chunks whose light changed, so their picture is out of date
-const LC=48*48,LN=LC*WH,LCH=new Uint8Array(LC),LIDX=new Uint8Array(LC),LMASK=new Uint16Array(LC); // 3x3 chunks: column -> chunk, place in it, chunks that see it
+const LC=48*48,LCH=new Uint8Array(LC),LIDX=new Uint8Array(LC),LMASK=new Uint16Array(LC); // 3x3 chunks: column -> chunk, place in it, chunks that see it
 for(let z=0;z<48;z++)for(let x=0;x<48;x++){
   const c=x+z*48,at=(a,b)=>1<<((Math.max(0,Math.min(47,a))>>4)+(Math.max(0,Math.min(47,b))>>4)*3);
   LCH[c]=(x>>4)+(z>>4)*3;LIDX[c]=(x&15)+(z&15)*16;LMASK[c]=at(x,z)|at(x-1,z)|at(x+1,z)|at(x,z-1)|at(x,z+1);
@@ -3009,14 +3104,14 @@ let _LB=null,_LS=null,_LQ=null,_TOP=null,_DEEP=null;
 function ensureSrcs(c){
   if(c.srcs)return;
   c.srcs=new Set();
-  for(let i=0;i<c.b.length;i++)if(EMI[c.b[i]])c.srcs.add(i);
+  const w=waterOf(c),w0=w[0]*256-c.o,w1=w[1]*256-c.o;for(let i=0;i<c.b.length;i++){if(i===w0&&w1>w0)i=w1;if(EMI[c.b[i]])c.srcs.add(i+c.o);} // counted from height 0
 }
 const LSTEP=[1,-1,48,-48,LC,-LC];
-function bfsSpread(buf,qt){ // solid cells hold 255, so nothing enters them
+function bfsSpread(buf,qt,LN,min=0){ // light as weak as min is not passed on; solid cells hold 255, so nothing enters them
   const Q=_LQ,cap=Q.length;
   for(let qh=0;qh<qt;qh++){
     const ri=Q[qh],nl=buf[ri]-1;
-    if(nl<=0)continue;
+    if(nl<=min)continue;
     for(let d=0;d<6;d++){
       const ni=ri+LSTEP[d];
       if(ni<0||ni>=LN||buf[ni]>=nl)continue;
@@ -3025,50 +3120,58 @@ function bfsSpread(buf,qt){ // solid cells hold 255, so nothing enters them
     }
   }
 }
+function lightRoom(n){ // so many layers have to fit
+  if(_LB&&_LB.length>=n*LC)return;const m=Math.max(n+32,256)*LC;_LB=new Uint8Array(m);_LS=new Uint8Array(m);_LQ=new Int32Array(m);if(!_TOP){_TOP=new Int32Array(LC);_DEEP=new Uint8Array(LC);}
+}
 function computeLight(c){
-  if(!_LB){_LB=new Uint8Array(LN);_LS=new Uint8Array(LN);_LQ=new Int32Array(LN*2);_TOP=new Int32Array(LC);_DEEP=new Uint8Array(LC);}
-  const B9=[];let any=false;
-  for(let dz=0;dz<3;dz++)for(let dx=0;dx<3;dx++){const n=getChunk(c.cx-1+dx,c.cz-1+dz);ensureSrcs(n);if(n.srcs.size)any=true;B9.push(n);}
+  const B9=[];let any=false,base=1e9,hi=-1e9,lamp=-1e9;
+  for(let dz=0;dz<3;dz++)for(let dx=0;dx<3;dx++){const n=getChunk(c.cx-1+dx,c.cz-1+dz);ensureSrcs(n);if(n.srcs.size){any=true;if(n.lampV!==n.srcs.size+'.'+(n.bv||0)){n.lampV=n.srcs.size+'.'+(n.bv||0);n.lamp=-1e9;for(const i of n.srcs)n.lamp=Math.max(n.lamp,i>>8);}lamp=Math.max(lamp,n.lamp);}B9.push(n);}
   // ---- sky: open columns are fully lit, from there it spreads into overhangs and caves ----
-  _TOP.fill(-1);_DEEP.fill(0);
-  let hi=0;
-  for(const n of B9){let i=n.b.length-1;while(i>0&&n.b[i]===AIR)i--;hi=Math.max(hi,i>>8);}
+  for(const n of B9){let i=n.b.length-1;while(i>0&&n.b[i]===AIR)i--;hi=Math.max(hi,(i+n.o)>>8);base=Math.min(base,n.o>>8);}
+  if(lamp+15>=topOf(c))growTo(c,lamp+15);
   hi=Math.min(WH-1,hi+16); // light of the top blocks reaches this far
-  _LS.fill(15,(hi+1)*LC);
-  for(let y=hi;y>=0;y--)for(let k=0;k<9;k++){
-    const b=B9[k].b,o=(k%3)*16+((k/3)|0)*768+y*LC,t0=(k%3)*16+((k/3)|0)*768;
+  const H=hi-base+1;lightRoom(H+1); // layer 0 of the tables is the height base
+  _TOP.fill(-1);_DEEP.fill(0);_LS.fill(15,H*LC,(H+1)*LC);
+  const wat=B9.map(waterOf),rok=B9.map(rockOf),sat=new Uint8Array(9),shut=new Uint8Array(9);
+  for(let l=H-1;l>=0;l--)for(let k=0;k<9;k++){
+    const n=B9[k],b=n.b,y=l+base,j=y*256-n.o,o=(k%3)*16+((k/3)|0)*768+l*LC,t0=(k%3)*16+((k/3)|0)*768;
+    if(y<rok[k]||j<0){for(let z=0;z<16;z++){_LS.fill(255,o+z*48,o+z*48+16);if(!shut[k])for(let x=0,q=t0+z*48;x<16;x++,q++)if(_TOP[q]<0)_TOP[q]=l;}shut[k]=1;continue;} // solid rock from here down
+    if(j>=b.length){for(let z=0;z<16;z++)_LS.fill(15,o+z*48,o+z*48+16);continue;}
+    const w=wat[k],in_=y>=w[0]&&y<w[1];
+    if(in_&&sat[k]){for(let z=0;z<16;z++)_LS.fill(2,o+z*48,o+z*48+16);continue;} // deep in open water: as dark as it gets
+    let full=in_;
     for(let z=0;z<16;z++){
-      let i=y*256+z*16,r=o+z*48,q=t0+z*48;
+      let i=j+z*16,r=o+z*48,q=t0+z*48;
       for(let x=0;x<16;x++,i++,r++,q++){
-        if(OPQ[b[i]]){_LS[r]=255;if(_TOP[q]<0)_TOP[q]=y;}
-        else if(_TOP[q]>=0)_LS[r]=0;else if(isWaterAny(b[i])){const d=_DEEP[q]=Math.min(65,_DEEP[q]+1);_LS[r]=15-(d/5|0);}else _LS[r]=15-(_DEEP[q]/5|0); // under water it gets darker with every few blocks
+        if(OPQ[b[i]]){_LS[r]=255;if(_TOP[q]<0)_TOP[q]=l;full=false;}
+        else if(_TOP[q]>=0){_LS[r]=0;full=false;}else if(isWaterAny(b[i])){const d=_DEEP[q]=Math.min(65,_DEEP[q]+1);_LS[r]=15-(d/5|0);if(d<65)full=false;}else _LS[r]=15-(_DEEP[q]/5|0); // under water it gets darker with every few blocks
       }
     }
+    sat[k]=full?1:0;
   }
-  for(let y=0;y<=hi;y++)for(let i=0;i<48;i++){const o=y*LC;_LS[o+i]=_LS[o+47*48+i]=_LS[o+i*48]=_LS[o+i*48+47]=255;} // the rim is too far away to matter
-  if(any){_LB.fill(0,(hi+1)*LC);for(let i=0,n=(hi+1)*LC;i<n;i++)_LB[i]=_LS[i]===255?255:0;}
+  for(let y=0;y<H;y++)for(let i=0;i<48;i++){const o=y*LC;_LS[o+i]=_LS[o+47*48+i]=_LS[o+i*48]=_LS[o+i*48+47]=255;} // the rim is too far away to matter
+  if(any){_LB.fill(0,H*LC,(H+1)*LC);for(let i=0,n=H*LC;i<n;i++)_LB[i]=_LS[i]===255?255:0;}
   let qt=0;
   for(let rz=1;rz<47;rz++)for(let rx=1;rx<47;rx++){
-    const q=rx+rz*48,t0=_TOP[q],tn=Math.min(WH-1,Math.max(_TOP[q-1],_TOP[q+1],_TOP[q-48],_TOP[q+48]));
-    for(let y=t0+1;y<=tn;y++)if(qt<_LQ.length)_LQ[qt++]=q+y*LC;
+    const q=rx+rz*48,t0=_TOP[q],tn=Math.min(H-1,Math.max(_TOP[q-1],_TOP[q+1],_TOP[q-48],_TOP[q+48]));
+    for(let y=t0+1;y<=tn;y++)if(qt<_LQ.length&&_LS[q+y*LC]>2)_LQ[qt++]=q+y*LC; // where it is as good as dark nothing spreads
   }
-  bfsSpread(_LS,qt);
+  const LN=(H+1)*LC;bfsSpread(_LS,qt,LN,1);
   // ---- blocks that shine ----
   if(any){
     qt=0;
     B9.forEach((n,k)=>n.srcs.forEach(i=>{
-      const x=(k%3)*16+(i&15),z=((k/3)|0)*16+(i>>4&15),r=x+z*48+(i>>8)*LC,l=EMI[n.b[i]];
+      const x=(k%3)*16+(i&15),z=((k/3)|0)*16+(i>>4&15),r=x+z*48+((i>>8)-base)*LC,l=EMI[keptAt(n,i)];
       if(x<1||x>46||z<1||z>46)return;
       if(_LB[r]!==255){if(_LB[r]<l){_LB[r]=l;_LQ[qt++]=r;}}
       else for(const s of LSTEP){const m=r+s;if(m>=0&&m<LN&&_LB[m]<l-1){_LB[m]=l-1;_LQ[qt++]=m;}} // a solid one lights its neighbours
     }));
-    bfsSpread(_LB,qt);
+    bfsSpread(_LB,qt,LN);
   }
-  if(!c.light)c.light=new Uint8Array(CH*CH*WH);
-  c.light.fill(240,(hi+1)*256);
-  for(let y=0,i=0;y<=hi;y++)for(let z=16;z<32;z++)for(let x=16;x<32;x++,i++){
-    const r=x+z*48+y*LC,s=_LS[r];
-    c.light[i]=s===255?EMI[c.b[i]]:(any?_LB[r]:0)|s<<4;
+  const n=c.b.length,y0=c.o>>8;if(!c.light||c.light.length!==n)c.light=new Uint8Array(n);
+  for(let i=0;i<n;){
+    const l=(i>>8)+y0-base;if(l>=H){c.light.fill(240,i);break;}
+    for(let z=16;z<32;z++)for(let x=16;x<32;x++,i++){const r=x+z*48+l*LC,s=_LS[r];c.light[i]=s===255?EMI[c.b[i]]:(any?_LB[r]:0)|s<<4;}
   }
   c.lightOk=true;
 }
@@ -3078,16 +3181,17 @@ function relight(cx,cz,wx,wy,wz,old,t){
   const N9=[];let ok=true;
   for(let dz=-1;dz<=1;dz++)for(let dx=-1;dx<=1;dx++){const n=chunks.get(ckey(cx+dx,cz+dz));N9.push(n);if(!n||!n.lightOk)ok=false;}
   if(!ok){for(const n of N9)if(n){n.lightOk=false;n.lv=(n.lv||0)+1;LIT.add(n);}return;} // next to land that is not lit yet: calculate it all later
-  let mask=0;
-  const col0=(wx&15)+16+((wz&15)+16)*48,c0=col0+wy*LC;
+  if(oe||ne)for(const n of N9)if(wy+15>=topOf(n))growTo(n,wy+15);
+  let mask=0,base=1e9;for(const n of N9)base=Math.min(base,n.o>>8);const HB=base*256,LN=(WH-base)*LC; // r counts from the height base here
+  const col0=(wx&15)+16+((wz&15)+16)*48,c0=col0+(wy-base)*LC;
   for(const sh of [4,0]){
     const keep=sh?15:240,rem=[],add=[],lift=[];
-    const get=r=>{const c=r%LC;return N9[LCH[c]].light[LIDX[c]+((r/LC)|0)*256]>>sh&15;};
-    const blk=r=>{const c=r%LC;return N9[LCH[c]].b[LIDX[c]+((r/LC)|0)*256];};
-    const set=(r,v)=>{const c=r%LC,L=N9[LCH[c]].light,i=LIDX[c]+((r/LC)|0)*256;L[i]=L[i]&keep|v<<sh;mask|=LMASK[c];};
+    const get=r=>{const c=r%LC,n=N9[LCH[c]],i=LIDX[c]+((r/LC)|0)*256+HB-n.o;return i<0?0:(i<n.light.length?n.light[i]:240)>>sh&15;};
+    const blk=r=>{const c=r%LC;return keptAt(N9[LCH[c]],LIDX[c]+((r/LC)|0)*256+HB);};
+    const set=(r,v)=>{const c=r%LC,n=N9[LCH[c]],L=n.light,i=LIDX[c]+((r/LC)|0)*256+HB-n.o;if(i<0||i>=L.length)return;L[i]=L[i]&keep|v<<sh;mask|=LMASK[c];};
     const around=(r,f)=>{const c=r%LC,x=c%48;if(x<47)f(r+1);if(x>0)f(r-1);if(c<LC-48)f(r+48);if(c>=48)f(r-48);if(r+LC<LN)f(r+LC);if(r>=LC)f(r-LC);};
     const cols=new Map(),sky=r=>{ // light that comes straight down to this cell; weaker under water, 0 below a roof
-      const c=r%LC;let q=cols.get(c);if(!q){cols.set(c,q=new Uint8Array(WH));let d=0;for(let y=WH-1,s=c+y*LC;y>=0;y--,s-=LC){const b=blk(s);if(OPQ[b])break;if(isWaterAny(b))d++;q[y]=15-(Math.min(65,d)/5|0);}}
+      const c=r%LC;let q=cols.get(c);if(!q){cols.set(c,q=new Uint8Array(WH-base));let d=0;for(let y=WH-1-base,s=c+y*LC;y>=0;y--,s-=LC){const b=blk(s);if(OPQ[b])break;if(isWaterAny(b))d++;q[y]=15-(Math.min(65,d)/5|0);}}
       return q[(r/LC)|0];
     };
     const l=get(c0);
@@ -3116,7 +3220,7 @@ function relight(cx,cz,wx,wy,wz,old,t){
     for(let i=0;i<lift.length;i+=2){if(get(lift[i])<lift[i+1])set(lift[i],lift[i+1]);add.push(lift[i]);}
     for(let i=0;i<add.length;i++){
       const nl=get(add[i])-1;
-      if(nl>0)around(add[i],r=>{if(get(r)<nl&&!OPQ[blk(r)]){set(r,nl);add.push(r);}});
+      if(nl>(sh?1:0))around(add[i],r=>{if(get(r)<nl&&!OPQ[blk(r)]){set(r,nl);add.push(r);}});
     }
   }
   for(let k=0;k<9;k++)if(mask>>k&1){LIT.add(N9[k]);N9[k].lv=(N9[k].lv||0)+1;}
@@ -3126,11 +3230,10 @@ function ensureLight(cx,cz){
   if(!c.lightOk)computeLight(c);
 }
 function getLight(wx,wy,wz){ // packed: block | sky<<4
-  if(wy<0)return 0;
   if(wy>=WH)return 240;
   const c=chunks.get(ckey(wx>>4,wz>>4));
   if(!c||!c.light)return 0;
-  return c.light[(wx&15)+(wz&15)*CH+wy*256];
+  const i=(wx&15)+(wz&15)*CH+wy*256-c.o;return i<0?0:i<c.light.length?c.light[i]:240;
 }
 
 // --- redstone ----------------------------------------------------------------------
@@ -3297,7 +3400,7 @@ function movePiston(x,y,z,t,E){
   const touched=[[x,y,z]],put=(p,b)=>{E.set(...p,b);touched.push(p);};
   if(want){
     let n=1;
-    while(n<=13&&!GIVES(getBlock(...at(n)))){const p=at(n);if(FIXED(getBlock(...p))||p[1]<1||p[1]>=WH-1)return;n++;}
+    while(n<=13&&!GIVES(getBlock(...at(n)))){const p=at(n);if(FIXED(getBlock(...p))||p[1]<=LOW()||p[1]>=WH-1)return;n++;}
     if(n>13)return;
     const e=getBlock(...at(n));
     if(e!==AIR&&!isFluid(e))E.pop(...at(n),e);
@@ -3429,7 +3532,7 @@ function rayBox(ox,oy,oz,dx,dy,dz,x0,y0,z0,x1,y1,z1){
   return t0;
 }
 function groundY(wx,wz){
-  for(let y=WH-1;y>=0;y--){
+  for(let y=WH-1,l=LOW();y>=l;y--){
     const b=getBlock(wx,y,wz);
     if(b===WATER||b===LAVA)return null;
     if(isSolid(b))return {y,b};
@@ -3445,24 +3548,25 @@ const GREW2=1798004304000,WOODS=t=>(t>=JLOG&&t<=CHLOG)||t===JLEAF||t===CHLEAF||t
 const WILD=t=>WOODS(t)||t===CANE||(t>=MUSHR&&t<CAKE)||t===PUMPKIN||(t>=BNEST&&t<BHIVE);
 const GREW=1797998006789; // when wild plants came into the world
 function noWild(c,e){ // what grows wild since round eleven must not appear in houses that are older, or hang in the air
-  let any=false;const hard=[],late=[];for(const [i,v] of e)if(v[1]<GREW2&&isSolid(v[0])&&!SOIL(v[0])&&!WILD(v[0])){late.push(i);if(v[1]<GREW)hard.push(i);}
-  for(let i=SEA*256;i<c.b.length;i++){
-    const t=c.b[i];if((t<PUMPKIN&&!isVine(t))||!WILD(t)||e.has(i))continue;const x=i&15,z=i>>4&15,y=i>>8,wd=WOODS(t),old=wd?late:hard;if(wd&&old.length<8&&t!==BAMB&&t!==PETAL)continue;let gone=false;
-    if(t>=BNEST){const o=HD[t-BNEST&3],a=x+o[0],b=z+o[1];gone=a>=0&&a<16&&b>=0&&b<16&&!isOpaque(c.b[a+b*16+y*256]);}
-    else gone=(!wd||t===BAMB||t===PETAL)&&e.has(i-256)&&e.get(i-256)[1]<(wd?GREW2:GREW)&&(t===BAMB?c.b[i-256]!==BAMB&&!SOIL(c.b[i-256]):t===CANE?c.b[i-256]!==CANE&&!SOIL(c.b[i-256])&&c.b[i-256]!==SAND:!isOpaque(c.b[i-256]));
+  let any=false;const under=i=>keptAt(c,i-256),hard=[],late=[];for(const [i,v] of e)if(v[1]<GREW2&&isSolid(v[0])&&!SOIL(v[0])&&!WILD(v[0])){late.push(i);if(v[1]<GREW)hard.push(i);}
+  for(let i=SEA*256,e_=c.b.length+c.o;i<e_;i++){
+    const t=c.b[i-c.o];if((t<PUMPKIN&&!isVine(t))||!WILD(t)||e.has(i))continue;const x=i&15,z=i>>4&15,y=i>>8,wd=WOODS(t),old=wd?late:hard;if(wd&&old.length<8&&t!==BAMB&&t!==PETAL)continue;let gone=false;
+    if(t>=BNEST){const o=HD[t-BNEST&3],a=x+o[0],b=z+o[1];gone=a>=0&&a<16&&b>=0&&b<16&&!isOpaque(keptAt(c,a+b*16+y*256));}
+    else gone=(!wd||t===BAMB||t===PETAL)&&e.has(i-256)&&e.get(i-256)[1]<(wd?GREW2:GREW)&&(t===BAMB?under(i)!==BAMB&&!SOIL(under(i)):t===CANE?under(i)!==CANE&&!SOIL(under(i))&&under(i)!==SAND:!isOpaque(under(i)));
     if(!gone&&old.length>7){let n=0;for(const j of old)if(Math.abs((j&15)-x)<4&&Math.abs((j>>4&15)-z)<4&&Math.abs((j>>8)-y)<4&&++n>7)break;gone=n>7;}
-    if(gone){c.b[i]=AIR;any=true;}
+    if(gone){c.b[i-c.o]=AIR;any=true;}
   }
   return any;
 }
 function applyEdits(c,e,dim){ // everyone's changes go into a freshly generated chunk before it is used
   c.edited=[...e.keys()];
-  for(const [i,v] of e)c.b[i]=shown(v[0]);
-  for(const i of e.keys())if(c.b[i+256]===BFLOWER&&!e.has(i+256)&&![GRASS,DIRT,DRYGRASS].includes(c.b[i]))c.b[i+256]=AIR; // these flowers are younger than many houses
-  if(dim===0)noWild(c,e);
+  let top=-1e9;for(const i of e.keys())top=Math.max(top,i>>8);if(top>=topOf(c))growTo(c,top);
+  for(const [i,v] of e)if(i>=c.o+256)c.b[i-c.o]=shown(v[0]);
+  for(const i of e.keys())if(keptAt(c,i+256)===BFLOWER&&!e.has(i+256)&&![GRASS,DIRT,DRYGRASS].includes(keptAt(c,i)))c.b[i+256-c.o]=AIR; // these flowers are younger than many houses
+  c.wat=c.rok=null;if(dim===0)noWild(c,e);
   if(dim===1)for(const [i,v] of e)if(v[0]===PORTAL)for(const [a,b] of HD)for(let k=1;k<4;k++){
     const x=(i&15)+a*k,z=(i>>4&15)+b*k,j=x+z*16+(i>>8)*256;
-    if(x>=0&&x<16&&z>=0&&z<16&&!e.has(j)&&c.b[j]===NBRICK)c.b[j]=AIR;
+    if(x>=0&&x<16&&z>=0&&z<16&&!e.has(j)&&keptAt(c,j)===NBRICK)c.b[j-c.o]=AIR;
   }
 }
 const FARN=128; // far land comes in squares this wide
@@ -3522,11 +3626,12 @@ function farTile(j){ // one square of far land, in steps of s blocks. j.tops: wh
   return {pos:V.slice(0,nv*4),col:C.slice(0,nv*4),idx:nv<65536?new Uint16Array(I.subarray(0,ni)):I.slice(0,ni),lo:lo/8,hi:hi/8};
 }
 function fluidSeeds(c){ // water and lava of a chunk that has somewhere to flow
-  const o=[],bx=c.cx*CH,bz=c.cz*CH,b=c.b;
-  for(let i=256;i<b.length;i++){
+  const o=[],bx=c.cx*CH,bz=c.cz*CH,b=c.b,dull=dullOf(c);
+  for(let i=256,m=0;i<b.length;i++){
+    if(!(i&255)){m=dull((i+c.o)>>8);if(m>1){i+=255;continue;}}
     const t=b[i];if(t!==WATER&&t!==LAVA)continue;
-    const x=i&15,z=i>>4&15,y=i>>8,open=n=>n===AIR||CROSS(n);
-    if(open(b[i-256])||HD.some(([p,q])=>open(getBlock(bx+x+p,y,bz+z+q))))o.push(i);
+    const x=i&15,z=i>>4&15,y=(i+c.o)>>8;if(m&&x===1&&z>0&&z<15){i+=13;continue;}const open=n=>n===AIR||CROSS(n);
+    if(open(b[i-256])||HD.some(([p,q])=>open(getBlock(bx+x+p,y,bz+z+q))))o.push(i+c.o);
   }
   return o;
 }
@@ -3541,8 +3646,8 @@ function workerMain(){
     for(const q of j.know){
       const k=ckey(q.cx,q.cz),id=DIM+'/'+q.cx+'/'+q.cz;
       if(q.b){ // as it is on the page right now
-        const old=chunks.get(k);let same=!!old;if(old)for(let i=0;i<q.b.length;i++){const x=old.b[i],y=q.b[i];if(x!==y&&(OPQ[x]!==OPQ[y]||EMI[x]!==EMI[y])){same=false;break;}}
-        const c={cx:q.cx,cz:q.cz,b:q.b,light:q.light||(old&&old.light)||null,given:!!q.light,lightOk:!!q.light||(same&&old.lightOk&&!old.given),built:false,modified:false};
+        const old=chunks.get(k);let same=!!old&&old.b.length===q.b.length&&old.o===q.o;if(same)for(let i=0;i<q.b.length;i++){const x=old.b[i],y=q.b[i];if(x!==y&&(OPQ[x]!==OPQ[y]||EMI[x]!==EMI[y])){same=false;break;}}
+        const c={cx:q.cx,cz:q.cz,b:q.b,o:q.o,light:q.light||(same&&old.light)||null,given:!!q.light,lightOk:!!q.light||(same&&old.lightOk&&!old.given),built:false,modified:false};
         chunks.set(k,c);if(!same)dark(DIM,q.cx,q.cz);if(q.light)c.lightOk=true;
       }else{ // as it grows, with these changes
         if(q.i){const e=new Map();for(let i=0;i<q.i.length;i++)e.set(q.i[i],[q.t[i],q.at[i]]);EDS.set(id,e);}else EDS.delete(id);
@@ -3551,7 +3656,7 @@ function workerMain(){
     }
     _lc=null;const c=getChunk(j.cx,j.cz),A=buildChunkArrays(j.cx,j.cz),S=pack(A.S),W=pack(A.W),L={};
     for(const k of ['signs','hoppers','beacons','jukes','fires','cmps','sens','buds','rods','nests'])if(A.S[k])L[k]=A.S[k];
-    const r={k:'c',id:j.id,S,W,L,light:c.light.slice()};if(j.need){r.b=c.b.slice();r.seeds=fluidSeeds(c);}
+    const r={k:'c',id:j.id,S,W,L,light:c.light.slice()};if(j.need){r.b=c.b.slice();r.o=c.o;r.seeds=fluidSeeds(c);}
     const tr=[r.light.buffer];if(r.b)tr.push(r.b.buffer);for(const s of [S,W])if(s)for(const k in s)tr.push(s[k].buffer);send(r,tr);
   };
   self.onmessage=ev=>{
@@ -4352,8 +4457,8 @@ function seedChunkFluids(c,known){
   c.fseed=true;
   const bx=c.cx*CH,bz=c.cz*CH;
   if(known)for(const i of known)queueFluid(bx+(i&15),i>>8,bz+(i>>4&15));
-  else for(let x=0;x<CH;x++)for(let z=0;z<CH;z++)for(let y=1;y<WH;y++){
-    const t=c.b[x+z*CH+y*256];
+  else for(let x=0;x<CH;x++)for(let z=0;z<CH;z++)for(let y=(c.o>>8)+1,yT=topOf(c);y<yT;y++){
+    const t=c.b[x+z*CH+y*256-c.o];
     if(t===WATER||t===LAVA){
       // only seed sources whose neighbourhood could actually flow
       const bl=getBlock(bx+x,y-1,bz+z);
@@ -4364,7 +4469,7 @@ function seedChunkFluids(c,known){
       }
     }
   }
-  if(c.edited){for(const i of c.edited){const t=c.b[i];if(t===PLATE+1||t===SHRI+1||gives(t)||(isButton(t)&&isOn(t)))watch(bx+(i&15),i>>8,bz+(i>>4&15),2+Math.random()*2);
+  if(c.edited){for(const i of c.edited){const t=keptAt(c,i);if(t===PLATE+1||t===SHRI+1||gives(t)||(isButton(t)&&isOn(t)))watch(bx+(i&15),i>>8,bz+(i>>4&15),2+Math.random()*2);
       if(isRep(t)||isRTorch(t)||isPiston(t)||(isObs(t)&&isOn(t)))RSWAKE.push([bx+(i&15),i>>8,bz+(i>>4&15),DIM]);
       if((t>=DOORB&&t<DOORB+8)||isTrap(t)||isGate(t)||isDisp(t)||t===NOTE)rsDoors([[bx+(i&15),i>>8,bz+(i>>4&15)]]);}
     for(const i of c.edited)queueFluidAround(bx+(i&15),i>>8,bz+(i>>4&15));c.edited=null;}
@@ -4453,7 +4558,7 @@ function askChunk(o,cx,cz){
     const x=cx+a,z=cz+b,k=ckey(x,z),t=tokOf(x,z);if(Math.abs(a)<2&&Math.abs(b)<2)toks.push(t);
     if((o.know.get(k)||'e')===t)continue;
     o.know.set(k,t);const q={cx:x,cz:z};
-    if(t[0]==='m'){const m=chunks.get(k);q.b=m.b.slice();tr.push(q.b.buffer);if(m.lightOk&&m.light){q.light=m.light.slice();tr.push(q.light.buffer);}}
+    if(t[0]==='m'){const m=chunks.get(k);q.b=m.b.slice();q.o=m.o;tr.push(q.b.buffer);if(m.lightOk&&m.light){q.light=m.light.slice();tr.push(q.light.buffer);}}
     else if(t!=='e'){const e=NET.chunk(DIM,x,z),n=e.size;q.i=new Int32Array(n);q.t=new Int32Array(n);q.at=new Float64Array(n);let i=0;for(const [p,v] of e){q.i[i]=p;q.t[i]=v[0];q.at[i++]=v[1];}}
     know.push(q);
   }
@@ -4470,11 +4575,11 @@ function takeChunk(j,r){
   if(c&&(c.made||0)!==j.made)return; // built here in the meantime: that one is newer
   if(!c){
     if(!fresh||!r.b){queueT=9;return;} // somebody built there just now: ask again
-    c={cx:j.cx,cz:j.cz,b:r.b,mesh:null,wmesh:null,built:false,modified:false,ev:evTok(DIM,j.cx,j.cz)};
+    c={cx:j.cx,cz:j.cz,b:r.b,o:r.o,mesh:null,wmesh:null,built:false,modified:false,ev:evTok(DIM,j.cx,j.cz)};
     const e=NET&&NET.chunk(DIM,j.cx,j.cz);if(e)c.edited=[...e.keys()];
     chunks.set(k,c);_lc=null;
   }
-  if(fresh){c.light=r.light;c.lightOk=true;}
+  if(fresh){if(r.light.length>c.b.length)growTo(c,((r.light.length+c.o)>>8)-1);if(r.light.length<c.b.length){c.light=new Uint8Array(c.b.length).fill(240);c.light.set(r.light);}else c.light=r.light;c.lightOk=true;}
   seedChunkFluids(c,fresh?r.seeds:undefined);
   showChunk(c,r.S,r.W,r.L,true);
   if(!fresh)again.set(k,c);
@@ -4918,7 +5023,7 @@ function updatePlayer(dt){
   const ml=Math.hypot(mx,mz);
   if(ml>1){mx/=ml;mz/=ml;}
 
-  if(spec){P.fly=true;P.y=Math.max(-8,Math.min(WH+80,P.y));}
+  if(spec){P.fly=true;P.y=Math.max(LOW()-8,Math.min(WH+80,P.y));}
   const wx=Math.floor(P.x),wzz=Math.floor(P.z);
   const fb1=getBlock(wx,Math.floor(P.y+(P.swim?0.25:0.4)),wzz);
   const fb2=getBlock(wx,Math.floor(P.y+(P.swim?0.5:1.2)),wzz);
@@ -5006,7 +5111,7 @@ function updatePlayer(dt){
   const vyBefore=P.vy;
   const my=(P.vy+half)*dt;P.y+=my;if(!spec)collide(P,PW,P.h,1,my);
   if(!P.onGround&&P.vy<=0&&P.vy>-1.5&&!P.fly&&(bodyHits(P.x,P.y-0.012,P.z,PW,P.h)||(!P.down&&Math.abs(P.y-Math.round(P.y))<0.012&&getBlock(Math.floor(P.x),Math.round(P.y)-1,Math.floor(P.z))===SCAF)))P.onGround=true; // standing, even if this frame was too short to touch down
-  if(P.y<-16&&!dead){
+  if(P.y<LOW()-16&&!dead){
     if(survival&&!P.fly){iframe=0;damagePlayer(1000,undefined,undefined,true);}
     else if(DIM===2){P.x=46.5;P.y=31.02;P.z=0.5;P.vx=P.vy=P.vz=0;P.glide=false;initialBuild();}
     else respawn();
@@ -5070,7 +5175,7 @@ function updatePlayer(dt){
       if(air<12&&(drownT-=dt)<=0){drownT=0.4;air=Math.min(12,air+1);}
     }
     // the void
-    if(P.y<-3){
+    if(P.y<LOW()-3){
       voidT-=dt;
       if(voidT<=0){voidT=0.5;iframe=0;damagePlayer(4,undefined,undefined,true);}
     }else voidT=0;
@@ -5802,7 +5907,7 @@ function updateShulker(m,dt){
   }else m.atk=Math.max(m.atk,1);
   if((m.ex&1)!==open){setEx(m,open);if(d<20)SND.noise({f:open?700:400,q:1,dur:0.12,vol:0.12});}
   m.x=m.x0=m.x0===undefined?m.x:m.x0;m.z=m.z0=m.z0===undefined?m.z:m.z0;m.vx=m.vz=0;m.vy=Math.max(-20,m.vy-24*dt);moveEnt(m,dt);
-  if(m.y<-12)m.dead=true;
+  if(m.y<LOW()-12)m.dead=true;
   m.group.position.set(m.x,m.y,m.z);m.group.rotation.y=m.yaw;
 }
 function spawnGuards(){
@@ -5891,12 +5996,12 @@ function endermanTeleport(m){
   for(let tries=0;tries<20;tries++){
     const bx2=Math.floor((m.aggro?P.x:m.x)+(Math.random()-0.5)*20);
     const bz2=Math.floor((m.aggro?P.z:m.z)+(Math.random()-0.5)*20);
-    let by=-1;
-    for(let y=Math.min(WH-4,Math.floor(m.y)+8);y>2;y--){
+    let by=-1e4;
+    for(let y=Math.min(WH-4,Math.floor(m.y)+8),n=0;y>LOW()+2&&n<70;y--,n++){
       if(isSolid(getBlock(bx2,y,bz2))&&getBlock(bx2,y+1,bz2)===AIR&&
          getBlock(bx2,y+2,bz2)===AIR&&getBlock(bx2,y+3,bz2)===AIR){by=y;break;}
     }
-    if(by<0)continue;
+    if(by===-1e4)continue;
     m.x=bx2+0.5;m.y=by+1.02;m.z=bz2+0.5;m.vx=m.vy=m.vz=0;
     break;
   }
@@ -6124,7 +6229,7 @@ function updateMob(m,dt){
   const wasG=m.onGround;
   if(m.blocked&&walking&&!fluid){if(SPIDERS.has(m.kind))m.vy=3.2;else if(wasG)m.vy=7;}
   moveEnt(m,dt);m.blocked=m.hitWall;
-  if(m.y<-12)m.dead=true;
+  if(m.y<LOW()-12)m.dead=true;
   // legs
   const amp=walking?0.55:0;
   m.phase+=sp*dt*5;
@@ -6276,8 +6381,8 @@ function spawnInCaves(){
     const a=Math.random()*Math.PI*2,d=14+Math.random()*24,x=Math.floor(P.x+Math.cos(a)*d),z=Math.floor(P.z+Math.sin(a)*d);
     let y=Math.floor(P.y-10+Math.random()*20);
     const air=q=>getBlock(x,q,z)===AIR;
-    if(y<2||y>WH-4||!air(y))continue;
-    for(let k=0;k<10&&y>2&&air(y-1);k++)y--;
+    if(y<LOW()+2||y>WH-4||!air(y))continue;
+    for(let k=0;k<10&&y>LOW()+2&&air(y-1);k++)y--;
     if(air(y-1)||!isOpaque(getBlock(x,y-1,z))||!air(y+1)||(getLight(x,y,z)>>4)>7||!darkAt(x,y,z)||inCity(x,y,z)||inTrial(x,y,z))continue;
     spawnHostile(x,y,z,true);return;
   }
@@ -6295,7 +6400,7 @@ function updateMagma(m,dt){ // sits, then leaps at you; the bigger, the harder
     }
   }
   if(fl)m.vy+=(3-m.vy)*Math.min(1,dt*4);else m.vy=Math.max(-40,m.vy-24*dt);
-  moveEnt(m,dt);if(m.y<-12)m.dead=true;
+  moveEnt(m,dt);if(m.y<LOW()-12)m.dead=true;
   m.sq=(m.sq||0)*Math.exp(-6*dt);
   if(P.ok&&m.atk<=0&&d<m.w+0.55&&P.y<m.y+m.h+0.2&&P.y+P.h>m.y){m.atk=0.9;if(m.kind==='magma'||k)P.hurt(m.kind==='slime'?k*2:[2,4,6][k]||4,m.x,m.z);}
   m.body.scale.set(s*(1-m.sq*0.5),s*(1+m.sq),s*(1-m.sq*0.5));
@@ -6314,7 +6419,7 @@ function updateHappy(m,dt){ // floats about slowly; with a harness on it waits n
   if(m.baby&&(m.grow=(m.grow===undefined?240:m.grow)-dt)<=0)growUp(m);
   const P=target(m),wait=m.ex&16||(P.ok&&Math.hypot(P.x-m.x,P.z-m.z)<7),fl=floorUnder(m.x,m.y,m.z,24);m.t-=dt;m.phase+=dt;m.snd-=dt;
   if(m.t<=0||m.hitWall){m.t=3+Math.random()*4;m.tyaw=m.hitWall?m.tyaw+2:Math.random()*6.283;}
-  const v=wait?0:1.2,k=1-Math.exp(-1.5*dt),want=(fl===null?(m.y<8?m.y+1:m.y-3):fl+(wait?0.7:4))+Math.sin(m.phase*0.8)*0.15;m.vx+=(-Math.sin(m.yaw)*v-m.vx)*k;m.vz+=(-Math.cos(m.yaw)*v-m.vz)*k;m.vy+=(Math.max(-2,Math.min(1.5,want-m.y))-m.vy)*k;if(!wait)m.yaw+=angDiff(m.tyaw,m.yaw)*Math.min(1,dt);
+  const v=wait?0:1.2,k=1-Math.exp(-1.5*dt),want=(fl===null?(m.y<LOW()+8?m.y+1:m.y-3):fl+(wait?0.7:4))+Math.sin(m.phase*0.8)*0.15;m.vx+=(-Math.sin(m.yaw)*v-m.vx)*k;m.vz+=(-Math.cos(m.yaw)*v-m.vz)*k;m.vy+=(Math.max(-2,Math.min(1.5,want-m.y))-m.vy)*k;if(!wait)m.yaw+=angDiff(m.tyaw,m.yaw)*Math.min(1,dt);
   moveEnt(m,dt);ghastLook(m,m.phase,false);m.group.position.set(m.x,m.y,m.z);m.group.rotation.y=m.yaw;
   if(m.snd<0){m.snd=7+Math.random()*12;mobVoice('hghast',0.25/(1+Math.hypot(SELF.x-m.x,SELF.z-m.z)*0.1),false,m.baby?1.5:1,m);}
 }
@@ -6332,7 +6437,7 @@ function flyHappy(dt){ // the one who climbed on first steers: W where you look,
   const m=mount;let f=0,s=0,u=0;if(!invOpen){f=(keys.KeyW?1:0)-(keys.KeyS?0.5:0)-joyY;s=(keys.KeyD?1:0)-(keys.KeyA?1:0)+joyX;u=keys.Space?1:0;}
   const fast=(keys.ShiftLeft||keys.ShiftRight||sprintLatch)&&f>0,v=fast?11:7,k=1-Math.exp(-2.2*dt),cp=Math.cos(pitch),bob=Math.sin(m.phase*0.9)*0.12;m.phase+=dt;
   if(f||s)m.yaw+=angDiff(yaw,m.yaw)*Math.min(1,dt*2.5);m.tyaw=m.yaw;
-  m.vx+=((-Math.sin(yaw)*f*cp+Math.cos(yaw)*s)*v-m.vx)*k;m.vz+=((-Math.cos(yaw)*f*cp-Math.sin(yaw)*s)*v-m.vz)*k;m.vy+=(Math.max(-v,Math.min(v,Math.sin(pitch)*f*v+u*6+bob))-m.vy)*k;if(m.y>WH+20)m.vy=Math.min(m.vy,0);if(m.y<3||isFluid(getBlock(Math.floor(m.x),Math.floor(m.y+1),Math.floor(m.z))))m.vy=Math.max(m.vy,2);
+  m.vx+=((-Math.sin(yaw)*f*cp+Math.cos(yaw)*s)*v-m.vx)*k;m.vz+=((-Math.cos(yaw)*f*cp-Math.sin(yaw)*s)*v-m.vz)*k;m.vy+=(Math.max(-v,Math.min(v,Math.sin(pitch)*f*v+u*6+bob))-m.vy)*k;if(m.y>WH+20)m.vy=Math.min(m.vy,0);if(m.y<LOW()+3||isFluid(getBlock(Math.floor(m.x),Math.floor(m.y+1),Math.floor(m.z))))m.vy=Math.max(m.vy,2);
   const h=m.h;m.h=SEATY+1.5;moveEnt(m,dt);m.h=h;ghastLook(m,m.phase,false);m.group.position.set(m.x,m.y,m.z);m.group.rotation.y=m.yaw;[P.x,P.y,P.z]=seatAt(m,0);P.vx=m.vx;P.vz=m.vz;P.vy=0;P.onGround=true;
   sitCam(dt,fast);if([...REM.values()].some(r=>r.sit&&r.dim===DIM&&Math.hypot(r.x-m.x,r.y-m.y-SEATY,r.z-m.z)<1.9))goalDone('sky4');
   if(keys.KeyC&&stepOff(m)){mount=null;m.ridden=false;m.vx=m.vz=m.vy=0;}
@@ -6507,7 +6612,7 @@ function updateOrbs(dt){
     const dx=P.x-o.x,dy=P.y+0.7-o.y,dz=P.z-o.z,d=Math.hypot(dx,dy,dz),here=o.dim===DIM;
     if(here&&!dead&&d<5){const k=dt*(5-d)*9/(d||1);o.vx+=dx*k;o.vy+=dy*k+dt*14;o.vz+=dz*k;o.vx*=1-dt*2;o.vz*=1-dt*2;}
     if(here&&(!dead&&d<0.8)){addXp(o.v);SND.tone({f:900+Math.random()*700,dur:0.12,vol:0.09,type:'triangle',slide:1.2});o.life=0;}
-    if(o.life<=0||o.y<-20){scene.remove(o.m);ORBS.splice(i,1);continue;}
+    if(o.life<=0||o.y<LOW()-20){scene.remove(o.m);ORBS.splice(i,1);continue;}
     o.m.visible=here;
     if(!here)continue;
     o.vy-=16*dt;moveEnt(o,dt);
@@ -6750,7 +6855,7 @@ function updateParrot(m,dt){
   }
   if(m.flee>0)m.flee-=dt;
   if(isFluid(getBlock(Math.floor(m.x),Math.floor(m.y),Math.floor(m.z))))m.vy=3;
-  m.yaw+=angDiff(m.tyaw,m.yaw)*Math.min(1,dt*7);if(!m.on)moveEnt(m,dt);if(m.y<-12)m.dead=true;
+  m.yaw+=angDiff(m.tyaw,m.yaw)*Math.min(1,dt*7);if(!m.on)moveEnt(m,dt);if(m.y<LOW()-12)m.dead=true;
   if(m.snd<=0){m.snd=5+Math.random()*10;const q=Math.hypot(SELF.x-m.x,SELF.y-m.y,SELF.z-m.z);if(q<18){const foe=[...MOBS,...ghostMobs()].find(o=>HOSTILE.has(o.kind)&&Math.hypot(o.x-m.x,o.z-m.z)<16);mobVoice(foe&&foe.kind!=='wither'?foe.kind:'parrot',0.3/(1+q*0.15),false,foe?1.7:1,m);}} // warns of monsters by copying them
   m.flap(m.age,up&&!m.on?1:0);m.group.position.set(m.x,m.y,m.z);m.group.rotation.y=m.yaw;
 }
@@ -6784,7 +6889,7 @@ function updateBee(m,dt){
   if(m.ex&2){
     if((m.angry=(m.angry===undefined?20:m.angry)-dt)<=0||!T.ok||m.stung!==undefined)setEx(m,m.ex&1);
     else{const d=fly(T.x,T.y+1.1,T.z,5.2);if(d<1.1&&m.atk<=0){m.atk=2;T.hurt(2,m.x,m.z,[9,8,0]);m.stung=6;mobVoice('bee',0.4,true,1,m);}}
-  }else if(!h||!isNest(getBlock(...h))){if(m.t<=0){m.t=2+Math.random()*3;m.go=[m.x+(Math.random()-0.5)*8,Math.max(2,m.y+(Math.random()-0.55)*3),m.z+(Math.random()-0.5)*8];if(Math.random()<(h?0.15:0.02)){m.dead=true;}}if(m.go)fly(...m.go,2);}
+  }else if(!h||!isNest(getBlock(...h))){if(m.t<=0){m.t=2+Math.random()*3;m.go=[m.x+(Math.random()-0.5)*8,Math.max(LOW()+2,m.y+(Math.random()-0.55)*3),m.z+(Math.random()-0.5)*8];if(Math.random()<(h?0.15:0.02)){m.dead=true;}}if(m.go)fly(...m.go,2);}
   else{
     const d=getBlock(...h)-BNEST&3,fx=h[0]+0.5-HD[d][0]*0.8,fz=h[2]+0.5-HD[d][1]*0.8;
     if(m.ex&1||!beeDay()||m.age>70){ // home
@@ -6803,7 +6908,7 @@ function updateBee(m,dt){
     }
   }
   const fb=getBlock(Math.floor(m.x),Math.floor(m.y),Math.floor(m.z));if(isFluid(fb))m.vy=2;
-  m.yaw+=angDiff(m.tyaw,m.yaw)*Math.min(1,dt*6);moveEnt(m,dt);if(m.y<-12)m.dead=true;
+  m.yaw+=angDiff(m.tyaw,m.yaw)*Math.min(1,dt*6);moveEnt(m,dt);if(m.y<LOW()-12)m.dead=true;
   if(m.snd<=0){m.snd=1.5+Math.random()*3;const q=Math.hypot(SELF.x-m.x,SELF.y-m.y,SELF.z-m.z);if(q<12)mobVoice('bee',0.3/(1+q*0.3),!!(m.ex&2),m.pitch,m);}
   m.flap(m.age);m.group.position.set(m.x,m.y,m.z);m.group.rotation.y=m.yaw;
 }
@@ -7068,7 +7173,7 @@ function rideHorse(dt){
   if(str&&lava===null&&m.onGround&&isSolid(getBlock(Math.floor(m.x),Math.floor(m.y-0.3),Math.floor(m.z))))m.dry=[m.x,m.y+0.05,m.z];
   const x0=m.x,z0=m.z,vy0=m.vy,air0=!m.onGround;moveEnt(m,dt);m.blocked=m.hitWall;
   const at=getBlock(Math.floor(m.x),Math.floor(m.y+0.3),Math.floor(m.z));
-  if((isLavaAny(at)&&!str)||m.y<-3){dismount();return false;} // everyone for themselves
+  if((isLavaAny(at)&&!str)||m.y<LOW()-3){dismount();return false;} // everyone for themselves
   if(survival&&air0&&m.onGround&&!isFluid(at)&&vy0<-18){const d=Math.floor(vy0*vy0/48-6);if(d>0){P.x=m.x;P.y=m.y+0.8;P.z=m.z;damagePlayer(d,undefined,undefined,true);if(dead)return false;}}
   const v=Math.hypot(m.x-x0,m.z-z0)/Math.max(dt,1e-3);m.gait=(m.gait||0)+v*dt;
   if(m.gait>1.7&&m.onGround){m.gait=0;SND.noise({f:380,q:1.2,dur:0.05,vol:0.16,type:'lowpass'});SND.noise({f:320,q:1.2,dur:0.05,vol:0.12,type:'lowpass',at:0.09});}
@@ -7290,7 +7395,7 @@ function updateStrider(m,dt){
   if(top!==null)m.vy=Math.max(-4,Math.min(4,(top-m.y)*9));else{m.vy-=24*dt;if(m.vy<-46)m.vy=-46;}
   if(m.blocked&&sp&&(m.onGround||top!==null))m.vy=7;
   if(isWaterAny(getBlock(Math.floor(m.x),Math.floor(m.y+0.3),Math.floor(m.z)))&&(m.wetT=(m.wetT||0)+dt)>1){m.wetT=0;damageMob(m,1,false);if(m.dead)return;}
-  moveEnt(m,dt);m.blocked=m.hitWall;if(m.y<-12)m.dead=true;
+  moveEnt(m,dt);m.blocked=m.hitWall;if(m.y<LOW()-12)m.dead=true;
   m.phase+=sp*dt*3.2;m.legs.forEach((l,i)=>{l.rotation.x+=((sp?Math.sin(m.phase+i*Math.PI)*0.6:0)-l.rotation.x)*Math.min(1,dt*10);});
   if((m.snd-=dt)<=0){m.snd=8+Math.random()*12;if(d<26)mobVoice('strider',0.3/(1+d*0.12),false,m.pitch,m);}
   m.group.position.set(m.x,m.y,m.z);m.group.rotation.y=m.yaw;
@@ -7774,7 +7879,7 @@ function triMesh(){
 function updateArrow(p,dt){ // true when it is gone
   if(p.line)bobLine(p.line,P.x+Math.cos(yaw)*0.3-p.x,P.y+P.eye-0.3-p.y,P.z-Math.sin(yaw)*0.3-p.z);
   if(p.back)return flyBack(p,dt);
-  p.age+=dt;if(p.tri&&(p.y<2||p.age>6||(p.stuck&&p.age>0.5)||(p.sg&&Math.hypot(p.x-P.x,p.y-P.y,p.z-P.z)>24))){triBack(p);return false;}
+  p.age+=dt;if(p.tri&&(p.y<LOW()+2||p.age>6||(p.stuck&&p.age>0.5)||(p.sg&&Math.hypot(p.x-P.x,p.y-P.y,p.z-P.z)>24))){triBack(p);return false;}
   if(p.stuck){
     if(!isSolid(getBlock(p.stuck[0],p.stuck[1],p.stuck[2]))){p.stuck=null;p.vx=p.vy=p.vz=0;}
     else if(p.mine&&!p.tri&&!(p.fx&&p.fx.free)&&survival&&!dead&&p.age>0.4&&Math.hypot(P.x-p.x,P.y+0.8-p.y,P.z-p.z)<1.5&&room(ARROW)>0){give(ARROW,1);pickSound();return true;}
@@ -7812,7 +7917,7 @@ function updateArrow(p,dt){ // true when it is gone
     SND.noise({p:[p.x,undefined,p.z],f:420,q:1,dur:0.07,vol:0.25/(1+Math.hypot(p.x-P.x,p.z-P.z)*0.08),type:'lowpass'});
   }else{p.x+=dx*len;p.y+=dy*len;p.z+=dz*len;}
   p.mesh.position.set(p.x,p.y,p.z);const mr=(p.sg?p.mesh.children[0]:p.mesh).rotation;mr.y=p.yaw;mr.x=-p.pit;
-  return p.y<-20;
+  return p.y<LOW()-20;
 }
 // ---- ender pearls take you along ----
 function throwPearl(egg){
@@ -7825,7 +7930,7 @@ function updatePearl(p,dt){
   p.vy-=18*dt;
   const v=Math.hypot(p.vx,p.vy,p.vz)||1,len=v*dt,d=[p.vx/v,p.vy/v,p.vz/v],h=raycastVox(p.x,p.y,p.z,d[0],d[1],d[2],len);
   if(p.egg){const m=[...MOBS,...ghostMobs()].find(m=>Math.abs(m.x-p.x)<m.w+0.2&&Math.abs(m.z-p.z)<m.w+0.2&&p.y>m.y-0.1&&p.y<m.y+m.h+0.2);if(m||(h&&isSolid(h.b))){if(m&&!isPet(m)&&!GENTLE.has(m.kind)){const fx={x:p.x-p.vx,z:p.z-p.vz,k:0,f:0};if(m.ghost)hitRemote(m,0,fx);else damageMob(m,0,true,null,fx);}hatch(p.x,p.y,p.z);return true;}}
-  if(!h||!isSolid(h.b)){p.x+=d[0]*len;p.y+=d[1]*len;p.z+=d[2]*len;p.mesh.position.set(p.x,p.y,p.z);p.mesh.rotation.y+=dt*9;return p.y<-20;}
+  if(!h||!isSolid(h.b)){p.x+=d[0]*len;p.y+=d[1]*len;p.z+=d[2]*len;p.mesh.position.set(p.x,p.y,p.z);p.mesh.rotation.y+=dt*9;return p.y<LOW()-20;}
   if(dead)return true;
   const x=p.x+d[0]*h.t+h.nx*0.36,z=p.z+d[2]*h.t+h.nz*0.36;let y=p.y+d[1]*h.t+(h.ny<0?-PH-0.05:0.02);
   for(let i=0;i<8&&bodyHits(x,y,z,PW,PH);i++)y+=0.25;
@@ -7846,7 +7951,7 @@ function updateWind(p,dt){
   const v=Math.hypot(p.vx,p.vy,p.vz)||1,len=v*dt,dx=p.vx/v,dy=p.vy/v,dz=p.vz/v,h=raycastVox(p.x,p.y,p.z,dx,dy,dz,len);let bt=h&&isSolid(h.b)?h.t:Infinity,best=null;
   const test=(e,w,y1)=>{const t=rayBox(p.x,p.y,p.z,dx,dy,dz,e.x-w,e.y,e.z-w,e.x+w,e.y+y1,e.z+w);if(t!==null&&t<Math.min(bt,len)){bt=t;best=e;}};
   if(p.mine){for(const e of [...MOBS,...ghostMobs()])if(e!==mount&&!e.dead)test(e,e.w+0.15,e.h+0.1);for(const r of visiblePlayers())test(r,PW+0.1,r.h);}else if(!dead)test(P,PW+0.1,P.h);
-  if(bt===Infinity){p.x+=dx*len;p.y+=dy*len;p.z+=dz*len;p.mesh.position.set(p.x,p.y,p.z);p.mesh.rotation.y+=dt*9;return p.y<-20;}
+  if(bt===Infinity){p.x+=dx*len;p.y+=dy*len;p.z+=dz*len;p.mesh.position.set(p.x,p.y,p.z);p.mesh.rotation.y+=dt*9;return p.y<LOW()-20;}
   const x=p.x+dx*Math.max(0,bt-0.1),y=p.y+dy*Math.max(0,bt-0.1),z=p.z+dz*Math.max(0,bt-0.1);
   if(best===P)damagePlayer(4,p.x-p.vx*0.1,p.z-p.vz*0.1);else if(best&&!isPet(best)&&!best.isPlayer){const fx={x:p.x-dx,z:p.z-dz,k:0,f:0};if(best.ghost)hitRemote(best,1,fx);else damageMob(best,1,true,null,fx);}
   gust(x,y,z);NET.event({t:'gust',x,y,z});return true;
@@ -7944,7 +8049,7 @@ function tryWither(x,y,z){ // three skulls on a T of soul sand
 const WTOUGH=t=>[REIN,JUKE,DEBRIS,NBLK,ECHEST,BEDROCK,OBSIDIAN,ENDFRAME,ENDFRAMEEYE,ENDPORTAL,PORTAL,BEACON,BREW,CAMP].includes(t)||isNest(t)||isFurn(t)||boxSlots(t)>0||isBed(t);
 function witherBreak(m,ty){ // walls do not stop it, but what people keep in chests stays safe
   const out=[],X=Math.floor(m.x),Y=Math.floor(m.y),Z=Math.floor(m.z);
-  for(let x=X-1;x<=X+1;x++)for(let z=Z-1;z<=Z+1;z++)for(let y=Math.max(1,ty<-1.5?Y-1:Y),y1=Math.floor(m.y+m.h+(ty>1.5?0.2:-0.01));y<=y1;y++){
+  for(let x=X-1;x<=X+1;x++)for(let z=Z-1;z<=Z+1;z++)for(let y=Math.max(LOW()+1,ty<-1.5?Y-1:Y),y1=Math.floor(m.y+m.h+(ty>1.5?0.2:-0.01));y<=y1;y++){
     const t=getBlock(x,y,z);if(!isSolid(t)||WTOUGH(t))continue;
     setBlockData(x,y,z,AIR);out.push([x,y,z,t]);
     if(isDoor(t)){const o=y+(doorTop(t)?-1:1);if(isDoor(getBlock(x,o,z)))setBlockData(x,o,z,AIR);}
@@ -8042,7 +8147,7 @@ function updateBall(p,dt){
   const at=(o,w,h)=>p.x>o.x-w&&p.x<o.x+w&&p.y>o.y-0.4&&p.y<o.y+h+0.4&&p.z>o.z-w&&p.z<o.z+w;
   if(p.back)e=[...MOBS,...ghostMobs()].find(m=>at(m,m.w+0.4,m.h));
   else if((!dead&&at(P,0.8,PH))||visiblePlayers().some(r=>at(r,0.8,PH)))hit=true;
-  if(!hit&&!e){p.mesh.position.set(p.x,p.y,p.z);p.mesh.rotation.x+=dt*5;p.mesh.rotation.y+=dt*4;return p.y<-20;}
+  if(!hit&&!e){p.mesh.position.set(p.x,p.y,p.z);p.mesh.rotation.x+=dt*5;p.mesh.rotation.y+=dt*4;return p.y<LOW()-20;}
   if(e){
     const big=e.kind==='ghast';setFoe(e);
     if(e.ghost)hitRemote(e,big?20:8,null);else damageMob(e,big?20:8,true,null);
@@ -8129,7 +8234,7 @@ function updatePot(p,dt){
   const v=Math.hypot(p.vx,p.vy,p.vz)||1,len=v*dt,d=[p.vx/v,p.vy/v,p.vz/v],h=raycastVox(p.x,p.y,p.z,d[0],d[1],d[2],len);
   let bt=h&&isSolid(h.b)?h.t:Infinity;
   for(const m of [...MOBS,...ghostMobs(),...visiblePlayers(),...(p.own&&!dead?[P]:[])]){if(m===p.own)continue;const w=m===P?PW:m.w,H=m===P?P.h:m.h,t=rayBox(p.x,p.y,p.z,d[0],d[1],d[2],m.x-w,m.y,m.z-w,m.x+w,m.y+H,m.z+w);if(t!==null&&t<=len&&t<bt)bt=t;}
-  if(bt===Infinity){p.x+=d[0]*len;p.y+=d[1]*len;p.z+=d[2]*len;p.mesh.position.set(p.x,p.y,p.z);p.mesh.rotation.x+=dt*9;return p.y<-20;}
+  if(bt===Infinity){p.x+=d[0]*len;p.y+=d[1]*len;p.z+=d[2]*len;p.mesh.position.set(p.x,p.y,p.z);p.mesh.rotation.x+=dt*9;return p.y<LOW()-20;}
   const x=p.x+d[0]*(bt-0.05),y=p.y+d[1]*(bt-0.05),z=p.z+d[2]*(bt-0.05),q=v=>Math.round(v*100)/100;
   NET.event({t:'splash',x:q(x),y:q(y),z:q(z),k:p.k-POT,e:p.e});splashAt(x,y,z,p.k-POT,p.e,null);
   if(p.harm){const by=o=>p.harm*Math.max(0,1.15-Math.hypot(o.x-x,(o.y+0.8-y)*0.7,o.z-z)/3.6);if(!dead&&by(P)>0.8)damagePlayer(Math.round(Math.min(p.harm,by(P))),x,z);for(const r of visiblePlayers())if(by(r)>0.8)NET.event({t:'hurt',to:r.id,a:Math.round(Math.min(p.harm,by(r))),x,z});}
@@ -8402,7 +8507,7 @@ function updateFallers(dt){
     f.vy-=24*dt;if(f.vy<-40)f.vy=-40;
     f.y+=f.vy*dt;
     const fx=Math.floor(f.x),fz=Math.floor(f.z),cy=Math.floor(f.y);
-    if(cy<0){killFaller(i);continue;}
+    if(cy<LOW()){killFaller(i);continue;}
     if(holdsSand(getBlock(fx,cy,fz))){
       const ly=cy+1;
       const cur=getBlock(fx,ly,fz);
@@ -8456,7 +8561,7 @@ function updateTNT(dt){
       const fr=Math.exp(-6*dt);
       e.vx*=fr;e.vz*=fr;
     }
-    if(e.y<-20){killTNT(i);continue;}
+    if(e.y<LOW()-20){killTNT(i);continue;}
     e.mesh.position.set(e.x,e.y+0.5,e.z);
     e.mesh.material=(((e.fl*8)|0)%2)?flashMat:entMat;
     const g2=1+Math.max(0,0.6-e.fuse)*0.25;
@@ -8494,7 +8599,7 @@ function explode(cx,cy,cz,r){
   // destabilised sand
   for(let x=Math.floor(cx)-r;x<=Math.floor(cx)+r;x++)
     for(let z=Math.floor(cz)-r;z<=Math.floor(cz)+r;z++)
-      for(let y=Math.max(1,Math.floor(cy)-r);y<=Math.min(WH-1,Math.floor(cy)+r+1);y++)
+      for(let y=Math.max(LOW()+1,Math.floor(cy)-r);y<=Math.min(WH-1,Math.floor(cy)+r+1);y++)
         checkFalling(x,y,z);
 }
 // what a blast does to this player and the things simulated here (also run for other players' blasts)
@@ -8621,7 +8726,7 @@ function updateCarts(dt){
       const f=Math.exp(-(c.onGround||wet?4:0.1)*dt);c.vx*=f;c.vz*=f;c.pit*=Math.exp(-8*dt);
       const X=Math.floor(c.x),Y=Math.floor(c.y+0.2),Z=Math.floor(c.z);
       if(isRail(getBlock(X,Y,Z))&&c.vy<=1){const v=Math.hypot(c.vx,c.vz);c.on=cartOn(X,Y,Z,c.vx||-Math.sin(c.yaw),c.vz||-Math.cos(c.yaw));c.on.v=v;const h=cartAt(c.on);if(h[3]*c.vx+h[4]*c.vz<0)cartTurn(c.on);}
-      if(c.y<-20){killCart(c);continue;}
+      if(c.y<LOW()-20){killCart(c);continue;}
     }
     c.group.position.set(c.x,c.y+0.06,c.z);c.group.rotation.order='YXZ';c.group.rotation.y=c.yaw;c.group.rotation.x=c.pit;
     if(c.rider){
@@ -8752,7 +8857,7 @@ function waterSurfY(x,y,z){
   const fx=Math.floor(x),fz=Math.floor(z);
   for(let dy=2;dy>=-3;dy--){
     const yy=Math.floor(y)+dy;
-    if(yy<0||yy>=WH)continue;
+    if(yy<LOW()||yy>=WH)continue;
     if(isWaterAny(getBlock(fx,yy,fz))&&!isWaterAny(getBlock(fx,yy+1,fz)))return yy+0.82;
   }
   return null;
@@ -8792,7 +8897,7 @@ function reelIn(){
 }
 function updateBob(dt){
   const b=BOB;if(!b)return;
-  if(dead||heldT()!==FROD||Math.hypot(b.x-P.x,b.y-P.y,b.z-P.z)>32||b.y<-10){dropBob();return;}
+  if(dead||heldT()!==FROD||Math.hypot(b.x-P.x,b.y-P.y,b.z-P.z)>32||b.y<LOW()-10){dropBob();return;}
   const s=waterSurfY(b.x,b.y+0.3,b.z);
   if(s!==null&&b.y<s+0.05){
     if(!b.wet){b.wet=true;b.t=5+Math.random()*16-(raining&&DIM===0?3:0);b.vx*=0.2;b.vz*=0.2;b.vy*=0.3;SND.noise({f:1300,q:0.8,dur:0.18,vol:0.2,type:'lowpass'});blockParticles(b.x-0.5,s-0.6,b.z-0.5,WATER);}
@@ -8838,7 +8943,7 @@ function updateDrops(dt){
     d.life-=dt;d.age+=dt;d.pkT-=dt;
     d.mesh.visible=d.dim===DIM;
     if(d.dim!==DIM){if(d.life<=0)killDrop(i);continue;}
-    if(d.life<=0||d.y<-20){killDrop(i);continue;}
+    if(d.life<=0||d.y<LOW()-20){killDrop(i);continue;}
     const fb=getBlock(Math.floor(d.x),Math.floor(d.y+0.1),Math.floor(d.z));
     if(isLavaAny(fb)&&isNeth(d.t)){d.vy=1.2;d.vx*=0.9;d.vz*=0.9;}
     else if(isLavaAny(fb)){SND.noise({f:2500,q:0.6,dur:0.25,vol:0.12,type:'highpass'});killDrop(i);continue;}
@@ -8913,7 +9018,7 @@ function updateKayaks(dt){
     moveEnt(k,dt);
     if(k.hitWall&&sp>5&&!(k.bump>0)){k.bump=0.6;SND.noise({f:380,q:0.8,dur:0.12,vol:0.3,type:'lowpass'});}k.bump-=dt;
     const turn=k.yawV*dt;k.yaw+=turn;
-    if(k.y<-20){killKayak(i);continue;}
+    if(k.y<LOW()-20){killKayak(i);continue;}
     // the oars: both pull forward or back, one of them turns the boat
     const L=f!==0||t<0,R=f!==0||t>0,g=k.group,old=k.row[0]+k.row[1];
     boatLook(k,dt*(f<0?-0.8:1),L,R);k.oar=(L?2:0)|(R?4:0);
@@ -8991,7 +9096,7 @@ function updateEyes(dt){
       e.vy-=18*dt;
       e.y+=e.vy*dt;
       const gb=getBlock(Math.floor(e.x),Math.floor(e.y-0.2),Math.floor(e.z));
-      if(isSolid(gb)||e.y<-16){
+      if(isSolid(gb)||e.y<LOW()-16){
         if(e.shatter){
           blockParticles(Math.floor(e.x),Math.floor(e.y),Math.floor(e.z),GLASS);
           SND.noise({f:2400,q:1,dur:0.18,vol:0.25});
@@ -9392,7 +9497,7 @@ function doPlace(first=true){
   if(it===SCAF&&h.b===SCAF){let t=h.y;while(t<WH-1&&getBlock(h.x,t+1,h.z)===SCAF)t++;if(t+1>=WH||t-h.y>24||getBlock(h.x,t+1,h.z)!==AIR){refuse();return;}setBlockLive(h.x,t+1,h.z,SCAF);useHeld();blockSound(BAPLK,'place');swing();goalDone('scaf');return;}
   const inPlace=h.b===TALLGRASS||isWet(h.b)&&!isWet(heldT()); // tall grass makes way
   const nx=inPlace?h.x:h.x+h.nx,ny=inPlace?h.y:h.y+h.ny,nz=inPlace?h.z:h.z+h.nz;
-  if(ny<1||ny>=WH)return;
+  if(ny<=LOW()||ny>=WH)return;
   const free=(x,y,z)=>{const c=getBlock(x,y,z);return c===AIR||isFluid(c)||(CROSS(c)&&c!==WEB);};
   if(!free(nx,ny,nz))return;
   if(it===BUCKETW||it===BUCKETL){
@@ -9756,7 +9861,7 @@ function growAll(slot){
     const e=c.built&&NET.chunk(DIM,c.cx,c.cz);
     if(!e)continue;
     for(const i of [...e.keys()]){
-      const t=c.b[i];
+      const t=keptAt(c,i);
       if(!(t===DIRT||t===GRASS||t===FARM||t===FARMW||isSap(t)||t===BAMB||(isCoco(t)&&(t-COCOA)%3<2)||(t>=WHEAT&&t<WHEAT+7)||t===WART||t===CANE||(t>=CARC&&t<MUSHR)||(t>=BUSH&&t<BUSH+3)||(t>=FURNL&&t<FURNL+4)||(t>=COPB&&t<COPB+3)))continue;
       const x=c.cx*16+(i&15),z=c.cz*16+(i>>4&15),y=i>>8,r=hash3(x+slot*7919,y,z-slot*104729),up=getBlock(x,y+1,z);
       if(t>=FURNL&&t<FURNL+4){furnLook(x,y,z,furnGet({x,y,z}));continue;}
@@ -10812,7 +10917,7 @@ function mapCol(t){ // the mean colour of a block seen from above
 }
 function mapTop(x,z,step){ // [height, block] of the highest thing here
   const c=DIMCHUNKS[0].get(ckey(x>>4,z>>4)),lx=x&15,lz=z&15;
-  if(c&&step===1)for(let y=WH-1;y>0;y--){const t=c.b[lx+lz*16+y*256];if(t!==AIR&&!(CROSS(t)&&t!==SAPLING))return [y,t];}
+  if(c&&step===1)for(let y=topOf(c)-1,l=c.o>>8;y>l;y--){const t=c.b[lx+lz*16+y*256-c.o];if(t!==AIR&&!(CROSS(t)&&t!==SAPLING))return [y,t];}
   const q=topAt(x,z),{h,w,bio,r}=q;let y=h,t=q.t;if(q.cap)return [q.cap[0],SNOW];if(w>0)return [w,q.ice?ICE:WATER];if(q.swamp)return hash2(x,z)<0.16?[h+5,LEAVES]:[h,GRASS];
   if(h>SEA+1&&h<ROCKLINE-9&&bio!==B_DESERT&&!q.gl&&!(r&&r.ed<2)){ // tree tops
     const p=bio===B_FOREST?0.035:bio===B_PLAINS?0.002:bio===B_SAVANNA?0.004:0.012;
@@ -12057,7 +12162,7 @@ function setMode(sv,sp){
   showFx();updateHearts();showXp();invChanged();
 }
 function outOfWall(){ // back among the others: not inside a block, and landing softly
-  const ok=y=>y>0&&y<(DIM===1?NCEIL-3:WH)&&!bodyHits(P.x,y,P.z,PW,PH),y=Math.floor(P.y)+0.02;
+  const ok=y=>y>LOW()&&y<(DIM===1?NCEIL-3:WH)&&!bodyHits(P.x,y,P.z,PW,PH),y=Math.floor(P.y)+0.02;
   if(!ok(P.y))for(let d=0;d<WH;d++){if(ok(y+d)){P.y=y+d;break;}if(ok(y-d)){P.y=y-d;break;}}
   P.vx=P.vy=P.vz=0;if(survival)P.wind=-1e9;
 }
@@ -12442,7 +12547,7 @@ function dropFrom(i,cx,cy,cz,y){ // a new drop somewhere above, and where it wil
 function dropEnd(d,x,z,cy){
   const a=Math.floor(x),b=Math.floor(z),y0=Math.floor(d.y),t0=y0<WH?getBlock(a,y0,b):AIR;d.wet=false;d.end=cy-9;
   d.on=getLight(a,y0,b)>>4===15&&!isSolid(t0)&&!isFluid(t0)&&!isWet(t0);
-  if(d.on)for(let y=Math.min(WH,y0)-1;y>cy-10&&y>=0;y--){
+  if(d.on)for(let y=Math.min(WH,y0)-1;y>cy-10&&y>=LOW();y--){
     const t=getBlock(a,y,b);if(isWaterAny(t)){d.end=y+waterLvl(t)/8*0.875;d.wet=true;return;}
     if(isSolid(t)||isFluid(t)){d.end=y+1;return;}
   }
@@ -12576,13 +12681,15 @@ const SEAV=(()=>{
   const now=()=>furnNow()%86400,cells=(R,S,f)=>{const X=Math.floor(camera.position.x/S),Z=Math.floor(camera.position.z/S),n=Math.ceil(R/S);for(let a=-n;a<=n;a++)for(let b=-n;b<=n;b++)f(X+a,Z+b);};
   const flee=new Map();let known=new Map(),sparks=0;
   const place=(gx,gz,S,salt)=>{const k=salt+gx+','+gz;let v=known.get(k);if(v===undefined){const x=gx*S+hash2(gx*7+salt,gz*13)*S|0,z=gz*S+hash2(gx*17,gz*5+salt)*S|0,t=topAt(x,z);v=t.w===SEA&&t.h<SEA-5&&!t.cap&&!t.inR?{x,z,h:t.h,q:seaZone(x,z,t.h)}:null;if(known.size>3000)known=new Map();known.set(k,v);}return v;};
-  const clear=(x,y,z)=>isSrc(getBlock(Math.floor(x),Math.floor(y),Math.floor(z)))&&!inBoat(x,y,z);
+  const level=(y,S,cy,top)=>y+S*Math.max(0,Math.min(Math.floor((top-y)/S),Math.round((cy-y)/S))); // the sea is deep: the same swarm again every S blocks up, of which one sees the nearest
+  let hx=1e9,hz=0;const here=(x,z)=>{const a=x>>4,c=z>>4;if(a===hx&&c===hz)return true;if(!chunks.has(ckey(a,c)))return false;hx=a;hz=c;return true;}; // land that is still on its way is not built for the sake of a fish
+  const clear=(x,y,z)=>here(Math.floor(x),Math.floor(z))&&isSrc(getBlock(Math.floor(x),Math.floor(y),Math.floor(z)))&&!inBoat(x,y,z);
   function update(dt,dp,light){ // only while the eyes are under water, or behind the window of a submarine
-    grp.visible=true;const t=now(),cx=camera.position.x,cy=camera.position.y,cz=camera.position.z,seen=scene.fog.far+4,day=Math.max(0.12,light),deepC=0.12+0.88*Math.exp(-dp/24);
+    hx=1e9;grp.visible=true;const t=now(),cx=camera.position.x,cy=camera.position.y,cz=camera.position.z,seen=scene.fog.far+4,day=Math.max(0.12,light),deepC=0.12+0.88*Math.exp(-dp/24);
     // ---- schools ----
     let n=0;cells(Math.min(64,seen),34,(gx,gz)=>{
-      const o=hash2(gx*31+5,gz*37-2);if(o>0.72||n>=FN)return;const p=place(gx,gz,34,1);if(!p||p.h<SEA-78&&o>0.2)return;
-      const N=8+(hash2(gx,gz*3)*16|0),sp=0.10+hash2(gx*3,gz)*0.1,w=t*sp+o*40,R=6+o*9,mx=p.x+Math.cos(w)*R,mz=p.z+Math.sin(w*0.83+1)*R,my=p.h+3+o*6+Math.sin(w*1.7)*1.5,big=0.75+hash2(gx*9,gz*9)*1.1;if(my>SEA-1.5||Math.hypot(mx-cx,my-cy,mz-cz)>seen)return;
+      const o=hash2(gx*31+5,gz*37-2);if(o>0.72||n>=FN)return;const p=place(gx,gz,34,1);if(!p||p.h<SEA-78&&o>0.38)return;const mid=p.h<SEA-120&&o>0.16;
+      const N=8+(hash2(gx,gz*3)*16|0),sp=0.10+hash2(gx*3,gz)*0.1,w=t*sp+o*40,R=6+o*9,mx=p.x+Math.cos(w)*R,mz=p.z+Math.sin(w*0.83+1)*R,my=(mid?level(p.h+20+o*90,70,cy,SEA-14):p.h+3+o*6)+Math.sin(w*1.7)*1.5,big=0.75+hash2(gx*9,gz*9)*1.1;if(my>SEA-1.5||Math.hypot(mx-cx,my-cy,mz-cz)>seen)return;
       const dx=-Math.sin(w)*R*sp,dz=Math.cos(w*0.83+1)*R*sp*0.83,yw=Math.atan2(-dx,-dz),k=gx+','+gz;let f=flee.get(k)||0;const near2=Math.hypot(mx-P.x,my-P.y-1,mz-P.z);f=Math.max(0,Math.min(1,f+dt*(near2<5?1.6:-0.35)));flee.set(k,f);
       const c=p.h<SEA-60?FCOL[4]:FCOL[(hash2(gx*5,gz*11)*(p.q===1?5:6))|0];
       for(let i=0;i<N&&n<FN;i++){const a=i*2.4,r=Math.sqrt(i)*0.62*(1+f*2.6),x=mx+Math.cos(a)*r+Math.sin(t*1.3+i)*0.12,y=my+Math.sin(i*1.9)*0.8*(1+f)+Math.sin(t*0.9+i*2)*0.1,z=mz+Math.sin(a)*r;if(!clear(x,y,z))continue;
@@ -12592,7 +12699,7 @@ const SEAV=(()=>{
     // ---- jellyfish ----
     n=0;cells(Math.min(72,seen),30,(gx,gz)=>{
       if(n>=JN)return;const o=hash2(gx*43-7,gz*29+3);if(o>0.4)return;const p=place(gx,gz,30,2);if(!p||p.h>SEA-26)return;const deep=SEA-p.h,s0=hash2(gx*3,gz*7),big=0.5+s0*s0*3.2*Math.min(1,deep/80),ph=t*(1.5/(0.6+big*0.5))+o*50,pul=Math.sin(ph);
-      const y=p.h+7+s0*(deep-22)+Math.sin(t*0.05+o*30)*4,x=p.x+Math.sin(t*0.021+o*70)*9,z=p.z+Math.cos(t*0.017+o*50)*9;if(y>SEA-8||Math.hypot(x-cx,y-cy,z-cz)>seen||!clear(x,y,z))return;
+      const y=level(p.h+7+s0*Math.min(deep-22,68),68,cy,SEA-15)+Math.sin(t*0.05+o*30)*4,x=p.x+Math.sin(t*0.021+o*70)*9,z=p.z+Math.cos(t*0.017+o*50)*9;if(y>SEA-8||Math.hypot(x-cx,y-cy,z-cz)>seen||!clear(x,y,z))return;
       const m=jelly[n++],c=JCOL[(o*50|0)%5],g=0.45+0.3*Math.max(0,pul)+0.25*Math.min(1,(SEA-y)/60);m.visible=true;m.position.set(x,y+pul*0.12*big,z);m.rotation.set(Math.sin(t*0.13+o*9)*0.22,t*0.05+o*9,Math.cos(t*0.11+o*7)*0.22);m.scale.set(big*(1-pul*0.13),big*(1+pul*0.16),big*(1-pul*0.13));m.material.color.setRGB(c[0]*g,c[1]*g,c[2]*g);
     });for(;n<JN;n++)jelly[n].visible=false;
     // ---- anglerfish ----
@@ -12608,7 +12715,7 @@ const SEAV=(()=>{
       const g=live?dark*(0.16+0.16*Math.sin(t*1.7+i*3)+sr[j+3]*1.4):0,f=(1-Math.min(1,d/B))*(y<SEA+0.8&&clear(x,y,z)?1:0);sc[o]=(pale*0.8+g*0.25)*f;sc[o+1]=(pale*0.95+g)*f;sc[o+2]=(pale+g*1.1)*f;}
     snow.material.size=0.07+dark*0.03;sg.attributes.position.needsUpdate=true;sg.attributes.color.needsUpdate=true;
     // ---- smoke ----
-    if((ventT-=dt)<0){ventT=1;vents=[];if(dp>30)for(const a of [-60,60])for(const b of [-60,60]){const d=seaPlaceAt(Math.floor((cx+a)/PLR),Math.floor((cz+b)/PLR));if(d)for(const q of d.smoke)if(!vents.includes(q)&&Math.hypot(q[0]-cx,q[2]-cz)<seen+8&&getBlock(q[0],q[1]-1,q[2])===VENT)vents.push(q);}vents.sort((a,b)=>Math.hypot(a[0]-cx,a[2]-cz)-Math.hypot(b[0]-cx,b[2]-cz));vents.length=Math.min(vents.length,8);}
+    if((ventT-=dt)<0){ventT=1;vents=[];if(dp>30)for(const a of [-60,60])for(const b of [-60,60]){const d=seaPlaceAt(Math.floor((cx+a)/PLR),Math.floor((cz+b)/PLR));const vo=volcAt(Math.floor((cx+a)/VG),Math.floor((cz+b)/VG));for(const q of [...(d?d.smoke:[]),...(vo&&Math.hypot(vo.x-cx,vo.z-cz)<120?volcPlan(vo).smoke:[])])if(!vents.includes(q)&&Math.hypot(q[0]-cx,q[2]-cz)<seen+8&&here(q[0],q[2])&&getBlock(q[0],q[1]-1,q[2])===VENT)vents.push(q);}vents.sort((a,b)=>Math.hypot(a[0]-cx,a[2]-cz)-Math.hypot(b[0]-cx,b[2]-cz));vents.length=Math.min(vents.length,8);}
     smoke.visible=vents.length>0;if(smoke.visible){const per=Math.floor(VN/vents.length);for(let i=0;i<VN;i++){const v=vents[Math.floor(i/per)],o=i*3,k=i*4;if(!v){vp[o+1]=-999;continue;}const u=(t*0.09+(i%per)/per+hash2(i,7)*0.04)%1,w=u*2.6+0.15,g=i*2.4+t*0.3;vp[o]=v[0]+0.5+Math.cos(g)*w*0.5+u*u*3;vp[o+1]=v[1]+u*17;vp[o+2]=v[2]+0.5+Math.sin(g)*w*0.5;const h=u<0.12?1-u/0.12:0;vc[k]=0.05+h*0.7;vc[k+1]=0.05+h*0.28;vc[k+2]=0.07+h*0.04;vc[k+3]=(1-u)*0.62*Math.min(1,u*14);}vg.attributes.position.needsUpdate=true;vg.attributes.color.needsUpdate=true;}
     // ---- sunbeams ----
     const sun=Math.max(0,light-0.35)*Math.exp(-dp/15)*(dp>0.4?1:0);for(let i=0;i<RN;i++){const m=rays[i];m.visible=sun>0.01;if(!m.visible)continue;const S=11,gx=Math.floor(cx/S)+(i%4)-1.5+0.5,gz=Math.floor(cz/S)+((i/4)|0)-1,o=hash2(gx*7+3,gz*11),x=(gx+0.2+o*0.6)*S,z=(gz+0.2+hash2(gz,gx*3)*0.6)*S,d=Math.hypot(x-cx,z-cz);
@@ -12636,7 +12743,7 @@ function updateEnv(dt){
   else if(DIM===2){light=0.82;f=0;}
   else{light=Math.max(0.16,Math.min(1,0.35+s*0.85));f=Math.max(0,Math.min(1,(s+0.35)*1.6));}
   const celestial=DIM===0;
-  sun.visible=celestial;moon.visible=celestial;clouds.visible=celestial;
+  const lit_=celestial&&!(DIM===0&&P.y<SEA-26&&eyeFluid()===WATER);sun.visible=lit_;moon.visible=lit_;clouds.visible=lit_; // the sky does not reach the deep sea
   if(DIM===0)light=Math.max(light*(1-rainLvl*0.28)*(1-stormLvl*0.3),flash*0.95);
   AMB.value=light; // decides about monsters too, so night vision only lifts what you see
   MINL.value=DIM===1?(nBio===3?0.3:0.19):DIM===2?0.2:0.05;
@@ -12662,11 +12769,11 @@ function updateEnv(dt){
   const ef=eyeFluid();SWAYT.value=furnNow()%7200;
   if(ef!==WATER){DEEPC.value.set(1,1,1);CAUS.value=0;SEAV.hide();}
   if(ef===WATER){
-    const rv=riverInfo(Math.floor(P.x),Math.floor(P.z)),dp=DIM!==0?0:Math.max(0,(rv&&rv.rel<1?Math.max(SEA,rv.surf):SEA)-P.y-P.eye),k=Math.exp(-dp/26),c=Math.exp(-Math.max(0,dp-8)/48),see=Math.min(RD*16-6,38+112*c); // clear near the top; the sun does not reach the deep sea
+    const rv=riverInfo(Math.floor(P.x),Math.floor(P.z)),dp=DIM!==0?0:Math.max(0,(rv&&rv.rel<1?Math.max(SEA,rv.surf):SEA)-P.y-P.eye),k=Math.exp(-dp/26),c=Math.exp(-Math.max(0,dp-8)/48),see=Math.min(RD*16-6,48+102*c); // clear near the top; the sun does not reach the deep sea
     atm.setRGB(0.012+0.055*k*k,0.05+0.19*k,0.12+0.36*k).multiplyScalar(Math.max(light,0.3));
     if(DIM===0&&(!rv||rv.rel>=1)){const q=Math.exp(-dp/20);DEEPC.value.set(0.22+0.78*q,0.62+0.38*q,1);CAUS.value=0.4*Math.max(0,light-0.3);SEAV.update(dt,dp,light);}else{DEEPC.value.set(1,1,1);CAUS.value=0;SEAV.hide();}
     scene.fog.near=see*0.16*c;scene.fog.far=see;
-    const bm=modHook('beam');if(bm){DEEPC.value.lerp(WHITE1,bm*0.8);scene.fog.near+=(16-scene.fog.near)*bm*(1-c);scene.fog.far+=(Math.min(RD*16-6,88)-see)*bm*(1-c);MINL.value=Math.max(MINL.value,0.5*bm);atm.r+=0.02*bm*(1-c);atm.g+=0.07*bm*(1-c);atm.b+=0.09*bm*(1-c);} // the lights of a submarine
+    const bm=modHook('beam');if(bm){DEEPC.value.lerp(WHITE1,bm*0.8);scene.fog.near+=(16-scene.fog.near)*bm*(1-c);scene.fog.far+=(Math.min(RD*16-6,116)-see)*bm*(1-c);MINL.value=Math.max(MINL.value,0.5*bm);atm.r+=0.02*bm*(1-c);atm.g+=0.07*bm*(1-c);atm.b+=0.09*bm*(1-c);} // the lights of a submarine
     wtint.style.background='rgba(20,62,168,'+(0.26-0.16*c).toFixed(2)+')';
     wtint.style.display='block';
   }else if(ef===LAVA){
@@ -13232,7 +13339,7 @@ function mirrorDragon(D,dt){
 
 // ---- sending ----
 let posLast='',posSent=0,entAt=0,entMany=false,netRan=0;const MV={x:0,y:0,z:0,ox:0,oy:0,oz:0}; // MV: how fast I really move
-const VER=20;let verTold=false; // goes up with every round that adds blocks or items
+const VER=21;let verTold=false; // goes up with every round that adds blocks or items
 function tellNew(){if(verTold)return;verTold=true;toast('There is a newer Blockcraft. Reload the page to get it');chatLine(null,'There is a newer Blockcraft. Please reload the page');}
 window.addEventListener('newversion',e=>{ // from index.html: the new version is already on this computer
   let k='blockcraft.new',had;try{had=sessionStorage.getItem(k);sessionStorage.setItem(k,e.detail);}catch(x){}
@@ -13539,14 +13646,33 @@ window.addEventListener('pagehide',()=>{savePlayer();modHook('save');if(NET)NET.
 function recordBlock(x,y,z,t){if(NET){NET.edit(DIM,x,y,z,t);evNew(DIM,x>>4,z>>4);}}
 onChunkGen=c=>{c.ev=evTok(DIM,c.cx,c.cz);const e=NET&&NET.chunk(DIM,c.cx,c.cz);if(e)applyEdits(c,e,DIM);};
 async function startNet(){
-  NET=await BlockNet.createNet({root:WORLD,id:MYID,live:LIVE,stores:STORES,fresh:netFresh,okBlock:(t,d)=>t<32768&&(d>2||!isItem(t)), // also numbers unknown here, or an old tab would wipe the blocks of a newer one
+  NET=tallNet(await BlockNet.createNet({root:WORLD,id:MYID,live:LIVE,stores:STORES,fresh:netFresh,okBlock:(t,d)=>t<32768&&(d>2||!isItem(t)), // also numbers unknown here, or an old tab would wipe the blocks of a newer one
     
-    onEdits:(d,c)=>{if(booted)onEdits(d,c);},onPlayer:(id,m)=>{if(booted)onPlayer(id,m);},
+    onEdits:(d,c)=>{if(booted)onEdits(d,untall(d,c));},onPlayer:(id,m)=>{if(booted)onPlayer(id,m);},
     onLeave:id=>{const r=REM.get(id);if(r)r.bye=performance.now()+2500;}, // unless they are heard from again
     onEnts:(id,m)=>{if(booted)onEnts(id,m);},onEvent:(id,m)=>{if(booted)onEvent(id,m);},
     onMeta:(k,v)=>{if(k==='time'&&fin(v))timeOff=v;else if(k==='calm')setCalm(v===1);else if(k==='sky'){if(SKIES[v])skySet=v;}else if(k==='sun'){if(held!==null&&fin(v)&&v>=0&&v<1)held=v;}else if(k.startsWith('mod.'))modMeta(k.slice(4),v);},
-    onStatus:()=>{if(booted)updateNetHud();}});
+    onStatus:()=>{if(booted)updateNetHud();}}));
 }
+// The records only know the heights 1 to 399. What lies below 0 in the deep sea, blocks and chests alike, is written down far away from everything,
+// in two storeys of 399 heights, and looks here as if it were in its place. Pages from before see nothing of it.
+const STOREY=[[8000000,400],[8500000,799]];
+class Tall{ // the records of one chunk, all storeys together
+  constructor(m){this.m=m;}
+  at(i){const y=i>>8,k=y>=0?0:y>=-399?1:2;return [this.m[k],k?i+STOREY[k-1][1]*256:i];}
+  get(i){const [m,j]=this.at(i);return m&&m.get(j);}
+  has(i){const [m,j]=this.at(i);return !!m&&m.has(j);}
+  get size(){return this.m.reduce((n,m)=>n+(m?m.size:0),0);}
+  *[Symbol.iterator](){for(let k=0;k<3;k++)if(this.m[k])for(const [i,v] of this.m[k])yield [k?i-STOREY[k-1][1]*256:i,v];}
+  *keys(){for(const e of this)yield e[0];}
+}
+function tallNet(n){
+  const edit=n.edit,chunk=n.chunk;
+  n.edit=(d,x,y,z,t)=>{if(y>=0)return edit(d,x,y,z,t);const s=STOREY[y>=-399?0:1];edit(d,x+s[0]*16,y+s[1],z,t);};
+  n.chunk=(d,cx,cz)=>{const a=chunk(d,cx,cz);if(d!==0&&d!==3||Math.abs(cx)>900000)return a;const b=chunk(d,cx+STOREY[0][0],cz),c=chunk(d,cx+STOREY[1][0],cz);return b||c?new Tall([a,b,c]):a;};
+  return n;
+}
+const untall=(d,l)=>d!==0&&d!==3?l:l.map(q=>{const c=q[0]>>4;if(c<7000000)return q;const s=STOREY[c<8250000?0:1];return [q[0]-s[0]*16,q[1]-s[1],q[2],q[3]];});
 let booted=false,netHudT=0;
 function netFresh(){ // net.js is about to send: what is true right now
   const t=performance.now();if(!booted||t-netRan>500)return;
@@ -13566,7 +13692,7 @@ const MODG={port:PORT,settled:()=>!!NET&&NET.stores.some(s=>s.ready), // settled
   atlas:tex,texOf,uvOf:(t,u,v)=>[(t&7)*0.125+UVPAD+u*(0.125-2*UVPAD),1-((t>>3)+1)*ROWV+UVPADV+v*(ROWV-2*UVPADV)], // the pictures of the blocks
   B:{DSTI,SPLANK,BPLANK,SPRUCELOG,LAMP,COPB,SHELF,WOOLR,WOOLB,WOOLK,WOOLO,WOOLY,FURN,CRAFT,CHEST,HAY,MELON,LADDER,COBBLE},
   P,SND,SEA,WORLD,MYID,REM,scene,camera,getBlock,built:(x,z)=>chunks.has(ckey(x>>4,z>>4)),isSolid,heightAt,topAt,roughHeight:baseHeightAt,toast,toward,touch:isTouch,
-  get NET(){return NET;},get DIM(){return DIM;},get dead(){return dead;},get playing(){return playing;},get keys(){return keys;},get third(){return third;},get yaw(){return yaw;},get pitch(){return pitch;},get joyX(){return joyX;},get joyY(){return joyY;},
+  low:YB,get NET(){return NET;},get DIM(){return DIM;},get dead(){return dead;},get playing(){return playing;},get keys(){return keys;},get third(){return third;},get yaw(){return yaw;},get pitch(){return pitch;},get joyX(){return joyX;},get joyY(){return joyY;},
   get survival(){return survival;},get spec(){return spec;},get food(){return food;},get sprint(){return sprintLatch;},get name(){return myName;},get viewR(){return RD*16;},get light(){return AMB.value;},
   get busy(){return invOpen||mapOpen||cmdOpen;},get active(){return (playing||invOpen)&&!document.hidden;},get seated(){return !!(riding||mount||pass);},
   getOut(){if(riding)dismountKayak();if(mount)dismount();pass=null;},turn(a){yaw+=a;},setYaw(a,b){yaw=a;pitch=b;},boats:()=>KAYAKS,
@@ -13585,11 +13711,11 @@ const MODG={port:PORT,settled:()=>!!NET&&NET.stores.some(s=>s.ready), // settled
   crater(cx,cy,cz,r){ // like a blast, but the sea fills it at once: nothing has to flow
     const c0=new Set(),bx=Math.floor(cx),by=Math.floor(cy),bz=Math.floor(cz);
     for(let dx=-r;dx<=r;dx++)for(let dz=-r;dz<=r;dz++){const x=bx+dx,z=bz+dz,wet=topAt(x,z).w>0;for(let dy=-r;dy<=r;dy++){
-      const y=by+dy,d2=dx*dx+dy*dy+dz*dz;if(d2>r*r||y<2||y>=WH||(d2>(r-0.9)*(r-0.9)&&Math.random()<0.45))continue;const b=getBlock(x,y,z);
+      const y=by+dy,d2=dx*dx+dy*dy+dz*dz;if(d2>r*r||y<LOW()+2||y>=WH||(d2>(r-0.9)*(r-0.9)&&Math.random()<0.45))continue;const b=getBlock(x,y,z);
       if(b===AIR||isWaterAny(b)||b===BEDROCK||b===OBSIDIAN||b===DEBRIS||b===NBLK||b===ECHEST||b===REIN||b===URAN||isTsp(b)||b===VAULT)continue;
       if(isSign(b))clearSign(x,y,z);spillBox(x,y,z,b);setBlockData(x,y,z,wet&&y<=SEA?WATER:AIR);for(const a of [-1,1])for(const e of [-1,1])c0.add(((x+a)>>4)+','+((z+e)>>4));}}
     for(const k of c0)rebuildIfBuilt(...k.split(',').map(Number));
-    for(let x=bx-r;x<=bx+r;x++)for(let z=bz-r;z<=bz+r;z++)for(let y=Math.max(2,by);y<=Math.min(WH-1,by+r+1);y++)checkFalling(x,y,z);
+    for(let x=bx-r;x<=bx+r;x++)for(let z=bz-r;z<=bz+r;z++)for(let y=Math.max(LOW()+2,by);y<=Math.min(WH-1,by+r+1);y++)checkFalling(x,y,z);
     for(const m of [...MOBS])if(!m.dead&&Math.hypot(m.x-cx,m.y-cy,m.z-cz)<r*2.2)damageMob(m,999,false);
   }};
 const MODS=(window.BLOCKMODS||[]).map(f=>Object.assign(f(MODG),{on:false,by:''})),MODKEY='blockcraft.mods.'+WORLD,modOf=c=>MODS.find(m=>m.on&&Object.hasOwn(m.commands,c));
