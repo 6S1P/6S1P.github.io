@@ -12,7 +12,7 @@
 (function(root){
 'use strict';
 const enc=new TextEncoder(),dec=new TextDecoder();
-const WH=352,DAY_MS=864e5;
+const WH=400,DAY_MS=864e5;
 
 // ---- minimal MQTT 3.1.1 client (QoS 0) -------------------------------------------------------------
 const mstr=s=>{const b=enc.encode(s);return [b.length>>8,b.length&255,...b];};
