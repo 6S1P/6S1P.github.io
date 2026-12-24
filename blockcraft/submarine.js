@@ -1,7 +1,7 @@
 // The submarine mod. Switched on for the whole world with /mod, a boat of your own comes with /sub.
 // game.js hands over what this file may touch (G) and calls the functions returned at the end; nothing here runs while the mod is off.
 //
-// Everything aboard is measured from the submarine itself: x to the right, y up from the keel, z to the back (the bow is at -13.25, the propeller at 18).
+// Everything aboard is measured from the submarine itself: x to the right, y up from the keel, z to the back (the bow is at -13, the propeller at 18).
 // Who is aboard is kept, moved and sent in these numbers, so nobody shakes or slides through a wall while the boat moves.
 // One computer sails the boat: the pilot's, else that of the player aboard with the lowest number. The others get its place
 // and speed about five times a second and work out the rest. With nobody aboard it stands still, and only the saved numbers count.
@@ -18,13 +18,13 @@ const FLOOR=1;
 // ---- shape: whole blocks, like everything else in this world ----
 // Cell i,j,k covers i-0.5..i+0.5 (x), j..j+1 (y), k..k+1 (z). Half the width of every layer, for each slice from the bow to the stern:
 const S0={0:2,1:3,2:3,3:3,4:2},S1={0:1,1:2,2:2,3:2,4:1};
-const sliceOf=k=>k<-14||k>17?null:k===-14?{1:1,2:1,3:1}:k===-13?{0:2,1:2,2:2,3:2,4:1}:k<15?S0:k<17?S1:{1:1,2:1,3:1};
-const KA=-14,KB=17,IM=3,JM=6;                    // how far the cells go
+const sliceOf=k=>k<-13||k>17?null:k===-13?{0:2,1:2,2:2,3:2,4:1}:k<15?S0:k<17?S1:{1:1,2:1,3:1};
+const KA=-13,KB=17,IM=3,JM=6;                    // how far the cells go
 const BULK=new Map([[-4,0],[2,1],[9,0]]),DOORS=[[-3.5,0],[2.5,1],[9.5,0]]; // walls between the rooms, and where their doors are
 const TUBEK=[3,5,7],TUBEX=-0.5,TUBEO=-3.5;        // three torpedo tubes in the left side: 3 long, 1 wide and high, 1 above the floor
 const bore=(i,j,k)=>j===2&&i<=-1&&i>=-3&&TUBEK.includes(k),casing=(i,k)=>i<0&&k>=3&&k<=8;
 const hollow=(i,j,k)=>bore(i,j,k)||(j>=1&&j<=3&&i>=-2&&i<=2&&k>=-12&&k<=14?!(BULK.has(k)&&!(i===BULK.get(k)&&j<3))&&!casing(i,k)
-  :i===0&&k===1&&j>=4&&j<=6);
+  :k===-13?j===2&&i>=-1&&i<=1:i===0&&k===1&&j>=4&&j<=6);
 function solidAt(i,j,k){
   if(hollow(i,j,k))return false;
   if(j===-1)return Math.abs(i)<=1&&k>=-10&&k<=12;                       // keel
@@ -32,16 +32,19 @@ function solidAt(i,j,k){
   const s=sliceOf(k);return !!s&&s[j]!==undefined&&Math.abs(i)<=s[j];
 }
 
-// The bow is round: quarter blocks inside an egg from z -10 on, flat at the tip, where the round window is. What one bumps into stays the whole blocks above.
-const BOWZ=-10,TIP=-13.25,WINY=2.8,Q=0.25;
+// The bow: whole blocks like the rest. Only the edges that look ahead are taken off in quarter blocks, and the window has round corners. What one bumps into stays the whole blocks.
+const BOWZ=-11,TIP=-13,Q=0.25,SOFT=2; // how much of an edge goes: 2 one quarter block, 3 three of them
+const hullAt=(x,y,z)=>solidAt(Math.floor(x+0.5),Math.floor(y),Math.floor(z)),inPane=(x,y,z)=>z>-13&&z<-12&&Math.abs(x)<1.5&&y>2&&y<3.5,paneAt=(x,y,z)=>inPane(x,y,z)&&Math.abs(x)<1.5-Q*Math.floor(Math.abs(y-2.75)/Q);
 function bowAt(x,y,z){
-  if(z<TIP||z>-12&&Math.abs(x)<2.5&&y>1&&y<4||z<-12&&Math.hypot(x,y-WINY)<1)return false;
-  const s=Math.pow(1-Math.pow((BOWZ-z)/3.7,2.3),1/2.3);return Math.pow(Math.abs(x)/3.5/s,2.5)+Math.pow(Math.abs(y-2.5)/2.5/s,2.5)<1;
+  if(inPane(x,y,z))return !paneAt(x,y,z);if(!hullAt(x,y,z))return false;if(z>-12.25&&z<-12&&Math.abs(x)<2.5&&y>1&&y<4)return true; // the wall of the bridge stays shut
+  const free=(a,b,c)=>{for(let i=1;i<3;i++){const p=x+a*Q*i,q=y+b*Q*i,r=z+c*Q*i;if(!hullAt(p,q,r))return r>-13&&Math.abs(p)<2.5&&q>1&&q<4?9:i;}return 9;}; // how many quarters under a side it lies; the room and the window do not count
+  const f=free(0,0,-1),s=Math.min(free(1,0,0),free(-1,0,0)),u=Math.min(free(0,1,0),free(0,-1,0));
+  return f+Math.min(s,u)>SOFT&&(z>-12||s+u>SOFT);
 }
 
 // ---- own pictures, 16 dots to a block like all the others ----
 let rs=7;const rnd=()=>{rs=(Math.imul(rs,1103515245)+12345)&0x7fffffff;return rs/0x7fffffff;};
-const OWN={hull:0,wall:1,grate:2,frame:3,steel:4,dark:5,green:6,red:7,brass:8,teal:9,white:10,blue:11,wheel:12,door:16,port:18,tank:14};
+const OWN={hull:0,wall:1,grate:2,frame:3,steel:4,dark:5,green:6,red:7,brass:8,teal:9,white:10,blue:11,wheel:12,door:16,tank:14};
 let ownTex=null;
 function ownAtlas(){
   if(ownTex)return ownTex;
@@ -60,8 +63,6 @@ function ownAtlas(){
     const bolt=Math.abs((t/(TAU/12)+99)%1-0.5)<0.17;let c=d>11.6?(d>12.6&&d<15&&bolt?[120,124,132]:[204,156,70]):d>10.8?[52,55,62]:[150,156,166];
     if(d<=10.8){const w=d>4.6&&d<6.3||(d<5&&(Math.abs(a)<1||Math.abs(b)<1));if(w)c=[222,176,84];else if(d<9.6&&d>8.8)c=[128,134,144];}
     return c.map(v=>v+q-(b>0?10:-6));},32);
-  fill(OWN.port,(x,y)=>{const a=x-15.5,b=y-15.5,d=Math.hypot(a,b),t=Math.atan2(b,a);if(d>15.7||d<10.7)return null; // the ring round the window, also two blocks wide
-    const bolt=d>12.6&&d<14.8&&Math.abs((t/(TAU/8)+99.5)%1-0.5)<0.1,q=(rnd()-0.5)*12;return (bolt?[120,124,132]:d<11.7?[120,84,40]:[204,156,70]).map(v=>v+q+(d>14.7?-26:0)-(b>0?10:-6));},32);
   ownTex=new THREE.CanvasTexture(cv);ownTex.magFilter=ownTex.minFilter=THREE.NearestFilter;ownTex.generateMipmaps=false;return ownTex;
 }
 // letters of three by five dots, a row is a digit from 0 to 7
@@ -136,8 +137,8 @@ function bow(inn,out){
   const face=(x,y,z,f)=>{ // 0 nothing to see there, else [picture, inside]
     if(!hard(x,y,z))return 0;const n=N[f],a=x+n[0]*Q,b=y+n[1]*Q,c=z+n[2]*Q;if(z>BOWZ&&c>BOWZ||hard(a,b,c))return 0;
     const room=c>-12&&Math.abs(a)<2.5&&b>1&&b<4;if(room&&z>-12)return 0;
-    if(room)return [b<2?'teal':'wall',1];if(z<-12&&c>TIP&&Math.hypot(a,b-WINY)<1)return ['steel',1];
-    return [f<4&&y>2&&y<3&&(f!==3||z>TIP+Q)?'frame':'hull',0];};
+    if(room)return [b<2?'teal':'wall',1];if(paneAt(a,b,c))return ['steel',1];
+    return [f<4&&y>2&&y<3&&z>-12?'frame':'hull',0];};
   for(let z=TIP+Q/2;z<BOWZ+Q;z+=Q)for(let y=Q/2;y<5;y+=Q)for(let x=-3.5+Q/2;x<3.5;x+=Q)for(let f=0;f<6;f++){
     const t=face(x,y,z,f);if(!t)continue;const [o,u,v]=SIDE[f],p=[x,y,z],same=n=>{const q=face(x+u[0]*Q*n,y+u[1]*Q*n,z+u[2]*Q*n,f);return q&&q[0]===t[0]&&q[1]===t[1];};
     const cu=dot(p,u)+(u[0]?0.5:0),c0=fr(cu-Q/2),v0=fr(dot(p,v)-Q/2);if(c0>1e-3&&same(-1))continue; // the one before already covers it
@@ -145,7 +146,6 @@ function bow(inn,out){
     const O=o.map((w,m)=>p[m]+(w-0.5)*Q),at=(s,r)=>O.map((w,m)=>w+u[m]*s+v[m]*r),M=t[1]?inn:out;
     M.put(t[0],f,[at(0,0),at(n*Q,0),at(n*Q,Q),at(0,Q)],[[c0,v0],[c0+n*Q,v0],[c0+n*Q,v0+Q],[c0,v0+Q]],HULLT);
   }
-  inn.pic('port',2,[-1.275,WINY-1.275,-12],[1.275,WINY+1.275,-11.985],2);out.pic('port',3,[-1.325,WINY-1.325,TIP-0.015],[1.325,WINY+1.325,TIP],2);
 }
 const FURN=[]; // the boxes of the furniture one bumps into
 function shell(inn,out){
@@ -168,6 +168,8 @@ function furnish(M){ // everything that stands in the rooms; what is hard goes t
   // bridge: a desk under the big window, its screens lean back (they are put on later), the engine lever to the right of the seat
   B_(-2,1,-12,2,1.38,-11.3,'steel',DIM_,'3');b(-2,1.38,-12,2,1.66,-11.62,'dark',undefined,'3');b(-2,1.66,-12,2,1.94,-11.88,'dark',undefined,'3');hard(-2,1.38,-12,2,2,-11.7);
   b(-2,1.3,-11.34,2,1.4,-11.26,'frame');
+  {const h=Q/2,rim=(x,y)=>{if(paneAt(x,y,-12.5))return false;for(const p of [-h,0,h])for(const q of [-h,0,h])if(paneAt(x+p,y+q,-12.5))return true;return false;}; // brass round the window
+   for(let y=2-h;y<3.5+h;y+=h)for(let x=-1.5-h;x<1.5+h;x+=h){const x0=x;while(x<1.5+h&&rim(x+h/2,y+h/2))x+=h;if(x>x0)b(x0,y,-12,x,y+h,-11.9,'brass');}}
   chair(0,-10,[0,1]);B_(0.6,1,-10.6,0.95,1.5,-9.9,'steel',DIM_);b(0.58,1.5,-10.62,0.97,1.56,-9.88,'frame');
   B_(-2.5,1,-11,-2.08,3,-9.4,B.SHELF);b(-2.5,3,-11,-2.05,3.08,-9.4,B.SPLANK);
   b(-1.25,3.26,-9.62,1.25,4,-9.5,'dark');b(-1.29,3.2,-9.64,1.29,3.27,-9.48,'brass'); // the depth, for everybody
@@ -265,7 +267,7 @@ function buildSub(){
   // the ladder inside hangs on the wall behind the galley and goes up through the shaft
   I.side(B.LADDER,3,[-0.5,1,1.96],[0.5,TOW,2],[1,1,1]);
   const inside=I.group(MATS.in),out=O.group(MATS.out),m={group:g,inside,outside:out,scr:{}};g.add(inside,out);
-  const glass=new THREE.Mesh(new THREE.CircleGeometry(1.2,16),MATS.glass);glass.position.set(0,WINY,-12.6);glass.renderOrder=3;g.add(glass);
+  const glass=new THREE.Mesh(new THREE.BoxGeometry(3,1.5,0.1),MATS.glass);glass.position.set(0,2.75,-12.6);glass.renderOrder=3;g.add(glass);
   // what moves: propeller, hatch, engine lever, helm, switch, the glow of the reactor
   m.prop=part(outside,MATS.out,M=>{for(let i=0;i<2;i++){const l=i?[-0.2,-1.6,0,0.2,1.6,0.19]:[-1.6,-0.2,0,1.6,0.2,0.19];M.box(...l,'brass');}M.box(-0.3,-0.3,-0.1,0.3,0.3,0.3,'frame');});m.prop.position.set(0,AXLE,18.5);out.add(m.prop);
   m.hinge=new THREE.Group();m.hinge.position.set(0,TOW,HATCH.z-0.5);m.hinge.add(part(outside,MATS.out,M=>{M.box(-0.5,0,0,0.5,0.1875,1,'wall',[0.7,0.74,0.8]);M.box(-0.25,0.1875,0.44,0.25,0.25,0.56,'brass');M.box(-0.06,0.1875,0.25,0.06,0.25,0.75,'brass');}));g.add(m.hinge);
@@ -281,8 +283,9 @@ function buildSub(){
   // four chests with lids; the hinge is at the wall
   m.lids=[[-2.5,1,-1,-1.5,2,0,3],[1.65,1,3,2.5,1.8,4,1],[1.65,1,10,2.5,1.85,11,1],[1.65,1,11,2.5,1.85,12,1]].map(([x0,y0,z0,x1,y1,z1,q])=>{
     const y=y0+(y1-y0)*0.66,t=B.CHEST+q,l=new THREE.Group(),hx=x0<0?x0:x1,w=x1-x0;inside.add(part(lamp,MATS.in,M=>{M.cut(x0,y0,z0+0.03,x1,y,z1-0.03,t,0,0.66,'4');M.cut(x0+0.05,y0,z0+0.08,x1-0.05,y-0.22,z1-0.08,t,0,0.5,'01235',[0.3,0.28,0.28]);
-      for(const s of [[x0,y-0.22,z0+0.03,x0+0.05,y,z1-0.03],[x1-0.05,y-0.22,z0+0.03,x1,y,z1-0.03],[x0,y-0.22,z0+0.03,x1,y,z0+0.08],[x0,y-0.22,z1-0.08,x1,y,z1-0.03]])M.cut(...s,t,0.4,0.6,'5',[0.7,0.7,0.7]);}));
-    l.add(part(()=>0.9,MATS.in,M=>{M.cut(x0<0?0:-w,0,z0+0.03,x0<0?w:0,y1-y,z1-0.03,t,0.66,1);}));l.position.set(hx,y,0);inside.add(l);return {l,s:x0<0?1:-1,x:(x0+x1)/2,z:(z0+z1)/2,a:0,on:false};});
+      for(const [k,...s] of [['1235',x0,y-0.22,z0+0.08,x0+0.05,y,z1-0.08],['0235',x1-0.05,y-0.22,z0+0.08,x1,y,z1-0.08],['0135',x0,y-0.22,z0+0.03,x1,y,z0+0.08],['0125',x0,y-0.22,z1-0.08,x1,y,z1-0.03]])M.cut(...s,t,0.4,0.6,k,[0.7,0.7,0.7]); // the rim: only its top and the inner side, or it fights with the outside of the chest
+}));
+    l.add(part(()=>0.9,MATS.in,M=>{M.cut(x0<0?0:-w,0,z0+0.03,x0<0?w:0,y1-y,z1-0.03,t,0.66,1);}));l.position.set(hx,y+0.004,0);inside.add(l);return {l,s:x0<0?1:-1,x:(x0+x1)/2,z:(z0+z1)/2,a:0,on:false};});
   // the folding door, the water in the bowl and from the tap
   const leaf=o=>{const g=new THREE.Group();g.add(part(lamp0,MATS.in,M=>{M.box(-0.025,0,0,0.025,2,0.42,'steel',[0.85,0.95,0.95]);M.box(-0.035,0.95,o?0.05:0.3,0.035,1.07,o?0.09:0.34,'brass');M.box(-0.03,0.15,0.05,0.03,0.2,0.37,'frame');M.box(-0.03,1.8,0.05,0.03,1.85,0.37,'frame');}));return g;};
   m.leaf=[leaf(0),leaf(1)];m.leaf[0].position.set(-1,1,-2.87);m.leaf[1].position.set(0,0,0.42);m.leaf[0].add(m.leaf[1]);inside.add(m.leaf[0]);
@@ -295,7 +298,7 @@ function buildSub(){
   for(const x of RACKS){const M=new Mesher(lamp);M.pic('tank',3,[x-0.4,1.62,8.68],[x+0.4,2.7,8.74]);M.box(x-0.17,1.64,8.72,x+0.17,2.3,8.9,B.WOOLO);const q=M.group(MATS.in);inside.add(q);(m.tanks=m.tanks||[]).push(q);}
   // two beams of light, ahead and a little down
   m.beams=new THREE.Group();for(const q of [-1,1]){const c=new THREE.Mesh(new THREE.ConeGeometry(6,30,8,1,true),new THREE.MeshBasicMaterial({color:0xcfeaff,transparent:true,opacity:0.05,depthWrite:false,side:THREE.DoubleSide,blending:THREE.AdditiveBlending,fog:false}));c.position.set(0,0,-15);c.rotation.x=Math.PI/2;const h=new THREE.Group();h.add(c);h.position.set(q*0.8,4.62,-13.12);h.rotation.x=-0.12;h.rotation.y=-q*0.05;m.beams.add(h);
-    const L=(w,d,z,col,to)=>{const b=new THREE.Mesh(new THREE.BoxGeometry(w,w,d),new THREE.MeshBasicMaterial({color:col}));b.position.set(q*0.8,4.62,z);to.add(b);};L(0.5,0.5,-12.3,0x3a3f48,g);L(0.36,0.06,-12.56,0xeaf6ff,m.beams);} // the two lamps on the bow
+    const L=(w,d,z,col,to)=>{const b=new THREE.Mesh(new THREE.BoxGeometry(w,w,d),new THREE.MeshBasicMaterial({color:col}));b.position.set(q*0.8,4.62,z);to.add(b);};L(0.5,0.75,-12.6,0x3a3f48,g);L(0.36,0.06,-13,0xeaf6ff,m.beams);} // the two lamps on the bow
   g.add(m.beams);
   // the doors of the tubes: one to the room, one to the sea, water in between
   m.tubes=TUBEK.map((k,i)=>{
@@ -392,11 +395,11 @@ const COL=[],USE=[],AW=0.25;                     // a little slimmer aboard: the
     for(let x=i;x<=a;x++)for(let q=k;q<=c;q++)done.add(K(x,j,q));COL.push([i-0.5,j,k,a+0.5,j+1,c+1]);
   }
   furnish({box(){return this;},pic(){}});COL.push(...FURN);
-  COL.push([-1.5,TOW,-1,-1.38,TOW+1.5,4],[1.38,TOW,-1,1.5,TOW+1.5,4],[-1.5,TOW,-1,1.5,TOW+1.5,-0.88]); // railing of the tower
+  COL.push([-1.5,2,-13,1.5,3,-12.5],[-1.5,TOW,-1,-1.38,TOW+1.5,4],[1.38,TOW,-1,1.5,TOW+1.5,4],[-1.5,TOW,-1,1.5,TOW+1.5,-0.88]); // glass, railing of the tower
 }
 const LID=[-0.5,TOW,HATCH.z-0.5,0.5,TOW+0.19,HATCH.z+0.5];
 // for somebody in the water the boat is a solid thing; b[4] is how high its top is
-const OUTER=[[-3.5,1,-12,3.5,4,15],[-2.5,0,-13,2.5,5,15],[-2.5,1,-13,2.5,4,17],[-1.5,1,15,1.5,5,17],[-1.5,1,-13.3,1.5,4,-13],[-1.5,0,-13,1.5,1,17],[-1.5,1,17,1.5,4,18],[-1.5,-1,-10,1.5,0,13],[-1.5,5,-1,1.5,TOW,4]];
+const OUTER=[[-3.5,1,-12,3.5,4,15],[-2.5,0,-13,2.5,5,15],[-2.5,1,-13,2.5,4,17],[-1.5,1,15,1.5,5,17],[-1.5,0,-13,1.5,1,17],[-1.5,1,17,1.5,4,18],[-1.5,-1,-10,1.5,0,13],[-1.5,5,-1,1.5,TOW,4]];
 const overlaps=(b,x,y,z,w,h)=>x+w>b[0]&&x-w<b[3]&&y+h>b[1]&&y<b[4]&&z+w>b[2]&&z-w<b[5];
 const solidsOf=s=>{const k=(s.hatch>0.5?1:0)|(s.bath>0.5?2:0),c=s.cols||(s.cols=[]);return c[k]||(c[k]=[...COL,...(k&1?[]:[LID]),...(k&2?[]:[BDOOR])]);};
 const blocked=(l,x,y,z)=>l.some(b=>overlaps(b,x,y,z,AW-1e-4,PH-1e-4));
@@ -679,7 +682,7 @@ function reactor(s){
 function lights(s){if(!s.light&&!power(s)){G.toast('No power');return;}s.light=!s.light;G.NET.event({t:'sublight',b:s.n,o:s.light?1:0});SND.tone({f:s.light?900:600,dur:0.05,vol:0.2,type:'square',filter:2400});}
 // chests that belong to the boat: 0 food, 1 ore, 2 and 3 uranium
 const BOXN=4,boxOf=(s,i)=>({x:6300000+s.n,y:1+i,z:0,sub:s.n,box:i,title:['FOOD CHEST','ORE STORAGE','URANIUM STORAGE','URANIUM STORAGE'][i]}),BOXAT=[[-2,-0.5],[2.05,3.5],[2.05,10.5],[2.05,11.5]];
-const boxOk=u=>!!me&&me.n===u.sub&&!me.st&&Math.hypot(me.x-BOXAT[u.box][0],me.z-BOXAT[u.box][1])<4;
+const boxOk=u=>!!me&&me.n===u.sub&&free()&&Math.hypot(me.x-BOXAT[u.box][0],me.z-BOXAT[u.box][1])<4;
 const emptyBoxes=n=>{for(let i=0;i<BOXN;i++){const c=boxOf({n},i);if(G.NET.chunk(3,c.x,c.z))for(let q=0;q<27;q++)if(G.boxGet(c,q))G.boxSet(c,q,null);}};
 // the stove: what you hold gets cooked, one after the other, while you stay near
 let cook=null;
@@ -688,7 +691,7 @@ function stove(){
   cook={t:h.t,o,w:0,k:0};SND.noise({f:3200,q:0.8,dur:1.2,vol:0.14});
 }
 function cooking(dt){
-  if(!cook)return;if(!me||me.st||Math.hypot(me.x+2,me.z+2.5)>3.2){cook=null;return;}
+  if(!cook)return;if(!me||!free()||Math.hypot(me.x+2,me.z+2.5)>3.2){cook=null;return;}
   cook.w+=dt;if((cook.k-=dt)<=0){cook.k=0.9;SND.noise({f:2600+Math.random()*1200,q:0.8,dur:0.9,vol:0.08});}
   if(cook.w<2)return;cook.w=0;
   if(G.room(cook.o)<1){G.toast('You have no room for it');cook=null;return;}
@@ -744,7 +747,7 @@ const OVER=60,LATE=10;
 let hold=0;
 function overText(s){return s.over>0?(s.over<=LATE?'Too late!':hold>0?'Stopping ...':'Hold to stop the overload ('+Math.ceil(s.over)+' s)'):hold>0?'OVERLOAD in '+(3-hold).toFixed(1)+' ...':'Hold 3 seconds: OVERLOAD the reactor';}
 function holding(s,dt){ // every picture, for whoever stands in front of it
-  if(!aim||!aim.over||me.st||G.busy||!G.holding){hold=0;return;}
+  if(!aim||!aim.over||G.busy||!G.holding){hold=0;return;}
   if(s.over>0&&s.over<=LATE){hold=0;return;}const o=hold;hold+=dt;if(Math.floor(o*4)!==Math.floor(hold*4))SND.tone({f:300+hold*180,dur:0.08,vol:0.16,type:'square',filter:1600});
   if(hold>=(s.over>0?1.5:3)){hold=-1e9;const on_=s.over>0?0:1;setOver(s,on_,G.MYID);G.NET.event({t:'subover',b:s.n,o:on_});}
 }
@@ -823,7 +826,7 @@ function bump(s,v){
 function shudder(v){const q=Math.min(1,v/6);SND.noise({f:120,q:0.6,dur:0.9,vol:0.35+0.4*q,type:'lowpass',sweep:0.5});SND.tone({f:58,dur:0.8,vol:0.3+0.3*q,slide:0.6});SND.tone({f:310,dur:0.7,vol:0.08,type:'sawtooth',filter:700,slide:0.7,at:0.1});G.shake(0.5+q);}
 const inShaft=s=>{const q=(x,y,z)=>Math.abs(x)<0.8&&Math.abs(z-HATCH.z)<0.8&&y+PH>TOW-0.1&&y<TOW+0.02;return (me&&me.n===s.n&&q(me.x,me.y,me.z))||crew(s).some(r=>q(r.j.x,r.j.y,r.j.z));};
 let sayT=0;function say(s,t){const n=performance.now();if(n-sayT>2500){sayT=n;G.toast(t);}}
-function tellHatch(s){G.NET.event({t:'subhatch',b:s.n,o:s.hatchTo});hatchNoise();}
+function tellHatch(s){s.hatchAt=performance.now();G.NET.event({t:'subhatch',b:s.n,o:s.hatchTo});hatchNoise();}
 function hatchNoise(){SND.noise({f:900,q:3,dur:0.35,vol:0.22,sweep:0.6});SND.tone({f:140,dur:0.25,vol:0.25,slide:0.6,at:0.3});}
 
 function moveSubs(dt){
@@ -971,12 +974,12 @@ function walk(dt){ // instead of the usual walking, true if it is done
   const inn=inside(),k=G.keys;if(P.fly){if((inn||me.st)&&!G.spec)P.fly=false;else{leave();return false;}}
   if(flooded()||(inn&&foul(s))){if(!breathe(dt))G.choke(dt);}else G.calm(dt);
   if(isTube(me.st))return crawl(s,dt);
+  if(me.tube!==undefined){const u=s.tubes[me.tube];if(Math.hypot(me.x+0.3,me.z-TUBES[me.tube])>2.6||u.to!==1)me.tube=undefined;}
   if(me.st){
     const o=crew(s).find(r=>r.j.st===me.st&&r.id<G.MYID);if(o){standUp();G.toast(o.name+' was quicker');}
     else if((k.ShiftLeft||k.ShiftRight)&&seatT<=0){standUp();}
     else{seatT-=dt;[me.x,me.y,me.z]=SEATS[me.st].p;if(me.st===16){const a=G.yaw-s.yaw;me.x=SCOPE[0]+Math.sin(a)*0.42;me.z=SCOPE[1]+Math.cos(a)*0.42;}else if(isBed(me.st)&&!G.dayOnly&&k.Space&&!G.busy&&seatT<=0){seatT=2;G.sleep();}if(me.st===7)chartKeys(s,dt);P.vx=P.vy=P.vz=0;P.onGround=true;put(s);camera(s,dt,0);return true;}
   }
-  if(me.tube!==undefined){const u=s.tubes[me.tube];if(Math.hypot(me.x+0.3,me.z-TUBES[me.tube])>2.6||u.to!==1)me.tube=undefined;}
   let mx=0,mz=0;if(!G.busy){mz=(k.KeyW?1:0)-(k.KeyS?1:0)-G.joyY;mx=(k.KeyD?1:0)-(k.KeyA?1:0)+G.joyX;}const ml=Math.hypot(mx,mz);if(ml>1){mx/=ml;mz/=ml;}
   if(mouths(s,mz))return crawl(s,dt);
   const y=G.yaw-s.yaw,sneak=!!k.KeyC,run=(k.ShiftLeft||k.ShiftRight||G.sprint)&&!sneak&&(G.food>6||!G.survival),sp=run?6.4:sneak?1.4:4.3,tx=(-Math.sin(y)*mz+Math.cos(y)*mx)*sp,tz=(-Math.cos(y)*mz-Math.sin(y)*mx)*sp;
@@ -1023,7 +1026,7 @@ function after(dt){ // after the usual walking and swimming
   for(const s of SUBS.values()){
     if(Math.hypot(s.x-P.x,s.z-P.z)>30||Math.abs(s.y+4-P.y)>16)continue;
     if(swimIn(s))return;
-    if(!G.seated){const q=pushOut(s,P,PW,G.myH,!P.fly&&P.vy<4);if(Array.isArray(q)){const v=P.vy;G.swim(false);board(s,...q);me.vy=Math.min(0,v);G.sendPos(true);return;}if(q){P.vx*=0.6;P.vz*=0.6;if(P.vy<0)P.vy*=0.6;G.camAt();}}
+    if(!G.seated){const q=pushOut(s,P,PW,G.myH,P.fly?P.vy<-1:P.vy<4);if(Array.isArray(q)){const v=P.vy;P.fly=false;G.swim(false);board(s,...q);me.vy=Math.min(0,v);G.sendPos(true);return;}if(q){P.vx*=0.6;P.vz*=0.6;if(P.vy<0)P.vy*=0.6;G.camAt();}}
   }
 }
 function floatOff(){for(const s of SUBS.values())for(const k of G.boats())if(k.dim===0&&Math.hypot(s.x-k.x,s.z-k.z)<26&&Math.abs(k.y-s.y-DRAFT)<4){const y=k.y;if(pushOut(s,k,0.9,0.5,false)){k.y=y;k.vx*=0.4;k.vz*=0.4;}}}
@@ -1033,7 +1036,7 @@ const BDOOR=[-1.03,1,-2.87,-0.97,3,-2.03],SCOPE=[0.875,-0.475],LENS=TOW+0.42,MAS
 const isBed=st=>st>=11&&st<=14,isSeat=st=>st===1||st===5||st===6||(st>=8&&st<=10)||st===15;
 function setBath(s,to){
   if(!to){const hit=(x,y,z)=>overlaps(BDOOR,x,y,z,AW,PH);if((me&&me.n===s.n&&hit(me.x,me.y,me.z))||crew(s).some(r=>!r.j.st&&hit(r.j.x,r.j.y,r.j.z))){G.toast('Somebody is in the door');return;}}
-  s.bathTo=to;bathNoise(s,to);G.NET.event({t:'subdoor',b:s.n,o:to});
+  s.bathTo=to;s.bathAt=performance.now();bathNoise(s,to);G.NET.event({t:'subdoor',b:s.n,o:to});
 }
 const quiet=(s,x,y,z)=>{if(!me||me.n!==s.n)return 0;const d=Math.hypot(me.x-x,me.y+1-y,me.z-z);return d>14?0:1/(1+d*0.25);}; // how loud something aboard is for me
 const there=(s,x,y,z,f)=>{const v=quiet(s,x,y,z);if(v)SND.from(...toWorld(s,x,y,z),()=>f(v));}; // and from which side it comes
@@ -1043,7 +1046,8 @@ function flushIt(s,tell){
   SND.tone({f:240,dur:0.06,vol:0.2*v,type:'square',filter:900});SND.noise({f:900,q:0.5,dur:1.7,vol:0.34*v,type:'lowpass',sweep:0.35,at:0.08});SND.noise({f:300,q:2,dur:0.9,vol:0.3*v,at:1.3,sweep:0.5});for(let i=0;i<4;i++)SND.tone({f:150-i*12,dur:0.12,vol:0.12*v,at:1.7+i*0.16,slide:0.6});SND.noise({f:2600,q:0.8,dur:2,vol:0.06*v,at:2});G.sound.bubbles(6,0.06*v,1.5);});
 }
 function washIt(s,tell){if(s.tapT>0)return;s.tapT=2.6;if(tell)G.NET.event({t:'subwc',b:s.n,k:1});there(s,-1.7,1.9,-2.9,v=>{SND.tone({f:1500,dur:0.05,vol:0.08*v,type:'triangle'});SND.noise({f:2400,q:0.7,dur:2.5,vol:0.14*v,atk:0.1});for(let i=0;i<12;i++)SND.tone({f:500+Math.random()*900,dur:0.05,vol:0.04*v,slide:1.5,at:0.2+Math.random()*2});});}
-const booth=st=>s=>{const l=[st,6,8,9,10].find(q=>!crew(s).some(r=>r.j.st===q));if(l)sit(s,l);else G.toast('All four seats are taken');};
+const across=s=>{const y=G.yaw-s.yaw,far=me.z<0.95,x=me.x+Math.tan(y)*((far?1.75:0.25)-me.z);return far?x<-1.6?9:10:x<-1.6?6:8;}; // over the table: the seat behind it that one looks at
+const booth=st=>s=>{const l=[st,6,8,9,10].find(q=>q!==me.st&&!crew(s).some(r=>r.j.st===q));if(l)sit(s,l);else G.toast('All four seats are taken');};
 function lie(s,st){sit(s,st);if(me.st===st&&!(bed&&bed.n===s.n&&bed.x===G.spawnPt.x&&bed.z===G.spawnPt.z))bunk(s);}
 const scoper=s=>me&&me.n===s.n&&me.st===16?me:crew(s).find(r=>r.j.st===16)||null;
 function rooms(s,dt){ // doors, water and the periscope, whether one sees them or not
@@ -1088,14 +1092,15 @@ function brush(s,dt){
 
 // ---- what you can use, and the line that says so ----
 const BOXB=[[-2.5,1,-1,-1.5,2.05,0],[1.65,1,3,2.5,1.85,4],[1.65,1,10,2.5,1.9,11],[1.65,1,11,2.5,1.9,12]];
-USE.push({b:[-1,1.8,-9,1,2.08,-6],t:s=>crew(s).some(r=>r.j.st===7)?'Somebody is at the chart':'Use the chart',f:s=>sit(s,7)},{b:[-0.5,1,-10.5,0.5,2.2,-9.5],t:'Pilot seat',f:s=>sit(s,1)},{b:[-2,1,-5.6,-1,2.2,-4.6],t:'Sit at the scanner',f:s=>sit(s,5)},...[[6,-2.5,-1.6,0,0.5],[8,-1.6,-0.7,0,0.5],[9,-2.5,-1.6,1.5,2],[10,-1.6,-0.7,1.5,2]].map(([k,x0,x1,z0,z1])=>({b:[x0,1,z0,x1,2.2,z1],t:'Sit down',f:booth(k)})),{b:[-2.5,1.7,0.55,-0.7,1.95,1.45],t:'Sit down',f:s=>booth(me.z<0.95?8:10)(s)},
-  {b:[-1.07,1,-2.87,-0.93,3,-2.03],when:s=>!(s.bath>0.5),t:'Open the door',f:s=>setBath(s,1)},{b:[-1.46,1,-2.96,-0.93,3,-2.8],when:s=>s.bath>0.5,t:'Shut the door',f:s=>setBath(s,0)},
-  {b:[-2.5,1.5,-2.7,-2.15,2.1,-2.14],t:'Flush',f:s=>flushIt(s,true)},{b:[-2.3,1,-2.66,-1.93,1.5,-2.18],t:'Sit down',f:s=>sit(s,15)},{b:[-1.96,1.7,-3,-1.48,2.25,-2.7],t:'Wash your hands',f:s=>washIt(s,true)},
+USE.push({b:[-1,1.8,-9,1,2.08,-6],t:s=>crew(s).some(r=>r.j.st===7)?'Somebody is at the chart':'Use the chart',f:s=>sit(s,7)},{b:[-0.5,1,-10.5,0.5,2.2,-9.5],t:'Pilot seat',k:1,f:s=>sit(s,1)},{b:[-2,1,-5.6,-1,2.2,-4.6],t:'Sit at the scanner',k:5,f:s=>sit(s,5)},...[[6,-2.5,-1.6,0,0.5],[8,-1.6,-0.7,0,0.5],[9,-2.5,-1.6,1.5,2],[10,-1.6,-0.7,1.5,2]].map(([k,x0,x1,z0,z1])=>({b:[x0,1,z0,x1,2.2,z1],t:'Sit down',k,f:booth(k)})),{b:[-2.5,1.7,0.55,-0.7,1.95,1.45],t:'Sit down',f:s=>booth(me.st===6||me.st>=8&&me.st<=10?across(s):me.z<0.95?8:10)(s)},
+  {b:[-1.07,1,-2.87,-0.93,3,-2.03],when:s=>!(s.bath>0.5),t:'Open the door',f:s=>setBath(s,1)},{b:[-1.46,1,-2.96,-0.93,3,-2.8],when:s=>s.bath>0.5,t:'Shut the door',f:s=>setBath(s,0)},{b:[-1.07,1,-2.87,-0.93,3,-2.03],when:s=>s.bath>0.5&&me.st===15,t:'Shut the door',f:s=>setBath(s,0)}, // sitting there: the doorway will do
+ 
+  {b:[-2.5,1.5,-2.7,-2.15,2.1,-2.14],t:'Flush',f:s=>flushIt(s,true)},{b:[-2.3,1,-2.66,-1.93,1.5,-2.18],t:'Sit down',k:15,f:s=>sit(s,15)},{b:[-1.96,1.7,-3,-1.48,2.25,-2.7],t:'Wash your hands',f:s=>washIt(s,true)},
   {b:[0.6,3.5,-0.75,1.15,4,-0.2],t:s=>scoper(s)?'Somebody is at the periscope':'Periscope',f:s=>sit(s,16)},{b:[0.65,2.2,-0.7,1.1,4,-0.25],when:s=>s.peri>0.3,t:'Somebody is at the periscope',f:s=>sit(s,16)},
   {b:[2.2,1.9,-11,2.5,2.7,-10.2],t:s=>s.light?'Lights off':'Lights on (they need as much power as the engine)',f:lights},
   ...[0,1,2,3].map(i=>({b:BOXB[i],t:['Food chest','Ore storage','Uranium storage','Uranium storage'][i],f:s=>G.openBox(boxOf(s,i))})),
   {b:[-2.5,1,-1.87,-1.55,2.25,-1],t:()=>{const h=G.held(),o=h&&G.cooked(h.t);return cook?'Stop cooking':o?'Cook it':'Stove';},f:stove},
-  ...[[11,1,2.2,-3],[12,2.3,3.7,-3],[13,1,2.2,-1],[14,2.3,3.7,-1]].map(([k,y0,y1,z])=>({b:[1.6,y0,z,2.5,y1,z+2],t:'Lie down',f:s=>lie(s,k)})),
+  ...[[11,1,2.2,-3],[12,2.3,3.7,-3],[13,1,2.2,-1],[14,2.3,3.7,-1]].map(([k,y0,y1,z])=>({b:[1.6,y0,z,2.5,y1,z+2],t:'Lie down',k,f:s=>lie(s,k)})),
   ...RACKS.map((x,i)=>({b:[x-0.22,1.5,8.6,x+0.22,2.8,9],t:s=>s.rack[i]>=0?'Take the diving tank ('+clock(s.rack[i])+' of air)':tank()||(G.held()&&G.held().t===G.TANK)?'Hang up your diving tank':'Empty rack',f:s=>rackClick(s,i)})),
   {b:[-2.5,1,10.3,-1.05,3.4,12.1],t:s=>G.held()&&G.held().t===G.URANI?'Put the uranium into the reactor':'Reactor: fuel for '+hours((s.fuel+s.rods)*FUEL_MIN),f:reactor},
   {b:[-2.5,1.5,13.05,-2,2.35,13.75],over:true,t:overText,f:()=>{}},
@@ -1108,10 +1113,11 @@ function toggleHatch(s){
   tellHatch(s);
 }
 function rayTo(b,o,d){let a=0,z=1e9;for(let i=0;i<3;i++){if(Math.abs(d[i])<1e-9){if(o[i]<b[i]||o[i]>b[i+3])return null;continue;}let p=(b[i]-o[i])/d[i],q=(b[i+3]-o[i])/d[i];if(p>q)[p,q]=[q,p];a=Math.max(a,p);z=Math.min(z,q);if(a>z)return null;}return a;}
+const free=()=>!me.st||isSeat(me.st)||isBed(me.st); // hands free: not in a tube, at the chart or the periscope
 function aimed(){
-  if(!me||me.st)return null;const s=SUBS.get(me.n);if(!s)return null;
-  const cp=Math.cos(G.pitch),y=G.yaw-s.yaw,o=[me.x,me.y+EYE,me.z],d=[-Math.sin(y)*cp,Math.sin(G.pitch),-Math.cos(y)*cp];let best=null,bt=3.4;
-  for(const u of USE){if(u.when&&!u.when(s))continue;const t=rayTo(u.b,o,d);if(t!==null&&t<bt){bt=t;best=u;}}
+  if(!me||!free())return null;const s=SUBS.get(me.n);if(!s)return null;
+  const cp=Math.cos(G.pitch),y=G.yaw-s.yaw,o=[me.x,me.y+(me.st?me.eh:EYE),me.z],d=[-Math.sin(y)*cp,Math.sin(G.pitch),-Math.cos(y)*cp];let best=null,bt=3.4;
+  for(const u of USE){if(u.when&&!u.when(s)||me.st&&u.k===me.st)continue;const t=rayTo(u.b,o,d);if(t!==null&&t<bt){bt=t;best=u;}}
   if(!best)return null;for(const b of solidsOf(s)){const t=rayTo(b,o,d);if(t!==null&&t>0&&t<bt-0.35&&!(b===LID))return null;}
   return best;
 }
@@ -1125,7 +1131,7 @@ function act(first,tap){ // true: nothing else may happen with this click
   if(!on)return false;if(!me){const q=first||tap?aimedSea():null;if(q)fromSea(q.s,q.i);return !!q;}const s=SUBS.get(me.n);if(!s)return false;
   if((first||tap)&&me.st===7&&me.cur){if(!G.busy)chartClick(s,first);return true;}
   if((first||tap)&&me.st===16){if(!G.busy&&scoping()){const z=me.zm||0;zoomScope(z>1?-2:1);}return true;}
-  if((first||tap)&&!me.st){const u=aimed();if(u){u.f(s);return true;}}
+  if(first||tap){const u=aimed();if(u){u.f(s);return true;}}
   return inside()||!!me.st;
 }
 const hint=document.createElement('div');hint.style.cssText='position:absolute;left:50%;top:56%;transform:translateX(-50%);color:#ffe9a8;font-size:13px;font-weight:bold;text-shadow:1px 1px 0 #000,0 0 4px #000;white-space:pre;text-align:center;display:none';document.getElementById('ui').appendChild(hint);
@@ -1149,6 +1155,7 @@ function touchShow(v,all=true){
 // ---- the others aboard ----
 function takeView(s,a,i){const l=a[i+2]&7;if(Math.abs(a[i])<=1.7e7&&Math.abs(a[i+1])<=1.7e7&&l<ZOOM.length)Object.assign(s.view,{x:a[i],z:a[i+1],l,f:!!(a[i+2]&8)});}
 const giveView=s=>[Math.round(s.view.f?s.x:s.view.x),Math.round(s.view.f?s.z:s.view.z),s.view.l|(s.view.f?8:0)];
+const fresh=t=>performance.now()-(t||-1e9)<1500; // somebody just used that door: what the pilot sent before does not count
 function onPlayer(r,m){ // what somebody says about where they are aboard and, if they sail it, about the boat
   const j=m.j,h=m.h;
   if(!Array.isArray(j)||(j.length!==6&&j.length!==9)||!fin(...j)||!Number.isInteger(j[0])||j[0]<0||j[0]>1049||Math.abs(j[1])>8||j[2]<-1||j[2]>14||Math.abs(j[3])>23){r.j=null;}
@@ -1157,8 +1164,8 @@ function onPlayer(r,m){ // what somebody says about where they are aboard and, i
   const s=SUBS.get(h[0]);if(!s||captainOf(s)!==r.id||Math.abs(h[1])>1.6e7||Math.abs(h[3])>1.6e7||h[2]<-4||h[2]>TOP+1)return;
   const c=(v,q)=>clamp(v,-q,q);const w=r.lag||0;s.net={x:h[1]+c(h[5],15)*w,y:Math.min(TOP,h[2]+c(h[6],8)*w),z:h[3]+c(h[7],15)*w,yaw:h[4]+c(h[8],1)*w,vx:c(h[5],15),vy:c(h[6],8),vz:c(h[7],15),yawV:c(h[8],1),thr:clamp(h[9],-0.5,1),fuel:clamp(h[10],0,1),o2:clamp(h[11],0,1),light:!!(h[12]&1)};s.netT=performance.now();s.rods=clamp(h[16]|0,0,NRODS);s.rack=h.slice(17,21).map(v=>clamp(v,-1,TANKS));{const o=clamp(h[21],0,OVER);if(o>0&&!(s.over>0)&&!s.boomT){if(s.overDiff){s.over=o;s.who0=r.id;}s.overDiff=!s.overDiff;}else s.overDiff=false;}if(!aboard(s).some(q=>q.st===7))takeView(s,h,13);
   s.tubes.forEach((u,i)=>{const to=Math.min(2,h[12]>>(2+i*2)&3);if(to!==u.to){if(u.diff)u.to=to;u.diff=!u.diff;}else u.diff=false;});
-  const bath=h[12]&256?1:0;if(bath!==(s.bathTo||0)){if(s.bathDiff)s.bathTo=bath;s.bathDiff=!s.bathDiff;}else s.bathDiff=false;
-  const hatch=h[12]&2?1:0;if(hatch!==s.hatchTo){if(s.hatchDiff)s.hatchTo=surfaced(s)?hatch:0;s.hatchDiff=!s.hatchDiff;}else s.hatchDiff=false; // twice the same: not just an event still on its way
+  const bath=h[12]&256?1:0;if(bath!==(s.bathTo||0)&&!fresh(s.bathAt)){if(s.bathDiff)s.bathTo=bath;s.bathDiff=!s.bathDiff;}else s.bathDiff=false;
+  const hatch=h[12]&2?1:0;if(hatch!==s.hatchTo&&!fresh(s.hatchAt)){if(s.hatchDiff)s.hatchTo=surfaced(s)?hatch:0;s.hatchDiff=!s.hatchDiff;}else s.hatchDiff=false; // twice the same: not just an event still on its way
 }
 function send(m){ // goes out with my own place
   if(!on||!me)return;const s=SUBS.get(me.n);if(!s)return;const q=v=>Math.round(v*100)/100,p=v=>Math.round(v*1000)/1000;
@@ -1176,10 +1183,10 @@ function self(r){ // how I look from behind while aboard
 }
 function onEvent(id,m){
   if(!on)return false;const s=SUBS.get(m.b); // (the network counts events in m.n)
-  if(m.t==='subhatch'){if(s){s.hatchTo=m.o&&surfaced(s)?1:0;if(Math.hypot(s.x-P.x,s.z-P.z)<30)hatchNoise();}return true;}
+  if(m.t==='subhatch'){if(s){s.hatchTo=m.o&&surfaced(s)?1:0;s.hatchAt=performance.now();if(Math.hypot(s.x-P.x,s.z-P.z)<30)hatchNoise();}return true;}
   if(m.t==='subtube'){if(s&&Number.isInteger(m.i)&&m.i>=0&&m.i<3&&[0,1,2].includes(m.o)){s.tubes[m.i].to=m.o;s.tubes[m.i].wait=0;}return true;}
   if(m.t==='subfound'){if(s&&Number.isInteger(m.k))foundIt(s,m.k);return true;}
-  if(m.t==='subdoor'){if(s){s.bathTo=m.o?1:0;s.bathDiff=false;bathNoise(s,s.bathTo);}return true;}
+  if(m.t==='subdoor'){if(s){s.bathTo=m.o?1:0;s.bathAt=performance.now();s.bathDiff=false;bathNoise(s,s.bathTo);}return true;}
   if(m.t==='subwc'){if(s){if(m.k===1)washIt(s);else flushIt(s);}return true;}
   if(m.t==='sublight'){if(s)s.light=!!m.o&&power(s);return true;}
   if(m.t==='subask'){asked(s,m,id);return true;}

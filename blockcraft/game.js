@@ -414,6 +414,17 @@ const isTrap=t=>t>=TRAP&&t<TRAP+16,isGate=t=>t>=GATE&&t<GATE+8,isSkull=t=>t>=SKU
 const isWire=t=>t===WIRE||t===WIRE+1;
 const isChest=t=>t>=CHEST&&t<CHEST+4;
 const isFurn=t=>t>=FURN&&t<FURNL+4;
+// Two chests side by side that look the same way are one big chest. Nothing is stored for it either: in a row they pair up from the left (seen from the front), and each half keeps its own 27 places.
+const DTOP=1012,CHESTS=[]; // facing*2 + right half; the 9th entry: the pictures of the six sides. 1008-1011: front left, front right, back left, back right; 1012-1015: the top, open to the north, east, south, west
+for(let d=0;d<4;d++)for(let r=0;r<2;r++){
+  const u=1/16,o=(d+(r?3:1))&3,b=[u,0,u,15*u,14*u,15*u],T=[0,0,0,0,DTOP+o,0];if(HD[o][0]>0)b[3]=1;else if(HD[o][0]<0)b[0]=0;else if(HD[o][1]>0)b[5]=1;else b[2]=0;
+  T[FRONT[d]]=1008+r;T[FRONT[(d+2)&3]]=1011-r;CHESTS.push([[...b,undefined,0,T]]);
+}
+function chestLeft(t,x,y,z){const [a,c]=HD[(t-CHEST+3)&3];let n=0;while(n<14&&getBlock(x+a*(n+1),y,z+c*(n+1))===t)n++;return !((n<14?n:x*a+z*c)&1);}
+function chestMate(t,x,y,z){ // the other half: [dx,dz,this one is the right half], or null
+  if(!isChest(t))return null;const l=chestLeft(t,x,y,z),[a,c]=HD[(t-CHEST+(l?1:3))&3];
+  return getBlock(x+a,y,z+c)===t&&chestLeft(t,x+a,y,z+c)!==l?[a,c,!l]:null;
+}
 const isBed=t=>t===BED||t===BEDF||t===BEDH;
 function boxesAt(t,x,y,z){                       // null for a full cube
   if(isWire(t)){
@@ -430,6 +441,7 @@ function boxesAt(t,x,y,z){                       // null for a full cube
     return o;
   }
   if(isDoor(t))return doorShape(t,x,y,z);
+  if(isChest(t)){const m=chestMate(t,x,y,z);return m?CHESTS[(t-CHEST)*2+(m[2]?1:0)]:SHP[t];}
   if(t!==FENCE)return SHP[t]||null;
   const o=[SHP[FENCE][0]],u=1/16;
   for(let d=0;d<4;d++){
@@ -1589,8 +1601,8 @@ function buildChunkArrays(cx,cz){
       for(const q of bs)for(let f=0;f<6;f++){
         const F=FACES[f],ax=f>>1===0?0:f>>1===1?2:1,far=!(f&1);
         if(lad&&(ax===1||(ax===0)!==((t-LADDER)%2===1)))continue;
-        if((far?q[ax+3]===1:q[ax]===0)&&isOpaque(getBlock(wx+F.n[0],y+F.n[1],wz+F.n[2])))continue;
-        boxFace(S,q,f,q[6]||texOf(t,f),wx,y,wz,F.sh);
+        if((far?q[ax+3]===1:q[ax]===0)&&(q[8]&&ax!==1||isOpaque(getBlock(wx+F.n[0],y+F.n[1],wz+F.n[2]))))continue; // also not where the halves of a big chest meet
+        boxFace(S,q,f,q[6]||q[8]&&q[8][f]||texOf(t,f),wx,y,wz,F.sh);
         for(let i=0;i<4;i++)S.l.push(t===LANT||t===LANTH?1:isWire(t)&&t>WIRE?Math.max(bB,0.75):bB,bS);
       }
       continue;
@@ -3867,6 +3879,9 @@ function makeAtlas(){
   fill(76,(x,y)=>x<2||x>13||y<2||y>13?[66,44,20]:ch(x,y));                             // chest
   fill(77,(x,y)=>edge(x,y)||y===7?[66,44,20]:ch(x,y));
   fill(78,(x,y)=>x>=7&&x<=8&&y>=6&&y<=9?(y===9?[120,122,128]:[206,208,214]):edge(x,y)||y===7?[66,44,20]:ch(x,y));
+  {const D=[66,44,20],lk=y=>y===9?[120,122,128]:[206,208,214],side=(l,k)=>(x,y)=>k&&x===(l?15:0)&&y>=6&&y<=9?lk(y):(l?x<2:x>13)||y<3||y>14||y===7?D:ch(x,y); // the halves of a big chest
+   fill(1008,side(true,true));fill(1009,side(false,true));fill(1010,side(true,false));fill(1011,side(false,false));
+   [[0,-1],[1,0],[0,1],[-1,0]].forEach(([a,b],i)=>fill(1012+i,(x,y)=>(a<=0&&x>13)||(a>=0&&x<2)||(b<=0&&y>13)||(b>=0&&y<2)?D:a?ch(x,y):ch(y,x)));}
   fill(79,(x,y)=>x===0||y===0||x===15||y===15?[84,84,86]:stoneC(x,y));                 // furnace
   fill(80,(x,y)=>x===0||y===0||x===15||y===15?[84,84,86]:y===7?[98,98,100]:stoneC(x,y));
   const fr=lit=>(x,y)=>{
@@ -4300,7 +4315,7 @@ const SWAY=`
    float w=(y<5.6?3.9:2.1)*(1.0-smoothstep(12.0,17.5,abs(l.y-1.0)*0.92))*smoothstep(-3.6,-0.4,y)*(1.0-smoothstep(5.6,9.5,y));
    if(abs(l.x)<w){float s=(l.x<0.0?-1.0:1.0)*w-l.x*0.8;transformed.xz+=vec2(s*t.x,-s*t.y);}}
  }
- for(int i=0;i<4;i++){vec4 b=uLid[i];if(b.w>0.5){vec3 d=position-b.xyz;if(abs(d.x)<0.47&&abs(d.z)<0.47&&d.y>-0.002&&d.y<0.99)transformed=vec3(0.0,-9999.0,0.0);}}`;
+ for(int i=0;i<4;i++){vec4 b=uLid[i];if(b.w>0.5){vec3 d=position-b.xyz;vec2 e=b.w>2.5?vec2(0.47,0.97):b.w>1.5?vec2(0.97,0.47):vec2(0.47);if(abs(d.x)<e.x&&abs(d.z)<e.y&&d.y>-0.002&&d.y<0.99)transformed=vec3(0.0,-9999.0,0.0);}}`;
 function lightShader(sh){
   sh.uniforms.uSway=SWAYT;sh.uniforms.uCaus=CAUS;sh.uniforms.uDeep=DEEPC;sh.uniforms.uHull=HULLS;sh.uniforms.uHullT=HULLT;sh.uniforms.uLid=LIDU;
   sh.uniforms.uAmb=AMB;
@@ -4387,6 +4402,10 @@ function setBlockLive(wx,wy,wz,t){
   if(lx===15&&lz===0)rebuildIfBuilt(c.cx+1,c.cz-1);
   if(lx===15&&lz===15)rebuildIfBuilt(c.cx+1,c.cz+1);
   LIT.delete(c); // the others follow within a few frames
+  chestRow(wx,wy,wz);
+}
+function chestRow(x,y,z){ // a change in a row of chests can pair up the others anew, also in the next chunk
+  for(const [a,b] of HD){const t=getBlock(x+a,y,z+b);if(isChest(t)&&(HD[t-CHEST][0]===0)===(a!==0))for(let i=1;i<16&&getBlock(x+a*i,y,z+b*i)===t;i++)if((x+a*i)>>4!==x>>4||(z+b*i)>>4!==z>>4)markDirty((x+a*i)>>4,(z+b*i)>>4);}
 }
 
 // --- chunk streaming ---------------------------------------------------------
@@ -5009,6 +5028,7 @@ function updatePlayer(dt){
   const feetB=getBlock(Math.floor(P.x),Math.floor(P.y+0.2),Math.floor(P.z));
   const headB=getBlock(Math.floor(P.x),Math.floor(P.y+P.eye),Math.floor(P.z));
   const springy=P.onGround&&!wasGround&&vyBefore<-4&&!sneaking()&&getBlock(Math.floor(P.x),Math.floor(P.y-0.2),Math.floor(P.z))===SLIMEB;
+  if(P.fly&&!spec&&landed&&vyBefore<0)P.fly=false; // flown down onto the ground: walk on
   if(springy&&!P.fly){P.vy=-vyBefore*0.82;P.onGround=false;mobVoice('slime',0.3,false,1);}
   if(survival&&!dead&&!P.fly){
     // fall damage
@@ -9088,6 +9108,7 @@ function quietSet(x,y,z,t){ // like setBlockLive, but the picture follows within
   rsTouch(x,y,z);
   for(let ax=-1;ax<=1;ax++)for(let az=-1;az<=1;az++)
     if((ax===0||lx===(ax<0?0:15))&&(az===0||lz===(az<0?0:15)))markDirty(c.cx+ax,c.cz+az);
+  chestRow(x,y,z);
 }
 
 function aimSpecial(){
@@ -9660,6 +9681,7 @@ function fitBox(m,h,k){ // stretch a unit cube over the block, whatever its shap
   const bs=h.b===SCAF?FULL:isBann(h.b)?BANNBOX:h.b>=TORCHW&&h.b<TORCHW+4?TORCHBOX[h.b-TORCHW]:CROSS(h.b)?CROSSBOX:boxesAt(h.b,h.x,h.y,h.z)||FULL;
   const a=[1,1,1,0,0,0];
   for(const b of bs)for(let i=0;i<3;i++){a[i]=Math.min(a[i],b[i]);a[i+3]=Math.max(a[i+3],b[i+3]);}
+  const w=m===hl&&chestMate(h.b,h.x,h.y,h.z);if(w)for(const [i,e] of [[0,w[0]],[2,w[1]]]){if(e>0)a[i+3]+=15/16;else if(e<0)a[i]-=15/16;} // round the whole of a big chest
   m.scale.set((a[3]-a[0])*k,(a[4]-a[1])*k,(a[5]-a[2])*k);
   m.position.set(h.x+(a[0]+a[3])/2,h.y+(a[1]+a[4])/2,h.z+(a[2]+a[5])/2);
 }
@@ -10363,12 +10385,13 @@ function fillOne(o,s,n){ // adds up to n of s to what lies in a slot: [what lies
   if(!o)return [mk(s.t,Math.min(n,maxStack(s.t)),s.d,s.e),Math.min(n,maxStack(s.t))];
   const k=same(o,s)?Math.min(n,maxStack(s.t)-o.n):0;return [k>0?mk(o.t,o.n+k,o.d,o.e):o,Math.max(0,k)];
 }
+const halves=(c,b=getBlock(c.x,c.y,c.z))=>{const m=chestMate(b,c.x,c.y,c.z);if(!m)return [c];const o={x:c.x+m[0],y:c.y,z:c.z+m[1]};return m[2]?[o,c]:[c,o];}; // both parts of a big chest, the left one first
 function boxPut(c,b,s,n,down){ // puts up to n of s into the box at c, says how many went in
   if(b===SHBOX&&(s.t===SHBOX||!boxId(c)))return 0;
   let left=n;const m=boxSlots(b);
   if(isComp(b))return down&&compostAdd(c.x,c.y,c.z,s.t)?1:0;
   if(m){
-    for(const empty of [false,true])for(let i=0;i<m&&left>0;i++){const o=boxGet(c,i);if(!o!==empty)continue;const [q,k]=fillOne(o,s,left);if(k){boxSet(c,i,q);left-=k;}}
+    const hs=halves(c,b);for(const empty of [false,true])for(const e of hs)for(let i=0;i<m&&left>0;i++){const o=boxGet(e,i);if(!o!==empty)continue;const [q,k]=fillOne(o,s,left);if(k){boxSet(e,i,q);left-=k;}}
   }else if(isFurn(b)){
     const f=furnGet(c),k=down?'in':'fuel';if(!(down?SMELT[s.t]:FUEL[s.t]))return 0;
     const [q,g]=fillOne(f[k],s,left);if(g){f[k]=q;furnSet(c,f);left-=g;}
@@ -10385,15 +10408,15 @@ function boxMove(a,ab,c,cb,n,down){ // moves up to n things of one kind from box
   if(isFurn(ab)){const f=furnGet(a);if(!f.out)return 0;const k=boxPut(c,cb,f.out,Math.min(n,f.out.n),down);if(k){const q=furnGet(a);if(q.out){q.out.n-=k;if(q.out.n<=0)q.out=null;}furnSet(a,q);}return k;}
   if(isComp(ab)){if(ab!==COMP+8||!boxPut(c,cb,mk(BONEMEAL),1,down))return 0;quietSet(a.x,a.y,a.z,COMP);return 1;}
   if(ab===BREW){const f=brewGet(a);if(f.ing)return 0;const i=f.b.findIndex(o=>o);if(i<0)return 0;const k=boxPut(c,cb,f.b[i],1,down);if(k){f.b[i]=null;brewSet(a,f);}return k;}
-  for(let i=0;i<boxSlots(ab);i++){
-    const s=boxGet(a,i);if(!s)continue;
+  for(const e of halves(a,ab))for(let i=0;i<boxSlots(ab);i++){
+    const s=boxGet(e,i);if(!s)continue;
     const k=boxPut(c,cb,s,Math.min(n,s.n),down);
-    if(k){boxSet(a,i,s.n>k?mk(s.t,s.n-k,s.d,s.e):null);return k;}
+    if(k){boxSet(e,i,s.n>k?mk(s.t,s.n-k,s.d,s.e):null);return k;}
   }
   return 0;
 }
 const BOXT=new Map(); // when somebody else last had it open: what was moved may still be on its way
-const lookedInto=(x,y,z)=>{for(const r of REM.values())if(r.active&&r.dim===DIM&&r.box&&r.box[0]===x&&r.box[1]===y&&r.box[2]===z)return true;return performance.now()-(BOXT.get(x+','+y+','+z)||-9999)<900;}; // two computers must not move the same things
+const lookedInto=(x,y,z)=>halves({x,y,z}).some(h=>lookedAt(h.x,h.y,h.z)),lookedAt=(x,y,z)=>{for(const r of REM.values())if(r.active&&r.dim===DIM&&r.box&&r.box[0]===x&&r.box[1]===y&&r.box[2]===z)return true;return performance.now()-(BOXT.get(x+','+y+','+z)||-9999)<900;}; // two computers must not move the same things
 const meActive=()=>started&&(playing||invOpen)&&!dead&&!document.hidden;
 function runner(x,z,v=7){ // exactly one computer works a box: the lowest id within 28 blocks, else whoever is nearest; versions without machines do not count
   let low=null,best=null,bd=64;
@@ -10433,7 +10456,7 @@ function dropIntoHopper(d){ // a thing lying in or on a hopper: true if it is go
 fullness=(x,y,z)=>{
   const t=getBlock(x,y,z),c={x,y,z},m=boxSlots(t),part=l=>l.reduce((a,o)=>a+(o?o.n/maxStack(o.t):0),0)/l.length;
   if(t===SHBOX)return boxId(c)?part(range(0,27).map(i=>boxGet(c,i))):0;
-  if(m)return part(range(0,m).map(i=>boxGet(c,i)));
+  if(m)return part(halves(c,t).flatMap(h=>range(0,m).map(i=>boxGet(h,i))));
   if(isFurn(t)){const f=furnGet(c);return part([f.in,f.fuel,f.out]);}
   if(t===BREW){const f=brewGet(c);return part([...f.b,f.ing,f.fuel]);}
   if(isComp(t))return (t-COMP)/8;if(isCake(t))return 1-(t-CAKE)/7;if(isNest(t))return (t>=BNESTF&&t<BHIVE)||t>=BHIVEF?1:Math.min(4,cget(x,y,z,26))/5;
@@ -10913,7 +10936,7 @@ const ENDER=Array(27).fill(null); // the same in every ender chest, and only you
 function uget(k){
   const n=+k.slice(1);
   switch(k[0]){
-    case 'i':return SL[n];case 'a':return ARMOR[n];case 'g':return GRID[n];case 'c':return ui.ender?ENDER[n]:boxGet(ui,n);
+    case 'i':return SL[n];case 'a':return ARMOR[n];case 'g':return GRID[n];case 'c':return ui.ender?ENDER[n]:n>26&&ui.two?boxGet(ui.two,n-27):boxGet(ui,n);
     case 'f':{const s=furnGet(ui);return [s.in,s.fuel,s.out][n];}
     case 'b':{const s=brewGet(ui);return [...s.b,s.ing,s.fuel][n];}
     case 'v':{const r=anvilOut(GRID[0],GRID[1]);return r?r.s:null;}
@@ -10928,7 +10951,7 @@ function uset(k,s){
   if(k[0]==='i')SL[n]=s;
   else if(k[0]==='a'){ARMOR[n]=s;armorChanged();}
   else if(k[0]==='g')GRID[n]=s;
-  else if(k[0]==='c'){if(ui.ender)ENDER[n]=s;else boxSet(ui,n,s);}
+  else if(k[0]==='c'){if(ui.ender)ENDER[n]=s;else if(n>26&&ui.two)boxSet(ui.two,n-27,s);else boxSet(ui,n,s);}
   else if(k[0]==='f'){const f=furnGet(ui);f[['in','fuel','out'][n]]=s;if(n===0&&!s)f.p=0;furnSet(ui,f);}
   else if(k[0]==='b'){const f=brewGet(ui),was=f.ing&&f.ing.t;if(n<3)f.b[n]=s;else f[n===3?'ing':'fuel']=s;if((f.ing&&f.ing.t)!==was)f.p=0;brewSet(ui,f);}
 }
@@ -11091,10 +11114,10 @@ bagQ.addEventListener('keydown',e=>{
   if(e.code==='Escape'){e.preventDefault();closeInventory();}else if(e.code==='Enter'||e.code==='NumpadEnter'){e.preventDefault();bagQ.blur();if(isTouch)noKeys();}
 });
 for(const [n,on] of [['focus',true],['blur',false]])bagQ.addEventListener(n,()=>invEl.classList.toggle('typing',on));
-let wantAll=false,scrollY=0;
+let wantAll=false,scrollY=0,boxTop=0;
 function renderInv(){
   const body=$('invbody'),book=$('recipes'),old=body.querySelector('.plist');
-  if(old)scrollY=old.scrollTop;
+  if(old){if(old.classList.contains('two'))boxTop=old.scrollTop;else scrollY=old.scrollTop;}
   const grid=(cls,keys,cols)=>{
     const g=document.createElement('div');g.className='igrid '+(cls||'');g.style.gridTemplateColumns='repeat('+cols+',44px)';
     for(const k of keys){
@@ -11159,6 +11182,7 @@ function renderInv(){
     const col=document.createElement('div');col.className='fcol';col.append(grid('',['f0'],1),fire,grid('',['f1'],1));
     body.appendChild(row(col,tag('prog','<i style="width:'+Math.round(s.p*10)+'%"></i>'),grid('big',['f2'],1)));
   }
+  if(ui.two){const q=body.firstChild;q.classList.add('plist','two');q.scrollTop=boxTop;}
   if(k!=='inv'||survival)body.appendChild(grid('main',invKeys.slice(9),9));
   body.appendChild(grid('main',invKeys.slice(0,9),9));
   book.parentElement.style.display=craft&&survival||k==='craft'?'block':'none';
@@ -11221,10 +11245,10 @@ function hovCell(c){
 // ---- chests open ----
 // While somebody looks into a chest, the graphics card leaves out the closed one (uLid) and a model with a hinged lid stands there.
 const LIDS=new Map(),hasLid=t=>isChest(t)||t===ECHEST||t===SHBOX;
-function lidBox(p,c,u,ix,B,t,skip=''){ // one box with its part of the pictures of block t
+function lidBox(p,c,u,ix,B,t,skip='',T){ // one box with its part of the pictures of block t
   const S=[[[1,0,1],[0,0,-1],[0,1,0],2,1],[[0,0,0],[0,0,1],[0,1,0],2,1],[[0,0,1],[1,0,0],[0,1,0],0,1],[[1,0,0],[-1,0,0],[0,1,0],0,1],[[0,1,1],[1,0,0],[0,0,-1],0,2],[[0,0,0],[1,0,0],[0,0,1],0,2]],SHD=[0.8,0.8,0.7,0.7,1,0.55],L=[B[3]-B[0],B[4]-B[1],B[5]-B[2]];
   for(let f=0;f<6;f++){
-    if(skip.includes(f))continue;const [o,U,V,a,b]=S[f],ti=texOf(t,f),x0=(ti&7)*0.125,y0=1-((ti>>3)+1)*ROWV,q=p.length/3;
+    if(skip.includes(f))continue;const [o,U,V,a,b]=S[f],ti=T&&T[f]||texOf(t,f),x0=(ti&7)*0.125,y0=1-((ti>>3)+1)*ROWV,q=p.length/3;
     for(const [s,w] of [[0,0],[1,0],[1,1],[0,1]]){
       const P=[0,1,2].map(i=>B[i]+(o[i]+U[i]*s+V[i]*w)*L[i]);p.push(...P);c.push(SHD[f],SHD[f],SHD[f]);
       const cu=(a===2?P[2]:P[0]),cv=b===1?P[1]:P[2],m=v=>Math.max(0.02,Math.min(0.98,v));u.push(x0+m((f===0||f===3)?1-cu:cu)*0.125,y0+m(b===2?1-cv:cv)*ROWV);
@@ -11232,17 +11256,20 @@ function lidBox(p,c,u,ix,B,t,skip=''){ // one box with its part of the pictures 
     ix.push(q,q+1,q+2,q,q+2,q+3);
   }
 }
-function lidMesh(B,t,skip,mat,off,dark){
-  const p=[],c=[],u=[],ix=[];lidBox(p,c,u,ix,B,t,skip);
-  if(dark){const q=p.length/3,r=texOf(t,4),x0=(r&7)*0.125,y0=1-((r>>3)+1)*ROWV;for(const [a,b] of [[0,0],[1,0],[1,1],[0,1]]){p.push(a?B[3]:B[0],dark,b?B[5]:B[2]);c.push(0.22,0.2,0.2);u.push(x0+(0.1+0.8*a)*0.125,y0+(0.1+0.8*b)*ROWV);}ix.push(q,q+1,q+2,q,q+2,q+3);}
+function lidMesh(B,t,skip,mat,off,dark,T){
+  const p=[],c=[],u=[],ix=[];lidBox(p,c,u,ix,B,t,skip,T);
+  if(dark){const q=p.length/3,r=T&&T[4]||texOf(t,4),x0=(r&7)*0.125,y0=1-((r>>3)+1)*ROWV;for(const [a,b] of [[0,0],[1,0],[1,1],[0,1]]){p.push(a?B[3]:B[0],dark,b?B[5]:B[2]);c.push(0.22,0.2,0.2);u.push(x0+(0.1+0.8*a)*0.125,y0+(0.1+0.8*b)*ROWV);}ix.push(q,q+1,q+2,q,q+2,q+3);}
   const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.Float32BufferAttribute(p,3));g.setAttribute('color',new THREE.Float32BufferAttribute(c,3));g.setAttribute('uv',new THREE.Float32BufferAttribute(u,2));g.setIndex(ix);g.translate(-off[0],-off[1],-off[2]);return new THREE.Mesh(g,mat);
 }
-function lidModel(t){
+function lidModel(t,m){ // m: the other half stands there, this one is the left
   const u=1/16,g=new THREE.Group(),mat=new THREE.MeshBasicMaterial({map:tex,vertexColors:true,side:THREE.DoubleSide}),lid=new THREE.Group();g.add(lid);
   if(t===SHBOX){g.add(lidMesh([0.6*u,0,0.6*u,15.4*u,0.5,15.4*u],t,'4',mat,[0.5,0,0.5],0.12));lid.position.y=0.36;lid.add(lidMesh([0.4*u,0.36,0.4*u,15.6*u,15.6*u,15.6*u],t,'5',mat,[0.5,0.36,0.5]));return {g,lid,mat,box:true};}
   let f=2;if(isChest(t))for(let i=0;i<4;i++)if(texOf(t,i)===78)f=i;
   const n=[[1,0],[-1,0],[0,1],[0,-1]][f],h=9.6*u,back=[0.5-n[0]*7*u,h,0.5-n[1]*7*u];
-  g.add(lidMesh([u,0,u,15*u,h,15*u],t,'4',mat,[0.5,0,0.5],0.14));lid.position.set(back[0]-0.5,h,back[2]-0.5);lid.add(lidMesh([u,h,u,15*u,14*u,15*u],t,'5',mat,back));
+  lid.position.set(back[0]-0.5,h,back[2]-0.5);
+  if(m)for(const r of [0,1]){const [b]=CHESTS[(t-CHEST)*2+r],[dx,dz]=r?m:[0,0],in_=[[1,0],[-1,0],[0,1],[0,-1]].findIndex(q=>q[0]===(r?-m[0]:m[0])&&q[1]===(r?-m[1]:m[1]));
+    g.add(lidMesh([b[0],0,b[2],b[3],h,b[5]],t,'4'+in_,mat,[0.5-dx,0,0.5-dz],0.14,b[8]));lid.add(lidMesh([b[0],h,b[2],b[3],14*u,b[5]],t,'5'+in_,mat,[back[0]-dx,h,back[2]-dz],0,b[8]));}
+  else{g.add(lidMesh([u,0,u,15*u,h,15*u],t,'4',mat,[0.5,0,0.5],0.14));lid.add(lidMesh([u,h,u,15*u,14*u,15*u],t,'5',mat,back));}
   return {g,lid,mat,ax:new THREE.Vector3(-n[1],0,n[0])};
 }
 function lidSound(t,open,x,y,z){
@@ -11254,17 +11281,17 @@ function lidSound(t,open,x,y,z){
   if(t===ECHEST)SND.tone({f:open?620:480,dur:0.6,vol:0.06*v,type:'sine',vibF:7,vibD:30,slide:open?1.3:0.75});
 }
 function updateLids(dt){
-  const want=new Set(),add=(x,y,z)=>{if(!Number.isInteger(x)||!Number.isInteger(y)||!Number.isInteger(z)||!near(x,z,48))return;const t=getBlock(x,y,z);if(hasLid(t)){const k=x+','+y+','+z;want.add(k);if(!LIDS.has(k)){const m=lidModel(t);m.g.position.set(x+0.5,y,z+0.5);m.g.visible=false;scene.add(m.g);LIDS.set(k,{...m,t,x,y,z,a:0,dim:DIM,on:false});}}};
+  const want=new Set(),add=(x,y,z)=>{if(!Number.isInteger(x)||!Number.isInteger(y)||!Number.isInteger(z)||!near(x,z,48))return;const t=getBlock(x,y,z);if(hasLid(t)){const w=chestMate(t,x,y,z);if(w&&w[2]){x+=w[0];z+=w[1];}const two=w&&[w[2]?-w[0]:w[0],w[2]?-w[1]:w[1]],k=x+','+y+','+z;want.add(k);if(!LIDS.has(k)){const m=lidModel(t,two);m.two=two;m.g.position.set(x+0.5,y,z+0.5);m.g.visible=false;scene.add(m.g);LIDS.set(k,{...m,t,x,y,z,a:0,dim:DIM,on:false});}}};
   if(ui&&ui.kind==='chest'&&ui.x!==undefined&&ui.sub===undefined)add(ui.x,ui.y,ui.z);
   for(const r of REM.values())if(r.box&&r.active&&r.dim===DIM)add(...r.box);
   if(!LIDS.size)return;
   let i=0;
   for(const [k,l] of LIDS){
-    const to=want.has(k)?1:0,gone=l.dim!==DIM||getBlock(l.x,l.y,l.z)!==l.t;
+    const to=want.has(k)?1:0,now=l.dim===DIM&&getBlock(l.x,l.y,l.z)===l.t?chestMate(l.t,l.x,l.y,l.z):0,gone=now===0||String(l.two||'')!==(now?now[0]+','+now[1]:'')||!!(now&&now[2]);
     if(!gone&&(to===1)!==l.on){l.on=to===1;SND.from(l.x+0.5,l.y+0.7,l.z+0.5,()=>lidSound(l.t,l.on,l.x,l.y,l.z));}
     l.a+=Math.max(-dt*4.2,Math.min(dt*3.4,to-l.a));
     if(gone||(!to&&l.a<=0.002)){scene.remove(l.g);l.g.traverse(o=>o.geometry&&o.geometry.dispose());l.mat.dispose();LIDS.delete(k);continue;}
-    const q=LIDU.value[i],e=1-Math.pow(1-l.a,3),cap=isOpaque(getBlock(l.x,l.y+1,l.z))?0.25:1;l.g.visible=i<4;if(i<4)q.set(l.x+0.5,l.y,l.z+0.5,1);i++;
+    const q=LIDU.value[i],e=1-Math.pow(1-l.a,3),[mx,mz]=l.two||[0,0],cap=isOpaque(getBlock(l.x,l.y+1,l.z))||isOpaque(getBlock(l.x+mx,l.y+1,l.z+mz))?0.25:1;l.g.visible=i<4;if(i<4)q.set(l.x+0.5+mx/2,l.y,l.z+0.5+mz/2,mx?2:mz?3:1);i++;
     if(l.box){l.lid.position.y=0.36+0.5*e*cap;l.lid.rotation.y=e*cap*Math.PI*1.5;}else l.lid.quaternion.setFromAxisAngle(l.ax,e*cap*1.45);
     let L=getLight(l.x,l.y+1,l.z);if(isOpaque(getBlock(l.x,l.y+1,l.z)))L=getLight(l.x+(l.ax?l.ax.z:0),l.y,l.z-(l.ax?l.ax.x:1));l.mat.color.setScalar(Math.max((L&15)/15,(L>>4)/15*AMB.value,MINL.value));
   }
@@ -11272,6 +11299,7 @@ function updateLids(dt){
 }
 function openInventory(kind='inv',c){
   if(spec)return;
+  if(kind==='chest'&&c.sub===undefined){const [a,two]=halves(c);if(two)c={...c,...a,two,n:54,title:'LARGE CHEST'};boxTop=0;}
   ui={kind,...c};CUR=null;GN=kind==='craft'?3:kind==='ench'?1:2;GRID=kind==='ench'?[null]:kind==='anvil'?[null,null]:kind==='craft'||(kind==='inv'&&survival)?Array(GN*GN).fill(null):[];
   if(kind==='brew')brewKeep(ui);
   invOpen=true;playing=false;bagQ.value='';
@@ -11305,7 +11333,7 @@ function updateUi(dt){ // the window follows the shared world: someone else may 
   if(ui.sub!==undefined){if(!modHook('boxOk',ui))closeInventory();return;} // a chest of the submarine
   if(!['furn','chest','craft','ench','brew','anvil'].includes(ui.kind))return;
   const b=getBlock(ui.x,ui.y,ui.z);
-  if(!(ui.kind==='furn'?isFurn(b):ui.kind==='chest'?ui.ender?b===ECHEST:boxSlots(b)===(ui.n||27):ui.kind==='ench'?b===ENCHT:ui.kind==='brew'?b===BREW:ui.kind==='anvil'?b===ANVIL:b===CRAFT)||Math.hypot(ui.x+0.5-P.x,ui.y+0.5-P.y-1,ui.z+0.5-P.z)>8){closeInventory();return;}
+  if(!(ui.kind==='furn'?isFurn(b):ui.kind==='chest'?ui.ender?b===ECHEST:ui.two?(q=>q[1]&&q[0].x===ui.x&&q[0].z===ui.z&&q[1].x===ui.two.x&&q[1].z===ui.two.z)(halves(ui,b)):boxSlots(b)===(ui.n||27):ui.kind==='ench'?b===ENCHT:ui.kind==='brew'?b===BREW:ui.kind==='anvil'?b===ANVIL:b===CRAFT)||Math.hypot(ui.x+0.5-P.x,ui.y+0.5-P.y-1,ui.z+0.5-P.z)>8){closeInventory();return;}
   uiT-=dt;
   if(ui.kind==='furn'&&uiT<=0){uiT=0.25;furnLook(ui.x,ui.y,ui.z,furnGet(ui));renderInv();}
   if(ui.kind==='brew'&&uiT<=0){uiT=0.25;brewKeep(ui);renderInv();}
@@ -13290,6 +13318,7 @@ function onEdits(d,cells){
     if(rsReacts(t)||rsReacts(old)||isLever(t)||isButton(t)||isLever(old)||isButton(old)||t===PLATE||t===PLATE+1||t===RBLOCK||old===RBLOCK)wired.push([x,y,z]);
     for(let ax=-1;ax<=1;ax++)for(let az=-1;az<=1;az++)
       if((ax===0||lx===(ax<0?0:15))&&(az===0||lz===(az<0?0:15)))markDirty(c.cx+ax,c.cz+az);
+    if(isChest(t)||isChest(old))chestRow(x,y,z);
     if(fx&&near(x,z,20)&&Math.abs(y-P.y)<16){
       if(t===AIR&&!isFluid(old)){blockSound(old,'break',[x,y,z]);blockParticles(x,y,z,old);}
       else if(t!==AIR&&!isFluid(t)&&!silent(t))blockSound(t,'place',[x,y,z]);
