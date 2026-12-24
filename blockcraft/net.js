@@ -95,6 +95,12 @@ class Link{
       try{parse(new Uint8Array(e.data));}catch(err){console.warn('net:',err);quit();}
     };
   }
+  wake(){ // the page was asleep or the network changed: is the line still alive? A dead one says nothing by itself
+    if(this.closed)return;
+    if(!this.up){this.wait=1000;if(this.tries.size){if(this.tries.size<4)this.dial();}else{clearTimeout(this.timer);clearInterval(this.late);this.open();}return;}
+    const ws=this.ws,had=this.last;this.raw(Uint8Array.of(0xC0,0));
+    setTimeout(()=>{if(this.ws!==ws||this.last!==had)return;this.wait=300;this.drop();},2500);
+  }
   drop(){const w=this.ws;if(w){try{w.close();}catch(e){}if(w.onclose)w.onclose();}}
   raw(b){if(this.up&&this.ws&&this.ws.readyState===1){this.ws.send(b);return true;}return false;}
   pub(topic,body){return this.raw(packet(0x30,[mstr(this.o.root+'/'+topic),body]));}
@@ -179,15 +185,18 @@ class Store{
     this.late=setTimeout(()=>this.drop(),11500+this.wait);
     ws.onopen=()=>{
       clearTimeout(this.late);this.late=setTimeout(()=>{if(!this.ready)this.drop();},60000);
-      this.fresher=false;this.seen=new Set();this.ids=new Set();this.until=0;this.pages=0;
-      this.send(['REQ','live',{kinds:[30078],authors:[this.o.signer.pubkey],since:Math.floor(Date.now()/1000)-120}]);
+      const back=this.read&&Date.now()-this.heard<36e5; // all of it was read once: only what came since then, with room for wrong clocks
+      this.fresher=false;if(!back){this.seen=new Set();this.ids=new Set();}this.until=0;this.pages=0;this.back=back;
+      this.send(['REQ','live',{kinds:[30078],authors:[this.o.signer.pubkey],since:Math.floor((back?this.heard-6e5:Date.now()-12e4)/1000)}]);
       this.send(['REQ','spare',{kinds:[SPARE],authors:[this.o.signer.pubkey],since:Math.floor(Date.now()/1000)-3600}]);
-      this.page();
+      if(!back)this.page();
     };
     this.jobs=Promise.resolve();
     ws.onmessage=e=>{
       if(this.ws!==ws)return;
       let m;try{m=JSON.parse(e.data);}catch(err){return;}
+      this.heard=Date.now();if(m[1]==='wake')return;
+      if(m[0]==='EOSE'&&m[1]==='live'&&this.back){this.back=false;this.jobs=this.jobs.then(()=>this.ws===ws&&this.caughtUp());return;}
       if(m[0]==='EVENT'&&m[1]==='spare'){if(m[2]&&typeof m[2].content==='string')this.o.onSpare(m[2].content,this.fresher);}
       else if(m[0]==='EOSE'&&m[1]==='spare')this.fresher=true;
       else if(m[0]==='EVENT')this.jobs=this.jobs.then(()=>this.item(m[1],m[2])).catch(()=>{});
@@ -208,9 +217,16 @@ class Store{
     if(this.got>=PAGE&&this.pages<400){ // more to come: continue from the oldest one we were given
       this.until=this.fresh?this.low:this.low-1;this.page();return;
     }
-    clearTimeout(this.late);this.ready=true;this.wait=500;
+    this.read=true;this.caughtUp();
     for(const k of this.o.keys())if(!this.seen.has(k))this.add(k,Math.random()*4000); // refill what this store lost
-    this.o.onState();
+  }
+  caughtUp(){clearTimeout(this.late);this.ready=true;this.wait=500;this.o.onState();}
+  wake(){
+    if(this.closed||this.dead)return;
+    if(!this.ws){clearTimeout(this.timer);this.wait=500;this.open();return;}
+    if(!this.ready)return;
+    const ws=this.ws,had=this.heard;this.send(['REQ','wake',{kinds:[30078],authors:[this.o.signer.pubkey],limit:1}]);
+    setTimeout(()=>{if(this.ws!==ws)return;if(this.heard===had)this.drop();else this.send(['CLOSE','wake']);},5000);
   }
   async item(sub,e){
     if(!e||typeof e.content!=='string'||!Array.isArray(e.tags))return;
@@ -331,7 +347,13 @@ async function createNet(o){
   let out=[],again=[],outAt=0,frameN=Date.now(),evN=Date.now(),next={},evs=[];
   let sp=null,spE=[],spQ=[],spGot=new WeakSet(),spareTo=0,downAt=Date.now(),spareOn=false,spareBusy=false,deafTo=0,deafs=0,hiAt=0,hiN=0;const liveAt=new Map(); // the spare line: frame and block changes not sent there yet
   const evSeen=new Map(),late=[];
+  const sentAt=new Map(),trips=[];let frameAt=0,lag=0,goneAt=0; // the broker sends me my own frames as well: that tells how long a trip takes
+  function echo(b){
+    const q=/"n":(\d+)\}$/.exec(dec.decode(b.subarray(Math.max(0,b.length-40)))),t=q&&sentAt.get(+q[1]);if(!t)return;
+    sentAt.delete(+q[1]);trips.push(performance.now()-t);if(trips.length>9)trips.shift();lag=[...trips].sort((a,b)=>a-b)[trips.length>>1];
+  }
   function sendEdits(){
+    if(!spareOn&&!links.some(l=>l.up)&&out.length<2000&&Date.now()-(downAt||Date.now())<90000)return; // nobody would hear it: wait for the line
     const first=out.splice(0,1000),part=[...again,...first],v=new DataView(new ArrayBuffer(part.length*20));
     part.forEach((e,i)=>{const p=i*20;v.setUint8(p,e[0]);v.setInt32(p+1,e[1]);v.setInt32(p+5,e[3]);v.setUint16(p+9,e[2]|(e[4]>>8)<<9);
       v.setUint8(p+11,e[4]&255);v.setFloat64(p+12,e[5]);});
@@ -339,13 +361,15 @@ async function createNet(o){
     if(spareOn)spE.push(...first);
   }
   function sendFrame(){
+    frameAt=Date.now();if(frameAt-goneAt<3000)return; // said goodbye: nothing more, or the others think I am back
+    if(o.fresh)o.fresh();
     if(evs.length){ // a try only counts when somebody could have heard it; what waited a minute is too old
       const heard=spareOn||links.some(l=>l.up),old=Date.now()-60000;
       next.v=evs.slice(0,60).map(e=>{if(heard)e.left--;if(spareOn&&!spGot.has(e.m)){spGot.add(e.m);spQ.push({m:e.m,left:2});}return e.m;});
       evs=evs.filter(e=>e.left>0&&(heard||e.at>old));
     }
     if(!next.p&&!next.m&&!next.v&&!next.t)return;
-    next.n=++frameN;each('f/'+o.id,enc.encode(JSON.stringify(next)));
+    next.n=++frameN;each('f/'+o.id,enc.encode(JSON.stringify(next)));sentAt.set(frameN,performance.now());if(sentAt.size>40)sentAt.delete(sentAt.keys().next().value);
     if(spareOn)sp={...sp,...next,t:{...(sp&&sp.t),...next.t}};
     next={};
   }
@@ -382,10 +406,11 @@ async function createNet(o){
     if(Array.isArray(m.e))onCells(m.e.slice(0,500).filter(c=>Array.isArray(c)&&c.length===6&&c.every(Number.isFinite)&&c.slice(0,5).every(Number.isInteger)&&c[0]>=0&&c[0]<6&&c[2]>=0&&c[2]<WH));
     onFrame(m.i,m.f);
   }
-  // budget: frames 5/s + edits 3/s = 8 messages/s, under the broker's limit of 10
-  const pace=[setInterval(sendFrame,200),setInterval(()=>{if((out.length||again.length)&&Date.now()-outAt>=330)sendEdits();},40),setInterval(sendSpare,1000),setInterval(()=>sayHi().catch(()=>{}),1000)];
+  // budget, under the broker's limit of 10 messages/s: 7 to 8 frames/s, or 5 frames/s + 3 edits/s while somebody builds
+  const pace=[setInterval(()=>{const t=Date.now();if(t-frameAt>=(out.length||again.length||t-outAt<1200?185:120))sendFrame();},65),setInterval(()=>{if((out.length||again.length)&&Date.now()-outAt>=330)sendEdits();},40),setInterval(sendSpare,1000),setInterval(()=>sayHi().catch(()=>{}),1000)];
   function onMsg(link,topic,b){
     const cut=topic.indexOf('/'),kind=topic.slice(0,cut),from=topic.slice(cut+1);
+    if(from===o.id&&kind==='f')echo(b);
     if(from===o.id||!/^[a-z0-9]{4,16}$/.test(from))return;
     if(kind==='x'){liveAt.set(from,Date.now());o.onLeave(from);return;}
     if(kind==='e'){
@@ -451,11 +476,13 @@ async function createNet(o){
     chunk(d,cx,cz){return cells.map.get(d+'/'+cx+'/'+cz);},
     get deafs(){return deafs;}, // how often somebody was online whom the broker did not bring
     get slow(){return spareOn;},
+    get lag(){return links.some(l=>l.up)?lag:0;}, // milliseconds to the broker and back
     player(m){next.p=m;if(!hiAt)hiAt=Date.now()+3000;},ents(m){next.m=m;},
     event(m){if(evs.length<300){m.n=++evN;evs.push({m,left:3,at:Date.now()});}},
     setMeta(k,v){meta[k]={v,ts:cells.now()};(next.t=next.t||{})[k]=meta[k];save('meta',1500);},
+    wake(){for(const l of [...links,...stores])l.wake();}, // the phone was locked, or changed from wifi to mobile data
     saveNow(){toDisk();for(const s of stores)s.pump(true);},
-    bye(){if(out.length||again.length)sendEdits();each('x/'+o.id,Uint8Array.of(49));this.saveNow();
+    bye(){if(out.length||again.length)sendEdits();each('x/'+o.id,Uint8Array.of(49));goneAt=Date.now();this.saveNow();
       if(spareOn)signer.event(null,JSON.stringify({i:o.id,bye:1}),Math.floor(Date.now()/1000)).then(e=>{for(const s of stores.filter(s=>s.ready&&!s.dead).slice(0,3))s.send(['EVENT',e]);}).catch(()=>{});},
     close(){pace.forEach(clearInterval);for(const l of [...links,...stores])l.close();}
   };
