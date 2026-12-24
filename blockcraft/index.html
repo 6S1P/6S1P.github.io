@@ -202,8 +202,8 @@ kbd .px{max-width:1.1em}.touchy #settings .panel{max-height:calc(100vh - 14px);o
 #bossbar span{position:absolute;top:-19px;left:50%;transform:translateX(-50%);color:#e8a8f0;font-size:12px;font-weight:bold;text-shadow:1px 1px 0 #000;white-space:nowrap}
 #death,#winP{position:absolute;inset:0;display:none;align-items:center;justify-content:center;pointer-events:auto;cursor:pointer;background:rgba(60,4,4,.6)}
 #winP{background:rgba(8,10,20,.75)}
-#modeBtn,#calmBtn,#batBtn,#helpBtn,#lookBtn{padding:6px 14px;background:#31353d;border:1px solid #14161a;border-bottom:3px solid #101216;border-radius:4px;color:#cfd3da;font-size:13px;cursor:pointer;display:inline-block}
-#modeBtn:hover,#calmBtn:hover,#batBtn:hover,#helpBtn:hover,#lookBtn:hover{background:#3c414b}
+#modeBtn,#calmBtn,#batBtn,#helpBtn,#keyBtn,#lookBtn{padding:6px 14px;background:#31353d;border:1px solid #14161a;border-bottom:3px solid #101216;border-radius:4px;color:#cfd3da;font-size:13px;cursor:pointer;display:inline-block}
+#modeBtn:hover,#calmBtn:hover,#batBtn:hover,#helpBtn:hover,#keyBtn:hover,#lookBtn:hover{background:#3c414b}
 #modeBtn b,#calmBtn b,#batBtn b{color:#7ec850}.qb.on{border-color:#7ec850}.lbtnrow{display:flex;flex-wrap:wrap;gap:8px;justify-content:center;margin:12px 0}
 #overlay .panel{width:min(360px,84vw);box-sizing:border-box;cursor:default}
 #nameRow{margin:18px 0 14px;text-align:left}#nameRow label{display:block;font-size:12px;color:#9aa0ab;margin:0 0 6px;letter-spacing:1px}
@@ -213,7 +213,9 @@ kbd .px{max-width:1.1em}.touchy #settings .panel{max-height:calc(100vh - 14px);o
 .ask #nameIn{animation:ask .35s;box-shadow:inset 0 0 0 3px #ffb066}@keyframes ask{25%{transform:translateX(-7px)}75%{transform:translateX(7px)}}
 .typing.touchy #overlay{align-items:flex-start;justify-content:flex-start}.typing.touchy #overlay .panel{margin-left:calc(10px + var(--sl))} /* the keyboard covers the bottom, or the right side when the phone stands */
 .touchy #settings .panel{width:min(720px,94vw);max-width:none;box-sizing:border-box;padding-bottom:0}.touchy #settings .lbtnrow{gap:6px;margin:6px 0}.touchy #setBtn2{position:sticky;bottom:0;display:block;background:#4c8c2e;color:#fff;font-weight:bold;margin:0 -8px}
-#helpP{position:absolute;inset:0;display:none;align-items:center;justify-content:center;pointer-events:auto;background:rgba(8,10,16,.82);z-index:30}#helpP .panel{max-height:96vh;overflow-y:auto;box-sizing:border-box;padding:14px 28px}
+.touchy #keyBtn{display:none}#keysP .panel{max-width:96vw;max-height:96vh;overflow-y:auto;box-sizing:border-box;padding:12px 24px}#keyList{display:grid;grid-template-columns:repeat(4,auto);gap:4px 22px;text-align:left;margin:8px 0 10px}#keyList b{display:block;color:#7ec850;font-size:12px;margin-bottom:4px}
+.krow{display:flex;justify-content:space-between;align-items:center;gap:10px;font-size:12px;color:#cfd3da;margin:3px 0;white-space:nowrap}.key{min-width:52px;box-sizing:border-box;text-align:center;padding:3px 8px;background:#31353d;border:1px solid #14161a;border-bottom:3px solid #101216;border-radius:4px;color:#fff;cursor:pointer}.key:hover{background:#3c414b}.key.own{color:#ffd75e}.key.wait{background:#4c8c2e}
+#keysP,#helpP{position:absolute;inset:0;display:none;align-items:center;justify-content:center;pointer-events:auto;background:rgba(8,10,16,.82);z-index:30}#helpP .panel{max-height:96vh;overflow-y:auto;box-sizing:border-box;padding:14px 28px}
 #players{position:absolute;top:54px;left:12px;color:#fff;font-size:12px;font-weight:bold;text-shadow:1px 1px 0 #000;line-height:1.5;opacity:.9}
 #players .on{color:#7ec850}
 #players .off{color:#ffb066}
@@ -340,7 +342,7 @@ kbd .px{max-width:1.1em}.touchy #settings .panel{max-height:calc(100vh - 14px);o
       <div class="setrow"><div>Render distance</div><input id="rdRange" type="range" min="2" max="16" step="1"><div class="setval" id="rdVal"></div></div>
       <div class="setrow"><div>Far land</div><input id="fogRange" type="range" min="0" max="6" step="1"><div class="setval" id="fogVal"></div></div>
       <div class="setrow"><div>Mouse sensitivity</div><input id="sensRange" type="range" min="4" max="30" step="1"><div class="setval" id="sensVal"></div></div>
-      <div class="lbtnrow"><div id="musBtn">MUSIC: <b>ON</b></div> <div id="modeBtn">MODE: <b>CREATIVE</b> <i data-px="swap"></i></div> <div id="lookBtn"><i data-px="man"></i> YOUR LOOK</div> <div id="calmBtn">MONSTERS: <b>ON</b></div> <div id="batBtn">BATTERY SAVER: <b>OFF</b></div> <div id="helpBtn">CONTROLS</div></div>
+      <div class="lbtnrow"><div id="musBtn">MUSIC: <b>ON</b></div> <div id="modeBtn">MODE: <b>CREATIVE</b> <i data-px="swap"></i></div> <div id="lookBtn"><i data-px="man"></i> YOUR LOOK</div> <div id="calmBtn">MONSTERS: <b>ON</b></div> <div id="batBtn">BATTERY SAVER: <b>OFF</b></div> <div id="helpBtn">CONTROLS</div> <div id="keyBtn">KEYS</div></div>
       <div id="setBtn2"><i data-px="x"></i> CLOSE</div>
   </div></div>
   <div id="helpP"><div class="panel">
@@ -349,11 +351,11 @@ kbd .px{max-width:1.1em}.touchy #settings .panel{max-height:calc(100vh - 14px);o
         <div><kbd>Mouse</kbd> <kbd>L</kbd> <kbd>R</kbd></div><div>look &middot; hold to mine &middot; place</div>
         <div><kbd>Arrows</kbd> <kbd>Q</kbd> <kbd>R</kbd></div><div>the same without a mouse</div>
         <div><kbd>W A S D</kbd> <kbd>Space</kbd></div><div>move &middot; jump</div>
-        <div><kbd>Shift</kbd> <kbd>C</kbd> <kbd>V</kbd></div><div>sprint / fly down &middot; sneak &middot; change view</div>
+        <div><kbd>Shift</kbd> <kbd>C</kbd> <kbd>F3</kbd></div><div>sprint / fly down &middot; sneak &middot; see yourself from behind, in front</div>
         <div><kbd>F</kbd> / <kbd>Space</kbd>&times;2</div><div>toggle fly</div>
         <div><kbd>E</kbd> <kbd>G</kbd></div><div>inventory, crafting &middot; throw an item (also to friends)</div>
         <div><kbd>R-click</kbd></div><div>place &middot; use &middot; trade, feed, ride &middot; hold to eat or draw a bow</div>
-        <div><kbd>1</kbd>&ndash;<kbd>9</kbd> <kbd>Scroll</kbd></div><div>choose block</div>
+        <div><kbd>1</kbd>&ndash;<kbd>9</kbd> <kbd>Scroll</kbd></div><div>choose block &middot; middle click picks the one you look at</div>
         <div><kbd>Boat</kbd> <kbd>Cart</kbd></div><div><kbd>W</kbd> <kbd>S</kbd> row, push &middot; <kbd>A</kbd> <kbd>D</kbd> turn the boat &middot; <kbd>Space</kbd> gets out</div>
         <div><kbd>Wings</kbd></div><div>jump, then <kbd>Space</kbd> again in the air &middot; rockets push you</div>
         <div><kbd>M</kbd> <kbd>L</kbd> <kbd>T</kbd> <kbd>N</kbd></div><div>world map &middot; goals &middot; chat &middot; sound on / off</div>
@@ -361,9 +363,15 @@ kbd .px{max-width:1.1em}.touchy #settings .panel{max-height:calc(100vh - 14px);o
       </div>
       <div class="lbtn" id="helpOk">DONE</div>
   </div></div>
+  <div id="keysP"><div class="panel">
+      <h1 style="font-size:22px">KEYS</h1>
+      <div class="sub" id="keySay"></div>
+      <div id="keyList"></div>
+      <div class="lbtn" id="keyAll">USUAL KEYS</div> <div class="lbtn" id="keyOk">DONE</div>
+  </div></div>
   <div id="lookP"><div class="panel">
       <h1 style="font-size:22px">YOUR LOOK</h1>
-      <div class="sub">everybody sees you like this &middot; <kbd>V</kbd> in the game to see yourself</div>
+      <div class="sub">everybody sees you like this &middot; <kbd>F3</kbd> in the game to see yourself</div>
       <div class="lcols"><canvas id="lookCv"></canvas><div id="lookRows"></div></div>
       <div class="lbtn" id="lookRnd"><i data-px="dice"></i> RANDOM</div> <div class="lbtn" id="lookOk">DONE</div>
   </div></div>
@@ -387,7 +395,7 @@ kbd .px{max-width:1.1em}.touchy #settings .panel{max-height:calc(100vh - 14px);o
 <script>
 // Loads the game. github.io is very slow on some networks, so the same files are also fetched from faster mirrors.
 // tools/stamp.mjs fills in COMMIT and HASH when publishing; the browser refuses a mirrored file whose hash differs.
-const COMMIT='b3add0cbff908c6244d02da529e7cc43e6687b8a',HASH={"three.min.js":"sha384-CI3ELBVUz9XQO+97x6nwMDPosPR5XvsxW2ua7N1Xeygeh1IxtgqtCkGfQY9WWdHu","net.js":"sha384-EJ6V4aR2UlEWlTLdCrOPhzXyJ4FOPivfzteEj2SpKRQVqZMcn5TQfsFmcjCeCrvE","submarine.js":"sha384-DSqXFGxmfMY+yaFZw4p/EbmreXN7C7OGdALjQ3dhBurriXG8OUxcZr43dh7QGQ3b","game.js":"sha384-3L4e4WNKdNgYz+qX5pYmVoMDbJw1YPikVe96Drb/Bvp+EfNJi6AUohgX20fv1L3D","secp256k1.js":"sha384-tvICOhOIwMzsjBtbBp9oQkfROFau+vOfOHddfDpm2+45gbv696xEnfdsNhnFGjoD"},BUILT=1798095892005;
+const COMMIT='2da05846ad3fb45856b73fa6d630250efcca1cff',HASH={"three.min.js":"sha384-CI3ELBVUz9XQO+97x6nwMDPosPR5XvsxW2ua7N1Xeygeh1IxtgqtCkGfQY9WWdHu","net.js":"sha384-EJ6V4aR2UlEWlTLdCrOPhzXyJ4FOPivfzteEj2SpKRQVqZMcn5TQfsFmcjCeCrvE","submarine.js":"sha384-DSqXFGxmfMY+yaFZw4p/EbmreXN7C7OGdALjQ3dhBurriXG8OUxcZr43dh7QGQ3b","game.js":"sha384-zEzJ6L6wmnQnziRIQVl1tNGn5CarLS2QdhKujEooNUAPWVIp8GRki/76JDIl6fu3","secp256k1.js":"sha384-tvICOhOIwMzsjBtbBp9oQkfROFau+vOfOHddfDpm2+45gbv696xEnfdsNhnFGjoD"},BUILT=1798096695501;
 (async()=>{
   if(document.documentElement.className==='shell'){
     const f=document.createElement('iframe'),u=new URL(location.href),probe=document.createElement('div');f.id='sideways';f.title='Blockcraft';f.allow='fullscreen; autoplay; screen-wake-lock';
