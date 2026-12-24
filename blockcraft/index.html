@@ -112,6 +112,7 @@ kbd{background:#31353d;border:1px solid #14161a;border-bottom:3px solid #101216;
 .igrid{display:grid;gap:3px;width:fit-content}
 #invbody>.igrid:first-child{margin:10px auto 0}
 .igrid.main{margin:10px auto 0}
+#invbody>.igrid.two{max-height:max(120px,min(292px,calc(100vh - 330px)));overflow-x:hidden}
 .igrid.plist{max-height:min(46vh,300px);overflow-y:auto;margin:10px auto 0;padding-right:6px}
 #bagQ{float:right;width:168px;height:30px;box-sizing:border-box;margin:0 6px 0 10px;padding:0 9px;background:rgba(0,0,0,.45);border:2px solid #565b66;border-radius:3px;color:#fff;font:bold 13px 'Courier New',monospace;outline:none;user-select:text;-webkit-user-select:text}#bagQ:focus{border-color:#7ec850}#bagQ::placeholder{color:#7d838e}
 .btabs{display:grid;grid-template-columns:repeat(9,44px);gap:3px;width:fit-content;margin:12px auto 0;padding-right:6px}.btab{height:40px;display:flex;align-items:center;justify-content:center;color:#cfd3da;font-size:12px;font-weight:bold;background:rgba(0,0,0,.2)}.btab canvas{width:32px!important;height:32px!important}.btab.cur{border-color:#7ec850;background:rgba(126,200,80,.16)}
@@ -403,7 +404,7 @@ kbd .px{max-width:1.1em}.touchy #settings .panel{max-height:calc(100vh - 14px);o
 <script>
 // Loads the game. github.io is very slow on some networks, so the same files are also fetched from faster mirrors.
 // tools/stamp.mjs fills in COMMIT and HASH when publishing; the browser refuses a mirrored file whose hash differs.
-const COMMIT='aae4f789752c4f613ebf90005472565057df1bc0',HASH={"three.min.js":"sha384-CI3ELBVUz9XQO+97x6nwMDPosPR5XvsxW2ua7N1Xeygeh1IxtgqtCkGfQY9WWdHu","net.js":"sha384-EJ6V4aR2UlEWlTLdCrOPhzXyJ4FOPivfzteEj2SpKRQVqZMcn5TQfsFmcjCeCrvE","submarine.js":"sha384-W1aJYoqndE5i/7OTa5cXJinU7rlEmrbr9gbZ20oY6FaA+n65/GiHUDYMjqFopEkg","game.js":"sha384-gEe4CcGOszY5go+fgIoCx2JGh0z+acdMscU3phAPuro2smQY+NHE+PshC4XB+wIX","secp256k1.js":"sha384-tvICOhOIwMzsjBtbBp9oQkfROFau+vOfOHddfDpm2+45gbv696xEnfdsNhnFGjoD"},BUILT=1798099390251;
+const COMMIT='5dd5c3d0c41e82dec2426d8f7fd8e9ec1e1cc231',HASH={"three.min.js":"sha384-CI3ELBVUz9XQO+97x6nwMDPosPR5XvsxW2ua7N1Xeygeh1IxtgqtCkGfQY9WWdHu","net.js":"sha384-EJ6V4aR2UlEWlTLdCrOPhzXyJ4FOPivfzteEj2SpKRQVqZMcn5TQfsFmcjCeCrvE","submarine.js":"sha384-+aEFjbGI4RePQkimhHTO7gID9W1br/Kj8cLHeQsLeNOOad6zHa/5bGjky3J4P/96","game.js":"sha384-wPuahb8GAULaiDIxtKybrlO6Iv/XL3MClmDozRJoEuwAiatFGuutyPcclkldpWHh","secp256k1.js":"sha384-tvICOhOIwMzsjBtbBp9oQkfROFau+vOfOHddfDpm2+45gbv696xEnfdsNhnFGjoD"},BUILT=1798100967864;
 (async()=>{
   if(document.documentElement.className==='shell'){
     const f=document.createElement('iframe'),u=new URL(location.href),probe=document.createElement('div');f.id='sideways';f.title='Blockcraft';f.allow='fullscreen; autoplay; screen-wake-lock';
