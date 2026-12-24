@@ -404,8 +404,9 @@ kbd .px{max-width:1.1em}.touchy #settings .panel{max-height:calc(100vh - 14px);o
 <script>PX.fill(document);</script>
 <script>
 // Loads the game. github.io is very slow on some networks, so the same files are also fetched from faster mirrors.
-// tools/stamp.mjs fills in COMMIT and HASH when publishing; the browser refuses a mirrored file whose hash differs.
-const COMMIT='a6b0963cdc078b7b9a6fec2717ecf19d36950e27',HASH={"three.min.js":"sha384-CI3ELBVUz9XQO+97x6nwMDPosPR5XvsxW2ua7N1Xeygeh1IxtgqtCkGfQY9WWdHu","net.js":"sha384-EJ6V4aR2UlEWlTLdCrOPhzXyJ4FOPivfzteEj2SpKRQVqZMcn5TQfsFmcjCeCrvE","submarine.js":"sha384-5LMb6mo1gGznGsqCnXWRquM2zRL3Aaw3nC/nVLHuNjhv2/MBP9n04urtLfmuKZuq","game.js":"sha384-RY611eEokx6MtJZ73Zmk/qUeSCwnYHnTk0srsCQtXS1WrRTIzYHkIlBR+NcpC/TU","secp256k1.js":"sha384-tvICOhOIwMzsjBtbBp9oQkfROFau+vOfOHddfDpm2+45gbv696xEnfdsNhnFGjoD"},BUILT=1798102932422;
+// tools/stamp.mjs fills in COMMIT and HASH when publishing; a file whose hash differs is refused, wherever it came from.
+const COMMIT='c4b72daae9cfe9097c6bf494ced3675f49f88caf',HASH={"three.min.js":"sha384-CI3ELBVUz9XQO+97x6nwMDPosPR5XvsxW2ua7N1Xeygeh1IxtgqtCkGfQY9WWdHu","net.js":"sha384-EJ6V4aR2UlEWlTLdCrOPhzXyJ4FOPivfzteEj2SpKRQVqZMcn5TQfsFmcjCeCrvE","submarine.js":"sha384-pBxzZp1Un7Mt4ATPhZVlPKB9FIsx4ywpvH9SNF8Xi8UgxL4BXzJfsLoLqh1tUXYp","game.js":"sha384-36Mcpft++lGrJN33amgKJnb8yIxesYlW4H1p5tslSOj1bP15P/yV6a1qA4UOJBMT","secp256k1.js":"sha384-tvICOhOIwMzsjBtbBp9oQkfROFau+vOfOHddfDpm2+45gbv696xEnfdsNhnFGjoD"},BUILT=1798106345315;
+const SIZE={"three.min.js":603445,"net.js":28147,"submarine.js":167597,"game.js":1005868,"secp256k1.js":61858}; // bytes of every file, for the percentage
 (async()=>{
   if(document.documentElement.className==='shell'){
     const f=document.createElement('iframe'),u=new URL(location.href),probe=document.createElement('div');f.id='sideways';f.title='Blockcraft';f.allow='fullscreen; autoplay; screen-wake-lock';
@@ -426,30 +427,43 @@ const COMMIT='a6b0963cdc078b7b9a6fec2717ecf19d36950e27',HASH={"three.min.js":"sh
   }
   const HOME=new URL('./',location.href).href;
   // files that passed the check are kept in this browser, named after their hash: the next visit needs no download
-  let box=null;try{if(COMMIT)box=await caches.open('blockcraft');}catch(e){}
+  let box=null;try{if(COMMIT)box=await Promise.race([caches.open('blockcraft'),new Promise(k=>setTimeout(k,3000,null))]);}catch(e){}
   const nameOf=(f,h)=>HOME+f+'?h='+encodeURIComponent(h);
   const say=t=>{const p=document.getElementById('playTxt');p.textContent=t;p.classList.add('wait');};
   try{document.getElementById('nameIn').value=localStorage.getItem('blockcraft.name')||'';}catch(e){}
   const NPM={'three.min.js':['https://cdn.jsdelivr.net/npm/three@0.128.0/build/three.min.js','https://registry.npmmirror.com/three/0.128.0/files/build/three.min.js']};
-  const urls=(f,c)=>[...(c?[...(NPM[f]||[]),'https://cdn.jsdelivr.net/gh/6S1P/6S1P.github.io@'+c+'/blockcraft/'+f,
+  const urls=(f,c)=>[...(c?[...(NPM[f]||[]),...['cdn','gcore','testingcf'].map(q=>'https://'+q+'.jsdelivr.net/gh/6S1P/6S1P.github.io@'+c+'/blockcraft/'+f),
     'https://raw.githubusercontent.com/6S1P/6S1P.github.io/'+c+'/blockcraft/'+f]:[]),HOME+f];
-  // ask the first place; ask the next one too after 1.5 s or when one fails; the first complete answer wins
-  const load=(f,c,h)=>new Promise((ok,bad)=>{
-    const u=urls(f,c),stop=new AbortController();let n=0,left=u.length,t;
-    const next=()=>{
-      clearTimeout(t);if(n>=u.length)return;
-      const x=u[n++];t=setTimeout(next,1500);
-      fetch(x,{signal:stop.signal,...(h?{integrity:h}:{})}).then(r=>{if(!r.ok)throw 0;return r.text();})
-        .then(s=>{clearTimeout(t);ok(s);stop.abort();},()=>{if(--left)next();else bad(new Error(f));});
+  // One place after the other: the next one is asked too when nothing or very little has come for a moment. A connection that falls
+  // silent is dropped and that place is asked again, so one that stops halfway never holds up the game. The first complete answer with the right hash wins.
+  const good=async(b,h)=>!h||!(window.crypto&&crypto.subtle)||'sha384-'+btoa(String.fromCharCode(...new Uint8Array(await crypto.subtle.digest('SHA-384',b))))===h;
+  const load=(f,c,h,seen)=>new Promise((ok,bad)=>{
+    const l=urls(f,c).map(u=>({u,tries:0,bad:0,run:null,got:0,at:0})),MOST=3;let over=false,sum=0,last=0;
+    const end=fn=>{if(over)return;over=true;clearInterval(t);for(const q of l)if(q.run)q.run.abort();fn();};
+    const start=q=>{
+      const stop=q.run=new AbortController(),now=performance.now();q.got=0;q.at=now;
+      (async()=>{
+        const r=await fetch(q.u,{signal:stop.signal,...(q.tries++?{cache:'no-cache'}:{}),...(h&&!(window.crypto&&crypto.subtle)?{integrity:h}:{})});if(!r.ok)throw 1;
+        const parts=[];if(r.body&&r.body.getReader)for(const d=r.body.getReader();;){const p=await d.read();if(p.done)break;parts.push(p.value);q.got+=p.value.length;sum+=p.value.length;q.at=performance.now();if(seen)seen(Math.max(...l.map(x=>x.got)));}
+        else parts.push(await r.arrayBuffer());
+        const b=await new Blob(parts).arrayBuffer();if(!await good(b,h))throw 1;return new TextDecoder().decode(b);
+      })().then(s=>end(()=>ok(s)),x=>{if(over||q.run!==stop)return;q.run=null;q.bad+=x===1?3:1;q.at=performance.now();if(x===1&&l.some(o=>!o.tries))more();});
     };
-    next();
+    const more=()=>{const w=l.filter(q=>!q.run&&q.bad<6),q=w.find(q=>!q.tries)||w.filter(q=>performance.now()-q.at>1000).sort((a,b)=>a.bad-b.bad)[0];if(q)start(q);};
+    const t=setInterval(()=>{
+      const now=performance.now(),slow=sum-last<30000;last=sum;
+      l.forEach((q,i)=>{if(q.run&&now-q.at>(i===l.length-1&&!q.got?30000:8000)){q.run.abort();q.run=null;q.bad++;q.at=now;}}); // github.io itself may take long until it begins
+      const n=l.filter(q=>q.run).length;if(!n&&l.every(q=>q.bad>=6)){end(()=>bad(new Error(f)));return;}
+      if(!n||slow&&n<MOST)more();
+    },1500);
+    more();
   });
-  const get=async(f,c=COMMIT,h=HASH[f])=>{
-    if(!box||!h)return load(f,c,h);
-    try{const r=await box.match(nameOf(f,h));if(r)return await r.text();}catch(e){}
-    const s=await load(f,c,h);
-    try{await box.put(nameOf(f,h),new Response(s,{headers:{'content-type':'text/javascript'}}));}catch(e){}
-    return s;
+  const soon=(p,ms)=>Promise.race([p,new Promise((_,no)=>setTimeout(no,ms))]); // the store of the browser sometimes never answers
+  const get=async(f,c=COMMIT,h=HASH[f],seen,wait=true)=>{
+    if(!box||!h)return load(f,c,h,seen);
+    try{const r=await soon(box.match(nameOf(f,h)),3000);if(r)return await soon(r.text(),5000);}catch(e){}
+    const s=await load(f,c,h,seen),put=box.put(nameOf(f,h),new Response(s,{headers:{'content-type':'text/javascript'}})).catch(()=>0);
+    if(wait)await put;return s;
   };
   // Looks which version is published now, fetches what is missing and only then keeps that page for the next visit.
   let told=false;
@@ -466,9 +480,9 @@ const COMMIT='a6b0963cdc078b7b9a6fec2717ecf19d36950e27',HASH={"three.min.js":"sh
     }catch(e){}
   };
   let done=0;const files=['three.min.js','net.js','submarine.js','game.js'];
-  say('downloading 0/'+files.length);
-  const parts=files.map(f=>get(f).then(s=>{say('downloading '+ ++done+'/'+files.length);return s;}));
-  window.SECP_URL=get('secp256k1.js').then(s=>URL.createObjectURL(new Blob([s],{type:'text/javascript'})),()=>new URL('secp256k1.js',document.baseURI).href);
+  const got={},all=files.reduce((n,f)=>n+(SIZE[f]||0),0),tell=()=>{if(done<files.length)say('downloading '+done+'/'+files.length+(all?', '+Math.min(99,Math.floor(100*files.reduce((n,f)=>n+Math.min(got[f]||0,SIZE[f]),0)/all))+'%':''));};
+  tell();const parts=files.map(f=>get(f,COMMIT,HASH[f],n=>{got[f]=n;tell();},false).then(s=>{got[f]=SIZE[f]||0;done++;tell();return s;}));
+  window.SECP_URL=get('secp256k1.js',COMMIT,HASH['secp256k1.js'],null,false).then(s=>URL.createObjectURL(new Blob([s],{type:'text/javascript'})),()=>new URL('secp256k1.js',document.baseURI).href);
   try{
     const src=await Promise.all(parts);
     src.forEach((s,i)=>{const e=document.createElement('script');e.textContent=s+'\n//# sourceURL='+files[i];document.body.appendChild(e);});
