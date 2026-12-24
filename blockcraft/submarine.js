@@ -1262,6 +1262,7 @@ return {
   id:'sub',std:true,name:'Submarine',icon:'sub',about:'A big submarine for you and your friends. /sub brings one to deep water.',
   enable(){if(on)return;on=true;scanT=0;try{const q=JSON.parse(localStorage.getItem(BEDKEY()));if(q&&fin(q.n,q.x,q.z))bed=q;}catch(e){}try{const q=JSON.parse(localStorage.getItem(KEY));if(q&&fin(q.n,q.x,q.y,q.z,q.px,q.py,q.pz)){want=q;scan();if(SUBS.has(q.n))comeBack();}}catch(e){}},
   disable(){if(!on)return;if(me)leave();on=false;for(const s of [...SUBS.keys()])dropSub(s);INK.clear();dirty.clear();hint.style.display=hud.style.display='none';xh.style.visibility='';if(hum)hum.g.gain.value=0;G.hulls([]);},
+  join(r){const s=G.DIM===0&&r.j&&SUBS.get(r.j.n);if(!s)return false;board(s,0,FLOOR+0.01,-4.6);G.sendPos(true);return true;}, // to a friend who is aboard
   mayStop(){return [...SUBS.values()].some(s=>aboard(s).length)?'Somebody is aboard a submarine':'';},
   commands:{sub:command},
   panel(){return !!me&&(me.st===7||me.st===16);}, // the pilot's chart and the periscope take the whole screen

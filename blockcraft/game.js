@@ -6128,7 +6128,19 @@ function seedMobs(){
   for(let i=0;i<60&&mobCrowd()<9;i++)trySpawn();
 }
 let mobTick=0;
+// Peaceful, for everybody: no monsters, no raids, no hunger. What the world says comes as 'calm'.
+let calm=false;
+function setCalm(v,tell){
+  calm=v;$('calmBtn').querySelector('b').textContent=v?'OFF':'ON';
+  if(tell){if(NET)NET.setMeta('calm',v?1:0);toast(v?'Peaceful for everybody: no monsters':'Normal: the monsters are back');}
+}
+$('calmBtn').addEventListener('click',()=>setCalm(!calm,true));
+function keepCalm(){
+  for(let i=MOBS.length-1;i>=0;i--)if(HOSTILE.has(MOBS[i].kind)){removeMob(MOBS[i]);MOBS.splice(i,1);}
+  if(RAID)endRaid(0);
+}
 function updateMobs(dt){
+  if(calm)keepCalm();
   mobTick-=dt;
   if(mobTick<=0){
     mobTick=1.6;
@@ -6139,6 +6151,7 @@ function updateMobs(dt){
         removeMob(m);MOBS.splice(i,1);
       }
     }
+    if(calm&&survival&&!dead&&food<20){food++;updateHearts();}
     updateKept();
     trySpawn();spawnSea();
   }
@@ -7027,7 +7040,7 @@ function updateRaid(dt){
   const el=0.4;raidT=el;
   raidSeen=null;for(const r of REM.values())if(r.raid&&r.dim===DIM&&near(r.raid[0],r.raid[1],110)){raidSeen=r.raid;break;}
   if(!RAID){
-    if(!FX[FX_OMEN]||!HOME||DIM!==0||dead||!near(HOME.x,HOME.z,42)||(raidSeen&&raidSeen[0]===HOME.x&&raidSeen[1]===HOME.z))return;
+    if(calm||!FX[FX_OMEN]||!HOME||DIM!==0||dead||!near(HOME.x,HOME.z,42)||(raidSeen&&raidSeen[0]===HOME.x&&raidSeen[1]===HOME.z))return;
     if(![...MOBS,...ghostMobs()].some(m=>m.kind==='villager'))return;
     delete FX[FX_OMEN];showFx();RAID={v:HOME,w:0,t:4,n:0,lost:0,away:0,seen:0};toast('You feel watched...');return;
   }
@@ -10401,7 +10414,7 @@ function savePage(){const s=bookAt;if(!s)return;let t=cleanPage(bookIn.value);co
 function showPage(p){savePage();const s=bookAt;s.p=(p+PAGES)%PAGES;s.was=pageText(s.x,s.y,s.z,s.p);bookIn.value=s.was;$('bookN').textContent='page '+(s.p+1)+' of '+PAGES+(isTouch?'':' \u00b7 Tab turns the page, Esc closes');SND.noise({f:2400,q:0.8,dur:0.12,vol:0.14});}
 function watchBook(){const s=bookAt;if(!s||cleanPage(bookIn.value)!==s.was)return;const now=pageText(s.x,s.y,s.z,s.p);if(now!==s.was){s.was=now;bookIn.value=now;}} // somebody else is writing
 function openBook(x,y,z){bookAt={x,y,z,p:0,was:''};bookIn.value='';cmdOpen=true;keys={};mineHeld=placeHeld=false;bookEl.style.display='flex';bookAt.was='';showPage(0);if(!isTouch)setTimeout(()=>bookIn.focus(),0);}
-function closeBook(){if(!bookAt)return;savePage();bookAt=null;cmdOpen=false;bookEl.style.display='none';bookIn.blur();}
+function closeBook(){if(!bookAt)return;savePage();bookAt=null;cmdOpen=false;bookEl.style.display='none';bookIn.blur();if(isTouch)noKeys();}
 function bookKey(e){if(e.isComposing)return;if(e.code==='Escape'){e.preventDefault();closeBook();}else if(e.code==='PageDown'||e.code==='PageUp'||e.code==='Tab'){e.preventDefault();showPage(bookAt.p+(e.code==='PageUp'||(e.code==='Tab'&&e.shiftKey)?-1:1));}}
 $('bookOk').addEventListener('click',e=>{e.stopPropagation();closeBook();});$('bookL').addEventListener('click',e=>{e.stopPropagation();showPage(bookAt.p-1);});$('bookR').addEventListener('click',e=>{e.stopPropagation();showPage(bookAt.p+1);});
 let signAt=null;
@@ -10413,7 +10426,7 @@ function openSign(x,y,z){
 }
 function closeSign(){
   const s=signAt;if(!s)return;
-  signAt=null;cmdOpen=false;signEl.style.display='none';signIn.forEach(i=>i.blur());
+  signAt=null;cmdOpen=false;signEl.style.display='none';signIn.forEach(i=>i.blur());if(isTouch)noKeys();
   if(isSign(getBlock(s.x,s.y,s.z))&&near(s.x,s.z,12)){
     const l=signIn.map(i=>i.value.replace(/[\u0000-\u001f\u007f-\u009f]/g,'').slice(0,15).trimEnd());
     if(l.join('\n')!==s.was){writeSign(s.x,s.y,s.z,l);swing();} // only looking changes nothing
@@ -11032,7 +11045,7 @@ const menuBtn=e=>e.target.closest('#setBtn,#nameRow');
 function goPlay(){ // from the first screen: a name is all it asks for
   if(!booted)return;
   if(!named){document.body.classList.remove('ask');void overlay.offsetWidth;document.body.classList.add('ask');nameIn.focus();return;}
-  nameIn.blur();startPlay();
+  nameIn.blur();if(isTouch)noKeys();startPlay();
 }
 overlay.addEventListener('click',e=>{if(!menuBtn(e))goPlay();});
 {let q=null;overlay.addEventListener('touchstart',e=>{const t=e.changedTouches[0];q=[t.clientX,t.clientY];},{passive:true}); // a tap starts; a drag scrolls the page of the menu
@@ -11347,7 +11360,8 @@ if(isTouch){
   click('bChat',()=>{if(!playing||invOpen)return;closeMap();closeGoals();cmdOpen?closeCmd():openChat();});
   click('bMenu',()=>{if(!playing||invOpen)return;if(cmdOpen)closeCmd();playing=false;keys={};mineHeld=placeHeld=false;showOverlay();});
   $('goalP').style.pointerEvents='auto';$('goalP').addEventListener('click',closeGoals);
-  $('cmdgo').addEventListener('click',e=>{e.stopPropagation();const s=$('cmdinput').value;closeCmd();pastAdd(s);sendChat(s);});
+  $('cmdgo').addEventListener('click',e=>{e.stopPropagation();cmdSend();});$('cmdx').addEventListener('click',e=>{e.stopPropagation();closeCmd();});
+  document.addEventListener('touchstart',e=>{if(!chatMode||e.target.closest('.crow,.qb,#cmdhint'))return;e.preventDefault();e.stopPropagation();closeCmd();},{capture:true,passive:false}); // a tap beside it closes it
   on($('cmdhint'),'touchend',e=>{e.preventDefault();if(!chatMode)return;if(!cmdBuf){cmdBuf='/';renderCmd();}else if(cmdBuf[0]==='/')cmdAutocomplete();$('cmdinput').focus();});
   on($('death'),'touchend',e=>{e.preventDefault();if(performance.now()-deadAt>600)respawnPlayer();});
 
@@ -11415,7 +11429,7 @@ let survival=true,hp=20,iframe=0,air=12,lastDmgT=99,regenT=0,deaths=0;
 let dead=false,win=false,playSeconds=0;
 let portalOpened=false,food=20,sat=5,exh=0;
 function tire(x){ // exertion empties the stomach
-  if(!survival)return;
+  if(!survival||calm)return;
   exh+=x;
   while(exh>=4){exh-=4;if(sat>0)sat=Math.max(0,sat-1);else{food=Math.max(0,food-1);updateHearts();}}
 }
@@ -11596,20 +11610,20 @@ function pastGo(d){ // -1 older, 1 newer; past the newest comes back what was be
   cmdBuf=i.value;cmdTabStem='';i.setSelectionRange(i.value.length,i.value.length);cmdHint();
 }
 let cmdBuf='',cmdTabIdx=-1,cmdTabList=[],cmdTabStem='';
-const CMD_LIST=['gamemode','time','tp','seed','mod','help','kill'];
-const CMD_SPEC={gamemode:[['survival','creative']],
-  time:[['set'],['day','night','noon','midnight','sunrise','sunset']]};
+const CMD_LIST=['gamemode','time','tp','difficulty','seed','mod','help','kill'];
+const CMD_SPEC={difficulty:[['peaceful','normal']],gamemode:[['survival','creative']],
+  time:[['set'],['day','night','noon','midnight','sunrise','sunset']],get tp(){return [['pier','mountain',...[...REM.values()].map(r=>r.name)]];}};
 function cmdCandidates(buf){
   const parts=buf.replace(/^\//,'').split(' ');
   const cur=parts[parts.length-1]||'';
   let opts;
   if(parts.length<=1)opts=CMD_LIST;
   else{const sp=CMD_SPEC[parts[0]];opts=(sp&&sp[parts.length-2])?sp[parts.length-2]:[];}
-  return {parts,cur,matches:opts.filter(o=>o.startsWith(cur.toLowerCase()))};
+  return {parts,cur,matches:opts.filter(o=>o.toLowerCase().startsWith(cur.toLowerCase()))};
 }
 function cmdHint(){
-  if(isTouch&&!cmdBuf){PX.text($('cmdhint'),'/  commands');return;}
-  if(isTouch&&cmdBuf[0]!=='/'){$('cmdhint').textContent='';return;}
+  $('cmdbar').classList.toggle('says',!!cmdBuf);
+    if(isTouch&&(cmdBuf[0]!=='/'||!cmdBuf)){$('cmdhint').textContent='';return;}
   if(cmdBuf[0]!=='/'){PX.text($('cmdhint'),'chat \u00b7 Enter sends \u00b7 '+PX.c.a0+' what you typed before');return;}
   const c=cmdCandidates(cmdBuf);
   $('cmdhint').textContent=c.matches.length?c.matches.join('   '):'';
@@ -11627,21 +11641,59 @@ function cmdAutocomplete(){
 let chatMode=false; // chat and commands use the real text box, so any keyboard or input method works
 function openCmd(prefix){
   cmdOpen=chatMode=true;cmdBuf=prefix||'';keys={};mineHeld=placeHeld=false;cmdTabStem='';pastAt=-1;pastNew='';
-  $('cmdbar').style.display='block';const i=$('cmdinput');i.readOnly=false;i.maxLength=200;renderCmd();i.focus();i.setSelectionRange(cmdBuf.length,cmdBuf.length);
+  $('cmdbar').style.display='block';const i=$('cmdinput');i.readOnly=false;i.maxLength=200;renderCmd();document.body.classList.add('cmd');
+  if(isTouch){i.placeholder='tap here to write';quickRows();return;} // the keyboard comes when the text box is tapped, not before
+  i.focus();i.setSelectionRange(cmdBuf.length,cmdBuf.length);
+}
+const noKeys=()=>{ // puts the keyboard of a phone away for certain: the box lets go, and so does the frame round the game
+  const a=document.activeElement;if(a&&a.blur)a.blur();
+  if(isTouch)try{const p=parent.document.activeElement;if(parent!==window&&p&&p.blur)p.blur();}catch(e){}
+};
+function quickRows(){ // what one would rather not type on a phone
+  const q=$('quick');q.textContent='';
+  const row=(name,l)=>{const r=document.createElement('div'),s=document.createElement('span');r.className='qrow';s.textContent=name;r.appendChild(s);for(const [icon,text,cmd,on] of l){const b=document.createElement('div');b.className=on?'qb on':'qb';b.innerHTML=PX.of(icon);b.append(text);b.dataset.cmd=cmd;b.addEventListener('click',()=>{closeCmd();execCmd(cmd);});r.appendChild(b);}q.appendChild(r);};
+  const at=held===null?-1:held;row('TIME',[['sun','DAY','/time set day',at>=0&&at<0.45],['dusk','SUNSET','/time set sunset',at>=0.45&&at<0.6],['moon','NIGHT','/time set night',at>=0.6]]);
+  row('MODE',[['pick','CREATIVE','/gamemode creative',!survival],['food','SURVIVAL','/gamemode survival',survival]]);
+  row('WORLD',[['sword','NORMAL','/difficulty normal',!calm],['heart','PEACEFUL','/difficulty peaceful',calm]]);
+  row('GO TO',[['pier','PIER','/tp pier'],['peak','MOUNTAIN LAKE','/tp mountain']]);
+  const l=[...REM.values()].slice(0,12).map(r=>['man',r.name,'/tp '+r.name]);if(l.length)row('FRIENDS',l);
 }
 function openChat(){openCmd('');}
 $('cmdinput').addEventListener('input',()=>{if(!chatMode)return;cmdBuf=$('cmdinput').value;cmdTabStem='';cmdHint();});
+const cmdSend=()=>{if(!chatMode)return;const s=$('cmdinput').value;closeCmd();pastAdd(s);sendChat(s);};
+$('cmdform').addEventListener('submit',e=>{e.preventDefault();cmdSend();}); // some phones send no Enter key, only this
 function closeCmd(){
-  if(chatMode){chatMode=false;$('cmdinput').readOnly=true;$('cmdinput').blur();}
+  if(chatMode){chatMode=false;$('cmdinput').blur();if(isTouch)noKeys();$('cmdinput').readOnly=true;document.body.classList.remove('cmd');}
   cmdOpen=false;$('cmdbar').style.display='none';cmdBuf='';cmdTabStem='';}
 function cmdKey(e){
   if(signAt){signKey(e);return;}
   if(bookAt){bookKey(e);return;}
   if(e.code==='Escape'){closeCmd();return;}
   if(e.isComposing)return; // the arrows choose a character then
-  if(e.key==='Enter'){const s=$('cmdinput').value;closeCmd();pastAdd(s);sendChat(s);return;}
+  if(e.key==='Enter'){e.preventDefault();cmdSend();return;}
   if(e.code==='ArrowUp'||e.code==='ArrowDown'){e.preventDefault();pastGo(e.code==='ArrowUp'?-1:1);return;}
   if(e.code==='Tab'){e.preventDefault();if(cmdBuf[0]==='/')cmdAutocomplete();}
+}
+function moveTo(d,x,y,z,look){ // somewhere else at once, out of whatever one sits in
+  if(riding)dismountKayak();if(mount)dismount();pass=null;P.glide=false;
+  if(DIM!==d)setDim(d,'spawn');
+  P.x=x;P.y=y;P.z=z;P.vx=P.vy=P.vz=0;if(look!==undefined){yaw=look;pitch=-0.08;}initialBuild();netSendPos(true);
+}
+function lakeBoat(s){ // on the lake of the mountain a boat lies ready, unless there is one
+  const near=k=>Math.hypot(k.x-s.x,k.z-s.z)<30;if(KAYAKS.some(near)||[...REM.values()].some(r=>r.dim===0&&[...r.ents.values()].some(e=>e.kind==='kayak'&&near(e))))return;
+  for(let d=3;d<16;d++){const x=s.x-Math.sin(s.look)*d,z=s.z-Math.cos(s.look)*d;for(let y=Math.floor(s.y)+2;y>s.y-6;y--)if(isWaterAny(getBlock(Math.floor(x),y,Math.floor(z)))){if(!bodyHits(x,y+0.9,z,0.6,0.5)&&isWaterAny(getBlock(Math.floor(x-Math.sin(s.look)*2),y,Math.floor(z-Math.cos(s.look)*2)))){spawnKayak(x,(waterSurfY(x,y+0.5,z)||y+0.8)-0.14,z,s.look);return;}break;}}
+}
+function tpCommand(p){
+  const rest=p.slice(1).join(' ').trim(),q=rest.toLowerCase(),[x,y,z]=p.slice(1).map(parseFloat);
+  if(dead)return;
+  if(q==='pier'||q==='harbour'){const h=heightAt(PORT.x,PORT.z);P.fly=false;moveTo(0,PORT.x+0.5,h+1.02,PORT.z+0.5,-Math.PI/2+0.12);toast('At the pier');return;}
+  if(q==='mountain'||q==='lake'){const s=findLakeSpawn();if(!s)return;P.fly=false;moveTo(0,s.x,s.y,s.z,s.look);setTimeout(()=>{if(DIM===0&&Math.hypot(P.x-s.x,P.z-s.z)<40)lakeBoat(s);},2500);toast('At the mountain lake');return;}
+  if(p.length===4&&![x,y,z].some(isNaN)){moveTo(DIM,x+0.5,y,z+0.5);toast('Teleported');return;}
+  const l=[...REM.values()],r=l.find(r=>r.name.toLowerCase()===q)||(q&&l.find(r=>r.name.toLowerCase().startsWith(q)));
+  if(!r){toast(q&&isNaN(x)?'Nobody here is called '+rest:'Usage: /tp pier | mountain | <player> | <x> <y> <z>');return;}
+  moveTo(r.dim,r.x,r.y+0.05,r.z,r.yaw);if(modHook('join',r)){toast('Aboard with '+r.name);return;}
+  if(!survival){let air=true;for(let k=0;k<4;k++)if(getBlock(Math.floor(P.x),Math.floor(P.y)-k,Math.floor(P.z))!==AIR)air=false;P.fly=air;}
+  toast('With '+r.name);
 }
 function execCmd(str){
   const raw=str.trim().replace(/^\//,'');
@@ -11649,11 +11701,10 @@ function execCmd(str){
   const p=raw.split(/\s+/),c=p[0].toLowerCase();
   if(c==='gamemode'||c==='gm'){
     const a=(p[1]||'').toLowerCase();
-    if(a==='survival'||a==='s'||a==='0'){setMode(true);toast('Game mode: Survival');}
-    else if(a==='creative'||a==='c'||a==='1'){setMode(false);toast('Game mode: Creative');}
+    if(a==='survival'||a==='s'||a==='0'){setMode(true);keep('mode','survival');toast('Game mode: Survival');}
+    else if(a==='creative'||a==='c'||a==='1'){setMode(false);keep('mode','creative');toast('Game mode: Creative');}
     else toast('Usage: /gamemode survival|creative');
-  }else if(c==='time'&&dayOnly)toast('It is always daytime for now');
-  else if(c==='time'){
+  }else if(c==='time'){
     if((p[1]||'').toLowerCase()==='set'){
       const a=(p[2]||'').toLowerCase();
       const map={day:0.25,noon:0.25,night:0.75,midnight:0.75,sunrise:0.0,sunset:0.5};
@@ -11662,15 +11713,15 @@ function execCmd(str){
         if(!isNaN(n)){setTday(((n>1?n/24000:n)%1+1)%1);toast('Time set');}
         else toast('Usage: /time set day|night|<ticks>');}
     }else toast('Usage: /time set <day|night|noon|midnight>');
-  }else if(c==='tp'){
-    const x=parseFloat(p[1]),y=parseFloat(p[2]),z=parseFloat(p[3]);
-    if(![x,y,z].some(isNaN)){if(riding)dismountKayak();if(mount)dismount();pass=null;P.x=x+0.5;P.y=y;P.z=z+0.5;P.vx=P.vy=P.vz=0;toast('Teleported');}
-    else toast('Usage: /tp <x> <y> <z>');
-  }else if(c==='seed'){toast('Seed: '+seed);}
+  }else if(c==='tp')tpCommand(p);
+  else if(c==='difficulty'||c==='peaceful'||c==='normal'){
+    const a=c==='difficulty'?(p[1]||'').toLowerCase():c;if(a==='peaceful'||a==='normal')setCalm(a==='peaceful',true);else toast('Usage: /difficulty peaceful | normal');
+  }
+  else if(c==='seed'){toast('Seed: '+seed);}
   else if(c==='kill'){if(survival)damagePlayer(999,P.x+1,P.z);else toast('Only in survival');}
   else if(c==='mod')modCommand(p);
   else if(modOf(c))modOf(c).commands[c](p);
-  else if(c==='help'){toast('/gamemode  /time set  /tp  /seed  /mod  /kill'+MODS.filter(m=>m.on).map(m=>Object.keys(m.commands).map(q=>'  /'+q).join('')).join(''));}
+  else if(c==='help'){toast('/gamemode  /difficulty  /time set  /tp  /seed  /mod  /kill'+MODS.filter(m=>m.on).map(m=>Object.keys(m.commands).map(q=>'  /'+q).join('')).join(''));}
   else toast('Unknown command: /'+c);
 }
 $('cmdinput').readOnly=true;
@@ -11680,8 +11731,7 @@ let sleepT=0,slept=false;
 const sleepEl=$('sleepFade');
 function trySleep(h){
   if(DIM!==0){toast('You can only sleep in the Overworld');return;}
-  if(dayOnly){if(h)spawnPt={x:h.x+0.5,y:h.y+0.55,z:h.z+0.5};toast(h?'Respawn point set. It is always daytime for now':'It is always daytime for now');return;}
-  if(Math.sin(tday*Math.PI*2)>0){toast('You can only sleep at night');return;}
+  if(Math.sin(tday*Math.PI*2)>0){if(h&&held!==null)spawnPt={x:h.x+0.5,y:h.y+0.55,z:h.z+0.5};toast(h&&held!==null?'Respawn point set':'You can only sleep at night');return;}
   for(const m2 of MOBS)if(m2.hostile&&Math.hypot(m2.x-P.x,m2.z-P.z)<14&&(h||Math.abs(m2.y-P.y)<8)){
     toast('You may not rest now; monsters are nearby');return;
   }
@@ -11694,7 +11744,7 @@ function updateSleep(dt){
   if(sleepT<=0)return;
   sleepT-=dt;
   sleepEl.style.opacity=sleepT>0.7?(1.4-sleepT)/0.7:Math.max(0,sleepT/0.7);
-  if(sleepT<=0.7&&!slept){slept=true;setTday(0.02);NET.event({t:'slept'});toast('Good morning');}
+  if(sleepT<=0.7&&!slept){slept=true;setTday(held!==null?DAYLIGHT:0.02);NET.event({t:'slept'});toast('Good morning');}
   if(sleepT<=0)sleepEl.style.opacity=0;
 }
 
@@ -12021,7 +12071,7 @@ const SEAV=(()=>{
 })();
 // --- environment: day/night, fog, water tint ---------------------------------
 let tday=0.30,dayCount=1,shotFlag=false;
-let dayOnly=!window.PLAIN; // always late morning, for now: write false here and the nights are back (the tests have them)
+const DAYLIGHT=0.2;let held=window.PLAIN?null:DAYLIGHT; // the sun stands still for now, in the late morning, until somebody sets another time; null: day and night take turns (as the tests have it)
 const dayC=new THREE.Color(0.53,0.80,0.92);
 const nightC=new THREE.Color(0.015,0.03,0.09);
 const duskC=new THREE.Color(1.0,0.5,0.25);
@@ -12032,7 +12082,7 @@ function eyeFluid(){
 }
 function updateEnv(dt){
   const wd=worldDays();
-  tday=dayOnly?0.2:((wd%1)+1)%1;dayCount=Math.floor(wd)+1;
+  tday=held!==null?held:((wd%1)+1)%1;dayCount=Math.floor(wd)+1;
   const s=Math.sin(tday*Math.PI*2);
   let light,f;
   if(DIM===1){light=0.6;f=0;}
@@ -12205,7 +12255,7 @@ function loop(at){
     updateMe(dt);
     updateOrbs(dt);
     updateVillage(dt);updateRaid(dt);
-    updateSpawners(dt);updateTrials(dt);
+    if(!calm){updateSpawners(dt);updateTrials(dt);}
     updateRedstone(dt);
     updateSeek(dt);
     MUSIC.update(dt);
@@ -12784,6 +12834,7 @@ function onEvent(id,m){
 const DAY=1200,EPOCH=1797926400;
 const worldDays=()=>0.3+(Date.now()/1000-EPOCH+timeOff)/DAY;
 function setTday(v){
+  if(held!==null){held=tday=v;if(NET)NET.setMeta('sun',v);return;}
   timeOff+=(((v-worldDays())%1+1)%1)*DAY; // always moves forward
   tday=((worldDays()%1)+1)%1;
   if(NET)NET.setMeta('time',timeOff);
@@ -12929,7 +12980,7 @@ async function startNet(){
     onEdits:(d,c)=>{if(booted)onEdits(d,c);},onPlayer:(id,m)=>{if(booted)onPlayer(id,m);},
     onLeave:id=>{const r=REM.get(id);if(r)r.bye=performance.now()+2500;}, // unless they are heard from again
     onEnts:(id,m)=>{if(booted)onEnts(id,m);},onEvent:(id,m)=>{if(booted)onEvent(id,m);},
-    onMeta:(k,v)=>{if(k==='time'&&fin(v))timeOff=v;else if(k.startsWith('mod.'))modMeta(k.slice(4),v);},
+    onMeta:(k,v)=>{if(k==='time'&&fin(v))timeOff=v;else if(k==='calm')setCalm(v===1);else if(k==='sun'){if(held!==null&&fin(v)&&v>=0&&v<1)held=v;}else if(k.startsWith('mod.'))modMeta(k.slice(4),v);},
     onStatus:()=>{if(booted)updateNetHud();}});
 }
 let booted=false,netHudT=0;
@@ -12957,7 +13008,7 @@ const MODG={port:PORT,settled:()=>!!NET&&NET.stores.some(s=>s.ready), // settled
   getOut(){if(riding)dismountKayak();if(mount)dismount();pass=null;},turn(a){yaw+=a;},setYaw(a,b){yaw=a;pitch=b;},boats:()=>KAYAKS,
   get box(){return ui&&ui.sub!==undefined?[ui.x,ui.y,ui.z]:null;},sound:{creak:creakSound,splash:splashSound,bubbles:bubbleSound},lidSound:(o,v)=>lidSound(CHEST,o,P.x+1/v,P.y,P.z),
   hulls(l){HULLS.value.forEach((v,i)=>{const q=l[i];if(q){v.set(q[0],q[1],q[2],1);HULLT.value[i].set(Math.cos(q[3]),Math.sin(q[3]));}else v.w=0;});},
-  plant:(x,y,z)=>{const t=getBlock(x,y,z);return t!==WATER&&isWet(t);},sleep:()=>trySleep(null),get dayOnly(){return dayOnly;},
+  plant:(x,y,z)=>{const t=getBlock(x,y,z);return t!==WATER&&isWet(t);},sleep:()=>trySleep(null),get dayOnly(){return held!==null&&Math.sin(held*Math.PI*2)>0;},
   get myH(){return P.h;},get myEye(){return P.eye;},swim(on){if(on){P.swim=true;P.h=SWH;P.eye=SWE;P.swimT=0.5;}else standNow();},camAt(){if(!third)camera.position.set(P.x,P.y+P.eye-(P.low||0),P.z);},fov(v,dt){curFov+=(v-curFov)*Math.min(1,dt*6);setFov();},
   shake(v){shakeT=Math.max(shakeT,v);},shakeNow(dt){return shakeT=Math.max(0,shakeT-dt*1.4);},hurt(d){damagePlayer(d,undefined,undefined,true);},
   calm(dt){rideTick(dt);P.glide=false;P.wind=undefined;P.rip=null;if(air<12&&(drownT-=dt)<=0){drownT=0.4;air=Math.min(12,air+1);}airEl.style.display='none';}, // breathing and healing where nothing else can happen to you
