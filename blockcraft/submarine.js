@@ -358,6 +358,8 @@ function drawScreens(s){
 
 // ---- the bottom and what hangs above it, ahead of the bow, for the pilot ----
 const AHN=64,AHS=2;                              // so many places, so many blocks apart
+const standing=(x,z,h)=>{for(const [a,b] of G.overAt(x,z)||[])if(a<=h+2)h=Math.max(h,b);return h;}, // the ground, or the top of the rock that stands on it
+  rockAt=(x,z,lo,hi)=>(G.overAt(x,z)||[]).some(([a,b])=>a<=hi&&b>=lo);
 function lookAhead(s,n){ // a few places in every picture; [bottom, underside of what is above or null]
   const A=s.ah||(s.ah={d:[],i:0,beep:0}),fx=-Math.sin(s.yaw),fz=-Math.cos(s.yaw),mid=Math.floor(s.y+2.5);
   while(n-->0){
@@ -366,7 +368,7 @@ function lookAhead(s,n){ // a few places in every picture; [bottom, underside of
       const solid=y=>G.isSolid(G.getBlock(x,y,z));let y=mid;
       if(solid(y)){while(y<G.SEA+4&&solid(y))y++;lo=y;}else{while(y>G.low&&!solid(y))y--;lo=y+1;}
       for(y=Math.max(mid,lo);y<=G.SEA;y++)if(solid(y)){hi=y;break;}
-    }else{const t=G.topAt(x,z);lo=t.h+1;if(t.cap)hi=Math.max(lo,t.cap[1]);}
+    }else{const t=G.topAt(x,z);lo=t.h+1;if(t.cap)hi=Math.max(lo,t.cap[1]);for(const [a,b] of G.overAt(x,z)||[])if(b<a||b<lo)continue;else if(a<=mid)lo=b+1;else hi=hi===null?a:Math.min(hi,a);if(hi!==null)hi=Math.max(lo,hi);}
     A.d[A.i]=[lo,hi];A.i=(A.i+1)%AHN;
   }
   // how far until the boat, going on like this, touches something
@@ -474,7 +476,7 @@ function sweep(s,dt){
   let a0=RAYS[o.i][2],a1=a0,wrap=false;
   for(let k=0;k<n;k++){
     const r=RAYS[o.i];a1=r[2];const wx=mx+r[0],wz=mz+r[1],x=Math.floor((wx+0.5)*SNB),z=Math.floor((wz+0.5)*SNB),t=G.topAt(x,z),c=mod(wx,SNN)+mod(wz,SNN)*SNN;
-    let hit=t.h>=keel||(t.cap&&t.cap[1]<=top);
+    let hit=t.h>=keel||(t.cap&&t.cap[1]<=top)||!G.built(x,z)&&rockAt(x,z,keel,top);
     if(G.built(x,z)){hit=false;for(let y=keel;y<=top&&!hit;y++)hit=G.isSolid(G.getBlock(x,y,z));} // here also what somebody has built or dug
     const under=keel-t.h;o.x[c]=wx;o.z[c]=wz;o.v[c]=hit?5:under<5?4:under<14?3:under<32?2:1;o.t[c]=now;
     ink(x>>3,z>>3);
@@ -542,7 +544,7 @@ const newView=()=>({x:0,z:0,l:1,f:true}),viewAt=s=>{const v=s.view,b=ZOOM[v.l];r
 const page=(l,x,z)=>{const k=l+','+x+','+z;let p=PAGES.get(k);if(!p){if(PAGES.size>900)PAGES.clear();PAGES.set(k,p=new Int16Array(1024).fill(-1));}return p;};
 function soundings(){ // the depths that are still missing, about a millisecond in every picture
   if(!todo.length)return;const t=performance.now();
-  while(todo.length&&performance.now()-t<1){for(let i=0;i<4&&todo.length;i++){const [p,k,x,z]=todo.pop();if(p[k]<0){const q=G.topAt(x,z);p[k]=(q.cap?1000:q.h)-G.low;}}}
+  while(todo.length&&performance.now()-t<1){for(let i=0;i<4&&todo.length;i++){const [p,k,x,z]=todo.pop();if(p[k]<0){const q=G.topAt(x,z);p[k]=(q.cap?1000:standing(x,z,q.h))-G.low;}}}
   if(!todo.length||t-(soundings.t||0)>150){soundings.t=t;pageV++;}
 }
 const HT=new Int16Array((CW+1)*(CH+1)),grain=[];for(let i=0;i<CW*CH;i++)grain.push(rnd());
@@ -1053,7 +1055,7 @@ function runTorp(t,dt){ // true: it is over. It goes only where it is steered an
   for(let i=0;i<n;i++){
     const q=dt/n;t.x+=(-Math.sin(t.a)*c*v+t.dx*e)*q;t.z+=(-Math.cos(t.a)*c*v+t.dz*e)*q;t.y=Math.min(WL-0.7,t.y+Math.sin(t.p)*v*q);
     for(const s of SUBS.values()){if(Math.abs(s.x-t.x)>22||Math.abs(s.z-t.z)>22||s.n===t.n&&!t.arm)continue;const l=inBoat(s,t.x,t.y,t.z);if(l){pop(t);if(!awash(s,section(l[2]))||!(s.dmg>>section(l[2])*2&3))ask(s,{k:6,i:section(l[2])*2+(l[0]>0?0:1)});return true;}}
-    const X=Math.floor(t.x),Y=Math.floor(t.y),Z=Math.floor(t.z);if(G.built(X,Z)?G.isSolid(G.getBlock(X,Y,Z)):Y<=G.topAt(X,Z).h){pop(t);return true;}
+    const X=Math.floor(t.x),Y=Math.floor(t.y),Z=Math.floor(t.z);if(G.built(X,Z)?G.isSolid(G.getBlock(X,Y,Z)):Y<=G.topAt(X,Z).h||rockAt(X,Z,Y,Y)){pop(t);return true;}
   }
   if((t.tell-=dt)<=0)tellTorp(t);return false;
 }
@@ -1097,7 +1099,7 @@ const WR=250,WB=WR/SNR,HEARD=96,loud=s=>clamp((Math.hypot(s.vx,s.vz)/SPEED-0.2)/
 const WCOL=['#140a08','#2c1810','#4a2a18','#6e4222','#9a6430','#e8b468'].map(hex);
 function weaponSweep(s,dt){
   const o=s.wsn||(s.wsn={i:0,q:0,x:new Int32Array(SNN*SNN).fill(1e9),z:new Int32Array(SNN*SNN),v:new Uint8Array(SNN*SNN)}),mx=Math.floor(s.x/WB),mz=Math.floor(s.z/WB),keel=Math.floor(s.y-1);
-  o.q=Math.min(o.q+dt/SNT*RAYS.length,24);for(;o.q>=1;o.q--){const r=RAYS[o.i],wx=mx+r[0],wz=mz+r[1],t=G.topAt(Math.floor((wx+0.5)*WB),Math.floor((wz+0.5)*WB)),c=mod(wx,SNN)+mod(wz,SNN)*SNN,u=keel-t.h;o.x[c]=wx;o.z[c]=wz;o.v[c]=u<=0||(t.cap&&t.cap[1]<=keel+TOW)?5:u<6?4:u<16?3:u<34?2:1;o.i=(o.i+1)%RAYS.length;}
+  o.q=Math.min(o.q+dt/SNT*RAYS.length,24);for(;o.q>=1;o.q--){const r=RAYS[o.i],wx=mx+r[0],wz=mz+r[1],t=G.topAt(Math.floor((wx+0.5)*WB),Math.floor((wz+0.5)*WB)),c=mod(wx,SNN)+mod(wz,SNN)*SNN,u=keel-t.h;o.x[c]=wx;o.z[c]=wz;o.v[c]=u<=0||(t.cap&&t.cap[1]<=keel+TOW)||rockAt(Math.floor((wx+0.5)*WB),Math.floor((wz+0.5)*WB),keel,keel+TOW)?5:u<6?4:u<16?3:u<34?2:1;o.i=(o.i+1)%RAYS.length;}
 }
 function hears(s){ // [x, z, how loud, a boat that is near enough to be seen without a sound, the boat: a shot alone tells no depth]
   const l=[],t=performance.now();for(const q of SUBS.values()){if(q===s)continue;const d=Math.hypot(q.x-s.x,q.z-s.z),v=loud(q);if(d<WR&&(v>0||d<HEARD))l.push([q.x,q.z,v,d<HEARD,q]);}

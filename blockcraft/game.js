@@ -861,7 +861,7 @@ function oceanAt(x,z){ // the great ocean east of the harbour: here the land sin
 const ridgeAt=(x,z)=>Math.abs(fbm(x+9191.3,z-3737.9,2,0.00042))/0.05; // the great ridge through the deep sea, where the floor is young: 0 in the rift, 1 at its foot
 // Canyons: long winding valleys in the floor of the deep sea, wide enough for a submarine to turn round in, and they run into each other.
 // Two slow noises draw them, where they are 0. The slope of the noise tells how many blocks away that is.
-const CFLOOR=66,axis=(x,z,a,b)=>{const n=fbm(x+a,z+b,2,0.00031);if(Math.abs(n)>0.13)return 1e4;const g=Math.hypot(fbm(x+a+24,z+b,2,0.00031)-n,fbm(x+a,z+b+24,2,0.00031)-n)/24;return Math.abs(n)/Math.max(g,0.00022);};
+const CFLOOR=66,axisS=(x,z,a,b)=>{const n=fbm(x+a,z+b,2,0.00031);if(Math.abs(n)>0.13)return 1e4;const g=Math.hypot(fbm(x+a+24,z+b,2,0.00031)-n,fbm(x+a,z+b+24,2,0.00031)-n)/24;return n/Math.max(g,0.00022);},axis=(x,z,a,b)=>Math.abs(axisS(x,z,a,b));
 const GULLY=[[4300,939],[4420,930],[4540,985],[4680,960],[4800,1045],[4950,1080],[5080,1010],[5240,1020],[5400,1120],[5560,1110],[5720,1010],[5900,1030],[6080,1140],[6280,1130],[6470,1210],[6660,1200],[6900,1080]]; // one begins at the way out of the harbour
 function gullyAt(x,z){ // [blocks from its middle, how far along it, 0 to 1]
   if(x<4240||x>7060||z<760||z>1400)return null;let best=null,bd=170,run=0;
@@ -901,7 +901,137 @@ function coneAt(x,z){ // [height of the cone here, blocks from its middle, the v
   let h=v.H*Math.pow(1-q,1.65);const e=D/v.rc+noise2(x*0.06+9,z*0.06)*0.22;if(e<1){const rim=v.H*Math.pow(1-v.rc/v.R,1.65);h=rim-26*(1-e*e*e*e);} // the crater
   return h>0?[h,D,v]:null;
 }
-function seaDepth(d,x,z,bare){ // d blocks from the coast (about): beach, shelf, a long slope down (here gentle, there a cliff), the deep plain, a ridge, canyons and volcanoes (bare: without them)
+// Works of the sea: what a submarine has to find its way through. 1 arches over a canyon, 2 walls that leave a way now left, now right, 3 a stretch with a roof
+// and columns, 4 a forest of smoking chimneys, 5 a cavern beside the canyon with a tunnel to each end, 6 a forest of rock needles.
+// The ground (heightAt) is always the floor of the canyon or the tunnel; everything above it is a list of [lowest, highest, kind of rock] for each column,
+// worked out from the place alone. So the land, the chart, the sonar and the torpedoes all know the same rock, also where no land is loaded.
+const SG=416,WORKS=new Map(),WRAWS=new Map(),WL2=16,WSTEP=10; // one in most squares this wide where a canyon goes through; its middle line has 2*WL2+1 points
+const WAY=30;                             // so many blocks beside the way of the boat stay free, see wayOf
+function sideOf(i,x,z){ // blocks from the middle of a canyon (0 and 1: the two slow noises, 2: the one from the harbour), less than 0 on its other side
+  if(i<2){const a=x+noise2(x*0.0037+1.9,z*0.0037)*85+noise2(x*0.011,z*0.011+7.7)*20,b=z+noise2(x*0.0037,z*0.0037-8.3)*85+noise2(x*0.011-5.5,z*0.011)*20;return i?axisS(a,b,-7207.7,5303.9):axisS(a,b,1511.1,-2903.3);}
+  const X=x+noise2(x*0.009,z*0.009+2.5)*16,Z=z+noise2(x*0.009-7.7,z*0.009)*16;let best=1e4,s=1;
+  for(let j=1;j<GULLY.length;j++){const [a,b]=GULLY[j-1],[c,d]=GULLY[j],l=Math.hypot(c-a,d-b),t=cl01(((X-a)*(c-a)+(Z-b)*(d-b))/l/l),D=Math.hypot(X-a-(c-a)*t,Z-b-(d-b)*t);if(D<best){best=D;s=(c-a)*(Z-b)-(d-b)*(X-a)<0?-1:1;}}
+  return best*s;
+}
+function toMiddle(i,x,z,n){ // [x, z, and the way across the canyon there]
+  let gx=1,gz=0;for(let k=0;k<n;k++){const s=sideOf(i,x,z);if(Math.abs(s)>900)return null;gx=sideOf(i,x+6,z)-s;gz=sideOf(i,x,z+6)-s;const l=Math.hypot(gx,gz);if(l<0.6||l>40)return null;gx/=l;gz/=l;const m=Math.max(-70,Math.min(70,s*6/l));x-=gx*m;z-=gz*m;}
+  return [x,z,gx,gz];
+}
+const rawSea=(x,z)=>SEA+1-seaDepth(-shoreAt(x,z)/COAST,x,z,false,true); // the floor of the sea without tunnels and caverns
+function workTry(i,x,z,k,R){ // a place of kind k in the middle of canyon i; null where a boat would not get through
+  const c=toMiddle(i,x,z,5);if(!c||Math.abs(sideOf(i,c[0],c[1]))>4)return null;const M=[];M[WL2]=c;
+  for(const s of [-1,1]){let p=c;for(let j=1;j<=WL2;j++){const q=toMiddle(i,p[0]-p[3]*WSTEP*s,p[1]+p[2]*WSTEP*s,1);if(!q||q[2]*p[2]+q[3]*p[3]<0.8)return null;M[WL2+s*j]=p=q;}}
+  const g=M.map(p=>rawSea(p[0],p[1])),G=g.map((_,j)=>{let n=0,a=0;for(let q=Math.max(0,j-3);q<=Math.min(2*WL2,j+3);q++){a+=g[q];n++;}return a/n;});
+  const f={k,i,x:c[0],z:c[1],M,G,R:225,R0:R,l:[],b:null,smoke:[]},r=n=>hash2(Math.round(c[0])*3+n*17,Math.round(c[1])*5-n*29);
+  if(k===1)for(let j=0;j<5;j++)f.l.push({u:-128+j*64+(r(j)-0.5)*20,t:(r(j+5)-0.5)*0.8,H:[62,84,56,102][(j+(r(9)*4|0))&3]+r(j+10)*12,w:9+r(j+15)*8,h:8+r(j+20)*6});
+  else if(k===2){const s=r(1)<0.5?-1:1;for(let j=0;j<3;j++)f.l.push({u:(j-1)*106,s:j&1?-s:s,H:92+r(j+2)*66,w:5.5+r(j+6)*3,eye:j===1||r(j+12)<0.4});}
+  else if(k===3)for(let j=0;j<4;j++)f.l.push({u:-96+j*64,v:(j&1?-1:1)*(30+r(j+3)*6),w:4.5+r(j+7)*2.5});
+  else if(k===4||k===6)for(let j=0;j<54&&f.l.length<(k===4?17:15);j++){
+    const q={u:-152+r(j+30)*304,v:-62+r(j+90)*124,w:k===4?4.5+r(j+150)*3.5:5.5+r(j+150)*6,T:k===4?20+r(j+210)**2*85:55+r(j+210)*125};
+    if(Math.abs(q.v-wayOf(f,q.u))<WAY*0.75+q.w||f.l.some(o=>Math.hypot(o.u-q.u,o.v-q.v)<o.w+q.w+7))continue;f.l.push(q);}
+  else if(k===5)for(const s of r(1)<0.5?[1,-1]:[-1,1]){
+    const p=[c[0]+c[2]*s*300,c[1]+c[3]*s*300],y=G[WL2]+5;let ok=!volcNear(p[0],p[1],420).length;
+    for(let a=0;a<9&&ok;a++){const e=a?98:0,X=p[0]+Math.cos(a*0.785)*e,Z=p[1]+Math.sin(a*0.785)*e;ok=rawSea(X,Z)>y+124&&Math.min(Math.abs(sideOf(0,X,Z)),Math.abs(sideOf(1,X,Z)),Math.abs(sideOf(2,X,Z)))>150;}
+    if(!ok)continue;f.x=c[0]+c[2]*s*165;f.z=c[1]+c[3]*s*165;f.R=250;f.p=[p[0],y,p[1]];f.tubes=[];
+    for(const e of [-1,1]){const A=M[WL2+e*11],B=[c[0]+c[2]*s*165-c[3]*e*92,c[1]+c[3]*s*165+c[2]*e*92],E=[p[0]-c[3]*e*58,p[1]+c[2]*e*58],l=[];for(let j=0;j<=16;j++){const t=j/16,a=(1-t)*(1-t),b=2*t*(1-t),d=t*t;l.push([A[0]*a+B[0]*b+E[0]*d,(G[WL2+e*11]+5)*(1-t)+y*t,A[1]*a+B[1]*b+E[1]*d]);}f.tubes.push(l);}
+    break;}
+  if(k===5&&!f.p)return null;
+  f.way=[];if(k===5){const [A,B]=f.tubes,a0=Math.atan2(A[16][2]-f.p[2],A[16][0]-f.p[0]);for(const q of A)f.way.push([q[0],q[1]+15,q[2]]);for(let j=1;j<12;j++)f.way.push([f.p[0]+Math.cos(a0+j*Math.PI/12)*58,f.p[1]+18,f.p[2]+Math.sin(a0+j*Math.PI/12)*58]);for(let j=16;j>=0;j--)f.way.push([B[j][0],B[j][1]+15,B[j][2]]);}
+  else for(let j=0;j<=2*WL2;j++){const p=M[j],v=wayOf(f,(j-WL2)*WSTEP);f.way.push([p[0]+p[2]*v,G[j]+22,p[1]+p[3]*v]);}
+  return wayFree(f)?f:null;
+}
+const wayOf=(f,u)=>f.k===2?-f.l[1].s*31*Math.cos(u/106*Math.PI):f.k===3?-Math.sin((u+128)/64*Math.PI)*24:f.k===4||f.k===6?Math.sin(u/46)*24:0; // where between the walls the boat goes
+function wayFree(f){ // nothing in the way of a boat: 11 blocks to each side, 5 below and 12 above. Where the floor rises, the way does too
+  const raw=[];for(const q of f.way){let h=-1e9;const l=[];raw.push(l);for(let a=0;a<7;a++){const e=a?11:0,g=rawSea(Math.round(q[0]+Math.cos(a*1.0472)*e),Math.round(q[2]+Math.sin(a*1.0472)*e));l.push(g);h=Math.max(h,g);}if(f.k===5)continue;if(h+9>q[1]+24)return false;q[1]=Math.max(q[1],h+9);}
+  if(f.k!==5){const y=f.way.map(q=>q[1]);f.way.forEach((q,j)=>{q[1]=Math.max(y[Math.max(0,j-2)],y[Math.max(0,j-1)],y[j],y[Math.min(y.length-1,j+1)],y[Math.min(y.length-1,j+2)]);});} // the boat is long
+  for(let j=0;j<f.way.length;j++)for(let [x,y,z]=f.way[j],a=0;a<7;a++){const e=a?11:0,X=Math.round(x+Math.cos(a*1.0472)*e),Z=Math.round(z+Math.sin(a*1.0472)*e),h=raw[j][a],p=f.k===5?pitOf(f,X,Z):null;
+    if((p?Math.min(h,p[0]):h)>y-5)return false;for(const q of spansOf(f,X,Z,h,p))if(q[1]>y-5&&q[0]<y+12)return false;}
+  return true;
+}
+function worksRaw(gx,gz){ // what this square would like to have, whatever its neighbours want
+  const k=gx+','+gz;let f=WRAWS.get(k);if(f!==undefined)return f;f=null;const r=n=>hash2(gx*91+n*7+3,gz*57-n*13);
+  if(r(0)<0.94)for(let j=0,m=0;j<34&&m<3&&!f;j++){
+    const x=(gx+0.1+0.8*r(j*2+1))*SG,z=(gz+0.1+0.8*r(j*2+2))*SG;if(-shoreAt(x,z)/COAST<1050){if(j>3)break;continue;}const a=sideOf(0,x,z),b=sideOf(1,x,z),i=Math.abs(a)<Math.abs(b)?0:1;if(Math.abs(i?b:a)>150||gullyAt(x,z))continue;
+    m++;for(let q=0;q<4&&!f;q++)f=workTry(i,x,z,[5,1,4,2,3,6][((r(77)*6|0)+q)%6],r(99));}
+  WRAWS.set(k,f);return f;
+}
+let gullyWorks=null;
+const GWORKS=[[800,1],[1180,2],[1560,3],[1970,5],[2390,4],[2730,6]]; // the canyon from the harbour has one of each: [how far along it, kind]
+function worksAt(gx,gz){ // everything that reaches into this square; of two that would touch only one is there
+  const k=gx+','+gz;let l=WORKS.get(k);if(l)return l;l=[];
+  if(!gullyWorks){gullyWorks=[];for(const [run,kind] of GWORKS)for(let n=0,f=null;n<13&&!f;n++){let o=run+(n&1?1:-1)*(n+1>>1)*11;for(let i=1;i<GULLY.length;i++){const [a,b]=GULLY[i-1],[c,d]=GULLY[i],e=Math.hypot(c-a,d-b);if(o<e){f=workTry(2,a+(c-a)*o/e,b+(d-b)*o/e,kind,9);break;}o-=e;}if(f)gullyWorks.push(f);}}
+  const near=(a,b)=>Math.hypot(a.x-b.x,a.z-b.z)<a.R+b.R-50,mx=(gx+0.5)*SG,mz=(gz+0.5)*SG,here=f=>Math.abs(f.x-mx)<SG/2+f.R+40&&Math.abs(f.z-mz)<SG/2+f.R+40;
+  for(const f of gullyWorks)if(here(f))l.push(f);
+  for(let a=-1;a<2;a++)for(let b=-1;b<2;b++){const f=worksRaw(gx+a,gz+b);if(!f||!here(f)||gullyWorks.some(q=>near(f,q)))continue;let ok=true;for(let c=-2;c<=2&&ok;c++)for(let d=-2;d<=2&&ok;d++){if(!c&&!d)continue;const q=worksRaw(gx+a+c,gz+b+d);if(q&&q.R0>f.R0&&near(f,q))ok=false;}if(ok)l.push(f);}
+  WORKS.set(k,l);return l;
+}
+function pitOf(f,x,z){ // a tunnel or the cavern of f at this place: [floor, ceiling, 0 in the middle to 1 at its wall, 1: the cavern] or null
+  const dx=x-f.p[0],dz=z-f.p[2],D=Math.hypot(dx,dz);let lo=1e9,hi=-1e9,Q=1,c=0;const n=noise2(x*0.045+3.3,z*0.045-6.6);
+  if(D<112){const q=D/(94+noise2(x*0.021,z*0.021+5)*14);if(q<1){c=1;Q=q;lo=f.p[1]+18*q**6+n*2.5+noise2(x*0.13,z*0.13)*1.2;hi=f.p[1]+100*Math.sqrt(1-q*q)+n*7;}}
+  for(const l of f.tubes)if(Math.hypot(x-l[8][0],z-l[8][2])<170){let bd=1e9,y=0;for(let j=1;j<l.length;j++){const a=l[j-1],b=l[j],ex=b[0]-a[0],ez=b[2]-a[2],t=cl01(((x-a[0])*ex+(z-a[2])*ez)/(ex*ex+ez*ez)),d=Math.hypot(x-a[0]-ex*t,z-a[2]-ez*t);if(d<bd){bd=d;y=a[1]+(b[1]-a[1])*t;}}
+    const q=bd/(27+n*4);if(q<1){lo=Math.min(lo,y+12*q**5+n*2);hi=Math.max(hi,y+45*Math.sqrt(1-q*q)+n*3);Q=Math.min(Q,q);}}
+  return hi>lo+2?[lo,hi,Q,c]:null;
+}
+const PITS=new Map(); // asked for many times for each column
+function pitAt(x,z){ // the same with the work it belongs to at the end; where two meet, the first one counts
+  if(x<4900)return null;const k=x*67108864+z;let p=PITS.get(k);if(p!==undefined)return p;p=null;
+  for(const f of worksAt(Math.floor(x/SG),Math.floor(z/SG)))if(f.k===5&&Math.hypot(x-f.x,z-f.z)<f.R+30&&(p=pitOf(f,x,z))){p.push(f);break;}
+  if(PITS.size>MEMO)PITS.clear();PITS.set(k,p);return p;
+}
+const pitIn=(f,x,z)=>{const p=pitAt(x,z);return p&&p[4]===f?p:null;};
+function spansOf(f,x,z,raw,p){ // the rock above the floor in this column, that of f alone. raw: the floor without tunnels
+  const o=[];
+  if(f.k===5){if(!p)return o;let lo=p[1];const h=Math.min(raw,p[0]);
+    if(p[3]){ // stone hangs from the ceiling of the cavern, and some grows towards it
+      const C=13,a=Math.floor(x/C),b=Math.floor(z/C);for(let i=-1;i<2;i++)for(let j=-1;j<2;j++){const r=hash2((a+i)*31+7,(b+j)*17-5);if(r>0.55)continue;const X=(a+i+0.2+0.6*hash2(a+i,(b+j)*3))*C,Z=(b+j+0.2+0.6*hash2((a+i)*5,b+j))*C,L=(6+r*r*110)*Math.min(1,(p[1]-h)/80),w=1.8+L*0.075,e=Math.hypot(x-X,z-Z)/w;if(e<1){lo=Math.min(lo,p[1]-L*(1-e));if(p[2]>0.8&&r<0.3)o.push([h,h+L*0.7*(1-e),0]);}}}
+    if(lo<raw)o.push([lo,raw,0]);return o;}
+  let bj=0,bd=1e9;for(let j=0;j<=2*WL2;j+=4){const d=(x-f.M[j][0])**2+(z-f.M[j][1])**2;if(d<bd){bd=d;bj=j;}}for(let j=Math.max(0,bj-3),e=Math.min(2*WL2,bj+3);j<=e;j++){const d=(x-f.M[j][0])**2+(z-f.M[j][1])**2;if(d<bd){bd=d;bj=j;}}
+  const m=f.M[bj],dx=x-m[0],dz=z-m[1],v=dx*m[2]+dz*m[3],w0=-dx*m[3]+dz*m[2],u=(bj-WL2)*WSTEP+w0;if(Math.abs(w0)>26||Math.abs(v)>185)return o; // u along the canyon, v across it
+  const t=(bj+Math.max(-1,Math.min(1,w0/WSTEP))),j0=Math.max(0,Math.min(2*WL2-1,Math.floor(t))),Y=f.G[j0]+(f.G[j0+1]-f.G[j0])*cl01(t-j0);
+  if(f.k===1){const n=noise2(x*0.05+2,z*0.05)*4.5,n2=noise2(x*0.11,z*0.11+4)*2.5;for(const a of f.l){const s=Math.abs(v)/100,ww=a.w*(1+0.8*s*s),e=(u-a.u-v*a.t+n)/ww;if(Math.abs(e)>=1)continue;const c=Math.sqrt(1-e*e),y=Y+a.H-26*s*s+n2;o.push([y-(a.h+7*s*s)*c,y+a.h*0.7*c+n2*0.6,0]);}}
+  else if(f.k===2){const n=noise2(x*0.045,z*0.045+8)*5,n2=noise2(x*0.13+3,z*0.13)*1.6;for(const a of f.l){const q=v*a.s+4+n*0.8;if(q<0)continue;const e=Math.abs(u-a.u+n+n2);if(e>a.w*(0.7+Math.min(1,q/60)*0.75)*Math.min(1,0.45+q/14))continue;
+      const top=Y+a.H*Math.min(1,0.62+q/110)+n*2.4+n2*3-e*1.6,tip=q<5?0.045:0,ring=a.eye&&Math.abs(q-34)<18?[Y+38,q-34]:0,ey=a.eye?15-Math.abs(q-34)-n2:-1;if(ey>0){const k=Math.sqrt(Math.max(0,225-(15-ey)**2));o.push([Y-40,Y+38-k,0,tip,ring],[Y+38+k,top,0,tip,ring]);}else o.push([Y-40,top,0,tip,ring]);}}
+  else if(f.k===3){
+    const n=noise2(x*0.03+1.1,z*0.03)*9,n2=noise2(x*0.1,z*0.1-3)*2.6,end=Math.abs(u)-126+n*1.6;if(end>0)return o;const s=Math.abs(v)/100,lo0=Y+82-24*s*s+n+n2+smooth(-26,0,end)*9,hi=Y+100+n*1.4+noise2(x*0.017-4,z*0.017)*13-smooth(-26,0,end)*9,hole=noise2(x*0.021+f.G[0],z*0.021+7.7)>0.42;let lo=lo0;
+    for(const a of f.l){const e=Math.hypot(u-a.u,v-a.v)+n2*0.7,H=(lo0-Y)/2+2;if(e<a.w)o.push([Y-40,hi-3,0]);else if(e<a.w+13){const q=H*(1-Math.sqrt((e-a.w)/13));o.push([Y-40,Y+q,0]);lo=Math.min(lo,lo0-q);}} // columns, narrow in the middle
+    if(hole||hi<lo0+2)return o;
+    const C=9,a=Math.floor(x/C),b=Math.floor(z/C),r=hash2(a*31+7,b*17-5);if(r<0.4){const L=4+r*r*150,e=Math.hypot(x-(a+0.5)*C,z-(b+0.5)*C)/(1.4+L*0.1);if(e<1)lo=Math.min(lo,lo0-L*(1-e));}
+    o.push([lo,hi,0]);}
+  else{const n=noise2(x*0.42,z*0.42)*0.9;for(const a of f.l){const e=(Math.hypot(u-a.u,v-a.v)+n)/a.w;if(e>=1)continue;o.push(f.k===4?[Y-40,Y+Math.max(1.5,a.T*(1-Math.pow(Math.max(0,e-0.12)/0.88,0.42))),1]:[Y-40,Y+a.T*Math.pow(cl01((1-e)/0.45),0.3)+noise2(x*0.21,z*0.21)*3,0]);}}
+  return o;
+}
+let warmT=0;function worksWarm(x,z){ // plans one square at a time while somebody dives, so that a new stretch of the sea never holds up a picture
+  const t=performance.now();if(t<warmT||x<4000)return;const gx=Math.floor(x/SG),gz=Math.floor(z/SG);for(let r=0;r<6;r++)for(let a=-r;a<=r;a++)for(let b=-r;b<=r;b++)if(Math.max(Math.abs(a),Math.abs(b))===r&&!WRAWS.has((gx+a)+','+(gz+b))){worksRaw(gx+a,gz+b);warmT=t+120;return;}
+  warmT=t+1500;
+}
+const workHere=(x,z)=>x>4900&&worksAt(Math.floor(x/SG),Math.floor(z/SG)).some(f=>Math.hypot(x-f.x,z-f.z)<f.R+30);
+function overAt(x,z){ // the same for whoever asks from elsewhere: [[lowest, highest], ...] above the floor of the sea, or null
+  if(x<4900)return null;let o=null;for(const f of worksAt(Math.floor(x/SG),Math.floor(z/SG))){if(Math.hypot(x-f.x,z-f.z)>f.R+30)continue;const p=f.k===5?pitIn(f,x,z):null;if(f.k===5&&!p)continue;for(const q of spansOf(f,x,z,p?rawSea(x,z):0,p))(o||(o=[])).push([Math.ceil(q[0]),Math.floor(q[1])]);}
+  return o;
+}
+function worksPlan(f){ // the single things: crystals in the cavern, and where it smokes
+  if(f.b)return f;f.b=new Map();const put=planPut(f),r=n=>hash2(Math.round(f.x)*7+n*13,Math.round(f.z)*3-n*5);
+  if(f.k===4)for(const a of f.l){const t=a.u/WSTEP+WL2,m=f.M[Math.max(0,Math.min(2*WL2,Math.round(t)))],d=a.u-(Math.round(t)-WL2)*WSTEP,X=Math.round(m[0]+m[2]*a.v-m[3]*d),Z=Math.round(m[1]+m[3]*a.v+m[2]*d);let y=-1e9;for(const q of overAt(X,Z)||[])y=Math.max(y,q[1]);if(y>-1e9)f.smoke.push([X,y+1,Z]);}
+  if(f.k===5){const X=Math.round(f.p[0]),Z=Math.round(f.p[2]),spike=(x,z,a,lean,L,w)=>{const y0=heightAt(Math.round(x),Math.round(z))-3,dx=Math.cos(a)*lean,dz=Math.sin(a)*lean,seen=new Set();
+      for(let i=0;i<=L*1.4;i++){const t=i/1.4,q=t/L,W=q<0.72?w:w*(1-(q-0.72)/0.28);for(let p=-Math.ceil(w);p<=w+1;p++)for(let c=-Math.ceil(w);c<=w+1;c++){const e=Math.max(Math.abs(p),Math.abs(p*0.5+c*0.87),Math.abs(p*0.5-c*0.87));if(e>Math.max(0.5,W))continue;const x1=Math.round(x+dx*t+p),y1=Math.round(y0+t),z1=Math.round(z+dz*t+c),k=x1+','+y1+','+z1;if(seen.has(k))continue;seen.add(k);put(x1,y1,z1,q>0.93||hash3(x1,y1,z1)<0.035?GTIPP:hash3(x1>>1,y1>>2,z1>>1)<0.3?BUDAM:AMETH);}}};
+    spike(X,Z,r(1)*6.3,0.08,56,4.6);for(let j=0;j<8;j++){const a=j*0.785+r(j+2)*0.5;spike(X+Math.cos(a)*(6+r(j+20)*4),Z+Math.sin(a)*(6+r(j+20)*4),a,0.3+r(j+40)*0.35,15+r(j+60)*24,1.7+r(j+80)*1.6);}
+    for(let j=0;j<11;j++){const a=j*0.571+r(j+100)*0.4,e=77+r(j+120)*8,x=X+Math.cos(a)*e,z=Z+Math.sin(a)*e;if(f.tubes.some(l=>l.some(q=>Math.hypot(q[0]-x,q[2]-z)<32)))continue;for(let i=0;i<3;i++)spike(x+(r(j*3+i+140)-0.5)*7,z+(r(j*3+i+180)-0.5)*7,a+Math.PI+(r(j*3+i+220)-0.5)*2,0.15+r(j*3+i+260)*0.4,7+r(j*3+i+300)*13,1+r(j+i+340)*1.1);}
+    for(const s of [-1,1]){const x=X+14*s,z=Z+15,y=heightAt(x,z);for(let a=-1;a<2;a++)for(let c=-1;c<2;c++)put(x+a,y,z+c,CALC);put(x,y+1,z,CHEST+2);put(x,y+2,z,WATER);LOOT_AT.set(x+','+(y+1)+','+z,['sunken',(hash2(x*13,z*19)*1e9)|0]);}}
+  return f;
+}
+function worksFill(b,bx,bz,GO){ // into a chunk whose ground and water are there
+  const l=worksAt(Math.floor(bx/SG),Math.floor(bz/SG)).filter(f=>Math.hypot(f.x-bx-8,f.z-bz-8)<f.R+44);if(!l.length)return;
+  for(let z=bz;z<bz+16;z++)for(let x=bx;x<bx+16;x++){const h=heightAt(x,z),c=x-bx+(z-bz)*16+GO;let wave=null;
+    for(const f of l){const p=f.k===5?pitIn(f,x,z):null;if(f.k===5&&!p)continue;const raw=p?rawSea(x,z):0,glow=f.k===5?0.03:0.015+Math.max(0,noise2(x*0.05,z*0.05+f.G[0])-0.2)*0.22;
+      for(const q of spansOf(f,x,z,raw,p)){const lo=Math.max(h+1,Math.ceil(q[0])),hi=Math.min(SEA-12,Math.floor(q[1]));if(hi<lo)continue;if(wave===null)wave=noise2(x*0.011+4.4,z*0.011-7.1)*17+noise2(x*0.06,z*0.06)*2.5;
+        for(let y=lo;y<=hi;y++){const i=c+y*256;if(b[i]!==WATER)continue;if(q[2]){const r=hash3(x,y*5,z);b[i]=r>(y>hi-2?0.6:0.975)?MAGMA:r<0.16?SULF:VENT;}else {const e=q[4]?Math.hypot(q[4][1],y-q[4][0]):0;b[i]=hash3(x*3,y,z*3)<(e>14&&e<17.5?0.3:q[3]||0)?GTIP:strata(y,wave,5);}}
+        if(q[2]){const r=hash2(x*3+1,z*3-7);if(hi<h+4&&r<0.4)b[c+h*256]=r<0.22?MAGMA:SULF;continue;}
+        const r=hash2(x*11-3,z*13+lo);const tint=hash2(x>>4,z>>4)<0.5;if(lo>h+1&&r<glow)b[c+lo*256]=tint?GTIP:GTIPP; // lights under the ceilings, and strands of light that hang from it; a boat goes through those
+        if(lo>h+20&&r>0.968){const L=3+(hash2(x*7,z*5)**2*17|0);for(let j=1;j<=L&&b[c+(lo-j)*256]===WATER;j++)b[c+(lo-j)*256]=j===L||j%3===0?tint?GLOWC:GLOWD:KELP;}
+        const i=c+hi*256;if(hi-lo>4&&b[i+256]===WATER){if(noise2(x*0.09,z*0.09)>-0.1)b[i]=OOZE;const v=hash2(x*5+hi,z*7);if(v<0.045)b[i+256]=v<0.018?GLOWC:v<0.03?GLOWD:v<0.04?WHIP:ANEM;}}
+    }}
+}
+function seaDepth(d,x,z,bare,raw){ // d blocks from the coast (about): beach, shelf, a long slope down (here gentle, there a cliff), the deep plain, a ridge, canyons and volcanoes (bare: without them; raw: without the tunnels)
   if(d<14)return d*0.14;
   const e=d>60?d+fbm(x-404.4,z+909.1,2,0.0045)*150*smooth(60,220,d):d; // the edge of the shelf winds
   let y=2+Math.min(1,(e-14)/200)*13,flat=0;
@@ -912,6 +1042,7 @@ function seaDepth(d,x,z,bare){ // d blocks from the coast (about): beach, shelf,
   if(bare)return y;
   if(d>700){const c=coneAt(x,z);if(c)y-=c[0]*(1-flat);}
   if(e>150)y+=canyonCut(e,x,z,flat);
+  if(!raw&&d>300){const p=pitAt(x,z);if(p)y=Math.max(y,SEA+1-p[0]);}
   return Math.min(y,SEA-YB-28);
 }
 function lowHeight(wx,wz){ // the land without its great mountains
@@ -1243,13 +1374,15 @@ function seaZone(x,z,h){
     return dep<27?3:4;
   }
   if(dep<70)return 4;
+  if(dep>200&&pitAt(x,z))return 6;
   if(dep>50){const c=coneAt(x,z);if(c&&c[0]>7)return 8;}
   if(ridgeAt(x,z)<0.95&&shoreAt(x,z)/COAST<-700)return 7;
   return fbm(x+505.5,z+303.3,2,0.0065)>0.13?6:5;
 }
 const STRATA=[[STONE,STONE,CALC,STONE,SBAS,STONE,GRAVEL,STONE],[DSLA,SBAS,DSLA,STONE,DSLA,CALC,DSLA,SBAS],[DSLA,BASALT,DSLA,SBAS,DSLA,STONE,SBAS,DSLA]];
+const LAYR=[new Map(),new Map()],layer=(n,k)=>{let r=LAYR[k].get(n);if(r===undefined)LAYR[k].set(n,r=hash2(n*7+3,k?11:5));return r;};
 function strata(y,wave,q){ // the rock lies in layers, bent like real ones; one sees them in every cliff and canyon
-  const v=y+wave,n=Math.floor(v/6.5),r=hash2(n*7+3,q===7?11:5),thin=r>0.72&&v/6.5-n>0.45;return (q===7?STRATA[2]:v>SEA-95?STRATA[0]:v>SEA-330?STRATA[1]:STRATA[2])[thin?(n*5+3)&7:(r*8|0)&7];
+  const v=y+wave,n=Math.floor(v/6.5),r=layer(n,q===7?1:0),thin=r>0.72&&v/6.5-n>0.45;return (q===7?STRATA[2]:v>SEA-95?STRATA[0]:v>SEA-330?STRATA[1]:STRATA[2])[thin?(n*5+3)&7:(r*8|0)&7];
 }
 function seaFloor(x,z,h){ // [top, what lies under it, zone]
   const q=seaZone(x,z,h),n=noise2(x*0.05+7.7,z*0.05-3.3)+(hash2(x*5+3,z*5-7)-0.5)*0.5,steep=Math.max(Math.abs(heightAt(x+1,z)-h),Math.abs(heightAt(x,z+1)-h),Math.abs(heightAt(x-1,z)-h),Math.abs(heightAt(x,z-1)-h));
@@ -1271,7 +1404,7 @@ const SQ=104,SROCKS=new Map();
 function seaRockAt(rx,rz){
   const k=rx+','+rz;let d=SROCKS.get(k);if(d!==undefined)return d;d=null;
   const X=rx*SQ+30+((hash2(rx*43+5,rz*61-9)*(SQ-60))|0),Z=rz*SQ+30+((hash2(rx*67-3,rz*47+11)*(SQ-60))|0),H=heightAt(X,Z),dep=SEA-H,R=n=>hash2(X*3+n*17,Z*5-n*29),r=riverInfo(X,Z);
-  if(dep>24&&R(1)<0.8&&!(r&&r.rel<1.5)&&!inCanyon(X,Z)&&!coneAt(X,Z)&&!seaPlaces(X,Z,56).length){ // no rocks in a canyon: submarines go there
+  if(dep>24&&R(1)<0.8&&!(r&&r.rel<1.5)&&!inCanyon(X,Z)&&!workHere(X,Z)&&!coneAt(X,Z)&&!seaPlaces(X,Z,56).length){ // no rocks in a canyon: submarines go there
     d={x:X,z:Z,y:H,b:new Map(),k:0};const put=planPut(d),q=R(2),ridge=seaZone(X,Z,H)===7,M=ridge?BASALT:dep>66?DSLA:STONE,M2=ridge?SBAS:dep>66?SBAS:M,seen=new Set();
     const set=(x,y,z)=>{if(y>SEA-5)return;const i=(x-X+99)+(z-Z+99)*200+y*40000;if(seen.has(i))return;seen.add(i);put(x,y,z,hash3(x>>1,y>>1,z>>1)<0.3?M2:M);};
     const ball=(x,y,z,r)=>{for(let a=-Math.ceil(r);a<=r+1;a++)for(let c=-Math.ceil(r);c<=r+1;c++)for(let h=-Math.ceil(r);h<=r+1;h++){const X1=Math.round(x)+a,Y1=Math.round(y)+h,Z1=Math.round(z)+c;if(Math.hypot(X1-x,Y1-y,Z1-z)<r+(hash3(X1>>1,Y1>>1,Z1>>1)-0.5)*1.4)set(X1,Y1,Z1);}};
@@ -1430,6 +1563,7 @@ function genChunk(cx,cz){
     }
   }
   let anySea=false;for(let i=0;i<256;i++)if(SZ[i]){anySea=true;break;}
+  if(SEA-hMin>150)worksFill(b,bx,bz,GO);
   if(anySea||SEA-hMin>2)seaLife(b,bx,bz,SZ,GO);
   // trees (deterministic; scans a margin so canopies cross chunk borders)
   const vil=villageNear(bx,bz),post=outpostAt(Math.floor(bx/PR),Math.floor(bz/PR));
@@ -1527,7 +1661,8 @@ function genChunk(cx,cz){
   for(const q of hang)put(...q,true); // vines last, so that no leaf misses its place
   placeStrongholdSlice(b,bx,bz,GO);
   const vo=volcAt(Math.floor(bx/VG),Math.floor(bz/VG));
-  for(const pl of [vo&&Math.hypot(vo.x-bx-8,vo.z-bz-8)<v_near?volcPlan(vo):null,pierAt(bx,bz),jun,geodeAt(Math.floor(bx/GR),Math.floor(bz/GR)),ancAt(Math.floor(bx/CITR),Math.floor(bz/CITR)),trialAt(Math.floor(bx/TLR),Math.floor(bz/TLR)),vil,dungeonAt(Math.floor(bx/DR),Math.floor(bz/DR)),shipAt(Math.floor(bx/SR),Math.floor(bz/SR)),mineAt(Math.floor(bx/MR),Math.floor(bz/MR)),templeAt(Math.floor(bx/TR),Math.floor(bz/TR)),uranAt(Math.floor(bx/UR),Math.floor(bz/UR)),seaPlaceAt(Math.floor(bx/PLR),Math.floor(bz/PLR)),post,hut]){
+  const wk=SEA-hMin>150&&worksAt(Math.floor(bx/SG),Math.floor(bz/SG)).find(f=>f.k===5&&Math.hypot(f.p[0]-bx-8,f.p[2]-bz-8)<125);
+  for(const pl of [wk?worksPlan(wk):null,vo&&Math.hypot(vo.x-bx-8,vo.z-bz-8)<v_near?volcPlan(vo):null,pierAt(bx,bz),jun,geodeAt(Math.floor(bx/GR),Math.floor(bz/GR)),ancAt(Math.floor(bx/CITR),Math.floor(bz/CITR)),trialAt(Math.floor(bx/TLR),Math.floor(bz/TLR)),vil,dungeonAt(Math.floor(bx/DR),Math.floor(bz/DR)),shipAt(Math.floor(bx/SR),Math.floor(bz/SR)),mineAt(Math.floor(bx/MR),Math.floor(bz/MR)),templeAt(Math.floor(bx/TR),Math.floor(bz/TR)),uranAt(Math.floor(bx/UR),Math.floor(bz/UR)),seaPlaceAt(Math.floor(bx/PLR),Math.floor(bz/PLR)),post,hut]){
     const l=pl&&pl.b.get(ckey(cx,cz));
     if(l)for(let i=0;i<l.length;i+=2){const t=l[i+1],j=l[i]+GO;if(t<1024)b[j]=t;else if(t>=3072){if(b[j]===AIR||isWaterAny(b[j]))b[j]=t&1023;}else if((b[j]===AIR)===t>=2048)b[j]=t&1023;}
   }
@@ -2662,7 +2797,7 @@ function seaPlaceAt(rx,rz){
   const key=rx+','+rz;let d=SPLACES.get(key);if(d!==undefined)return d;d=null;
   if(hash2(rx*61+17,rz*43-29)<0.72)for(let i=0;i<10&&!d;i++){
     const X=rx*PLR+44+((hash2(rx*59+i*23,rz*31-i*7)*(PLR-88))|0),Z=rz*PLR+44+((hash2(rx*13-i*17,rz*83+i*11)*(PLR-88))|0),H=heightAt(X,Z),dep=SEA-H,r=riverInfo(X,Z);
-    if(dep<44||(r&&r.rel<1.5)||coneAt(X,Z))continue;
+    if(dep<44||(r&&r.rel<1.5)||coneAt(X,Z)||workHere(X,Z))continue;
     const R=n=>hash2(X*3+n*19,Z*5-n*23),q=R(1),ridge=ridgeAt(X,Z)<0.95;let lo=999,hi=-999;for(let a=-24;a<=24;a+=8)for(let c=-24;c<=24;c+=8){const h=heightAt(X+a,Z+c);lo=Math.min(lo,h);hi=Math.max(hi,h);}
     const k=ridge?q<0.7?1:4:q<0.22?1:q<0.5?2:q<0.76?3:4;if(hi-lo>(k===1?20:k===2?13:9))continue;
     d={x:X,z:Z,y:H,k,b:new Map(),smoke:[]};const put=planPut(d),g=hash2(X,Z*7)*4|0,F=HD[g],S=HD[(g+1)%4],at=(l,w)=>[X+F[0]*l+S[0]*w,Z+F[1]*l+S[1]*w],P=(l,y,w,t)=>{const [a,c]=at(l,w);put(a,y,c,t);},gr=(l,w)=>heightAt(...at(l,w));
@@ -12685,7 +12820,7 @@ const SEAV=(()=>{
   let hx=1e9,hz=0;const here=(x,z)=>{const a=x>>4,c=z>>4;if(a===hx&&c===hz)return true;if(!chunks.has(ckey(a,c)))return false;hx=a;hz=c;return true;}; // land that is still on its way is not built for the sake of a fish
   const clear=(x,y,z)=>here(Math.floor(x),Math.floor(z))&&isSrc(getBlock(Math.floor(x),Math.floor(y),Math.floor(z)))&&!inBoat(x,y,z);
   function update(dt,dp,light){ // only while the eyes are under water, or behind the window of a submarine
-    hx=1e9;grp.visible=true;const t=now(),cx=camera.position.x,cy=camera.position.y,cz=camera.position.z,seen=scene.fog.far+4,day=Math.max(0.12,light),deepC=0.12+0.88*Math.exp(-dp/24);
+    worksWarm(camera.position.x,camera.position.z);hx=1e9;grp.visible=true;const t=now(),cx=camera.position.x,cy=camera.position.y,cz=camera.position.z,seen=scene.fog.far+4,day=Math.max(0.12,light),deepC=0.12+0.88*Math.exp(-dp/24);
     // ---- schools ----
     let n=0;cells(Math.min(64,seen),34,(gx,gz)=>{
       const o=hash2(gx*31+5,gz*37-2);if(o>0.72||n>=FN)return;const p=place(gx,gz,34,1);if(!p||p.h<SEA-78&&o>0.38)return;const mid=p.h<SEA-120&&o>0.16;
@@ -12715,7 +12850,7 @@ const SEAV=(()=>{
       const g=live?dark*(0.16+0.16*Math.sin(t*1.7+i*3)+sr[j+3]*1.4):0,f=(1-Math.min(1,d/B))*(y<SEA+0.8&&clear(x,y,z)?1:0);sc[o]=(pale*0.8+g*0.25)*f;sc[o+1]=(pale*0.95+g)*f;sc[o+2]=(pale+g*1.1)*f;}
     snow.material.size=0.07+dark*0.03;sg.attributes.position.needsUpdate=true;sg.attributes.color.needsUpdate=true;
     // ---- smoke ----
-    if((ventT-=dt)<0){ventT=1;vents=[];if(dp>30)for(const a of [-60,60])for(const b of [-60,60]){const d=seaPlaceAt(Math.floor((cx+a)/PLR),Math.floor((cz+b)/PLR));const vo=volcAt(Math.floor((cx+a)/VG),Math.floor((cz+b)/VG));for(const q of [...(d?d.smoke:[]),...(vo&&Math.hypot(vo.x-cx,vo.z-cz)<120?volcPlan(vo).smoke:[])])if(!vents.includes(q)&&Math.hypot(q[0]-cx,q[2]-cz)<seen+8&&here(q[0],q[2])&&getBlock(q[0],q[1]-1,q[2])===VENT)vents.push(q);}vents.sort((a,b)=>Math.hypot(a[0]-cx,a[2]-cz)-Math.hypot(b[0]-cx,b[2]-cz));vents.length=Math.min(vents.length,8);}
+    if((ventT-=dt)<0){ventT=1;vents=[];if(dp>30)for(const a of [-60,60])for(const b of [-60,60]){const d=seaPlaceAt(Math.floor((cx+a)/PLR),Math.floor((cz+b)/PLR));const vo=volcAt(Math.floor((cx+a)/VG),Math.floor((cz+b)/VG));for(const q of [...(d?d.smoke:[]),...(vo&&Math.hypot(vo.x-cx,vo.z-cz)<120?volcPlan(vo).smoke:[]),...worksAt(Math.floor(cx/SG),Math.floor(cz/SG)).flatMap(f=>f.k===4?worksPlan(f).smoke:[])])if(!vents.includes(q)&&Math.hypot(q[0]-cx,q[2]-cz)<seen+8&&here(q[0],q[2])&&[VENT,MAGMA,SULF].includes(getBlock(q[0],q[1]-1,q[2])))vents.push(q);}vents.sort((a,b)=>Math.hypot(a[0]-cx,a[2]-cz)-Math.hypot(b[0]-cx,b[2]-cz));vents.length=Math.min(vents.length,8);}
     smoke.visible=vents.length>0;if(smoke.visible){const per=Math.floor(VN/vents.length);for(let i=0;i<VN;i++){const v=vents[Math.floor(i/per)],o=i*3,k=i*4;if(!v){vp[o+1]=-999;continue;}const u=(t*0.09+(i%per)/per+hash2(i,7)*0.04)%1,w=u*2.6+0.15,g=i*2.4+t*0.3;vp[o]=v[0]+0.5+Math.cos(g)*w*0.5+u*u*3;vp[o+1]=v[1]+u*17;vp[o+2]=v[2]+0.5+Math.sin(g)*w*0.5;const h=u<0.12?1-u/0.12:0;vc[k]=0.05+h*0.7;vc[k+1]=0.05+h*0.28;vc[k+2]=0.07+h*0.04;vc[k+3]=(1-u)*0.62*Math.min(1,u*14);}vg.attributes.position.needsUpdate=true;vg.attributes.color.needsUpdate=true;}
     // ---- sunbeams ----
     const sun=Math.max(0,light-0.35)*Math.exp(-dp/15)*(dp>0.4?1:0);for(let i=0;i<RN;i++){const m=rays[i];m.visible=sun>0.01;if(!m.visible)continue;const S=11,gx=Math.floor(cx/S)+(i%4)-1.5+0.5,gz=Math.floor(cz/S)+((i/4)|0)-1,o=hash2(gx*7+3,gz*11),x=(gx+0.2+o*0.6)*S,z=(gz+0.2+hash2(gz,gx*3)*0.6)*S,d=Math.hypot(x-cx,z-cz);
@@ -13691,7 +13826,7 @@ function updateNet(dt){
 const MODG={port:PORT,settled:()=>!!NET&&NET.stores.some(s=>s.ready), // settled: what the world keeps has arrived
   atlas:tex,texOf,uvOf:(t,u,v)=>[(t&7)*0.125+UVPAD+u*(0.125-2*UVPAD),1-((t>>3)+1)*ROWV+UVPADV+v*(ROWV-2*UVPADV)], // the pictures of the blocks
   B:{DSTI,SPLANK,BPLANK,SPRUCELOG,LAMP,COPB,SHELF,WOOLR,WOOLB,WOOLK,WOOLO,WOOLY,FURN,CRAFT,CHEST,HAY,MELON,LADDER,COBBLE},
-  P,SND,SEA,WORLD,MYID,REM,scene,camera,getBlock,built:(x,z)=>chunks.has(ckey(x>>4,z>>4)),isSolid,heightAt,topAt,roughHeight:baseHeightAt,toast,toward,touch:isTouch,
+  P,SND,SEA,WORLD,MYID,REM,scene,camera,getBlock,built:(x,z)=>chunks.has(ckey(x>>4,z>>4)),isSolid,heightAt,topAt,overAt,roughHeight:baseHeightAt,toast,toward,touch:isTouch,
   low:YB,get NET(){return NET;},get DIM(){return DIM;},get dead(){return dead;},get playing(){return playing;},get keys(){return keys;},get third(){return third;},get yaw(){return yaw;},get pitch(){return pitch;},get joyX(){return joyX;},get joyY(){return joyY;},
   get survival(){return survival;},get spec(){return spec;},get food(){return food;},get sprint(){return sprintLatch;},get name(){return myName;},get viewR(){return RD*16;},get light(){return AMB.value;},
   get busy(){return invOpen||mapOpen||cmdOpen;},get active(){return (playing||invOpen)&&!document.hidden;},get seated(){return !!(riding||mount||pass);},
