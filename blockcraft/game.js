@@ -3431,6 +3431,8 @@ if(typeof IN_WORKER!=='undefined')workerMain();
 'use strict';
 const CORESRC=(()=>{const t=document.currentScript&&document.currentScript.textContent||'',i=t.search(/\n\(function\(\)\{\r?\n'use strict';/);return i>0?t.slice(0,i):'';})();
 const $=id=>document.getElementById(id);
+// Settings stay on this device, also in the next world.
+const kept=k=>{try{return localStorage.getItem('blockcraft.'+k);}catch(e){return null;}},keep=(k,v)=>{try{localStorage.setItem('blockcraft.'+k,v);}catch(e){}};
 const isTouch='ontouchstart' in window&&matchMedia('(pointer:coarse)').matches; // a laptop with a touchscreen is not a phone
 const TOUCHSAY=[[/W flies where you look, Space goes up, /,'The stick flies where you look, '+PX.c.fly+' goes up, '],[/W A S D ride, Space jumps, C gets off/,'The stick rides, '+PX.c.up+' jumps, '+PX.c.out+' gets off'],[/W \/ S (row|push)(, A \/ D turn)?, SPACE gets out/,'The stick: $1. '+PX.c.out+' gets out'],
   [/SPACE gets out/,PX.c.out+' gets out'],[/^press E, /,'open your bag, '],[/(Space: up, C: down)/,PX.c.fly+' '+PX.c.dive+' up, down'],[/by clicking/,'by tapping'],[/[Rr]ight-click/g,m=>m[0]==='R'?'Tap':'tap'],[/\bclick\b/g,'tap'],[/L or a tap closes/,'A tap closes']];
@@ -4139,6 +4141,9 @@ tex.mipmaps=(()=>{
   }
   return l;
 })();
+if(renderer.capabilities.isWebGL2)try{ // the smallest copy has one dot for every picture; smaller ones would mix them all, and the far sea got a brown stripe
+  const gl=renderer.getContext();renderer.initTexture(tex);renderer.state.bindTexture(gl.TEXTURE_2D,renderer.properties.get(tex).__webglTexture);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAX_LEVEL,4);
+}catch(e){console.warn(e);}
 
 const matSolid=new THREE.MeshBasicMaterial({map:tex,vertexColors:true,alphaTest:0.5});
 const matWater=new THREE.MeshBasicMaterial({map:tex,vertexColors:true,transparent:true,
@@ -4959,7 +4964,7 @@ function updatePlayer(dt){
 
 const wingsOk=()=>!!ARMOR[1]&&ARMOR[1].t===ELYTRA&&(!survival||ARMOR[1].d<ARMR[ELYTRA].max-1)&&!dead&&!riding&&!mount;
 // --- third person view (V) ----------------------------------------------------
-let third=0,ME=null; // 0 own eyes, 1 from behind, 2 from the front
+let third=[0,1,2][kept('view')]||0,ME=null;const nextView=()=>{third=(third+1)%3;keep('view',third);}; // 0 own eyes, 1 from behind, 2 from the front
 function lookBack(){
   if(!third)return;
   const s=third===1?1:-1,cp=Math.cos(pitch),d=[Math.sin(yaw)*cp*s,-Math.sin(pitch)*s,Math.cos(yaw)*cp*s],c=camera.position;
@@ -9444,7 +9449,7 @@ function updateGrow(dt){
 // far away or from behind. All of it goes through the air, which is thick while the ears are under water, and a part of it
 // through the echo of where one stands: a long one for caves, a short one for rooms.
 const SND=(function(){
-  let ac=null,master=null,fx=null,air=null,toBig=null,toSmall=null,noiseBuf=null,muted=false,pos=null,gain=1,made=0;
+  let ac=null,master=null,fx=null,air=null,toBig=null,toSmall=null,noiseBuf=null,muted=kept('sound')==='0',pos=null,gain=1,made=0;
   const near0=0.0008,LOOPS=new Map();
   function echo(a,len,dark){ // noise that dies away, and loses its high part first
     const n=(a.sampleRate*len)|0,b=a.createBuffer(2,n,a.sampleRate);
@@ -9570,7 +9575,7 @@ const SND=(function(){
     if(water!==wt){wt=water;air.frequency.setTargetAtTime(water?620:20000,t,water?0.03:0.08);}
   }
   document.addEventListener('visibilitychange',()=>{if(ac&&ac.suspend&&!ac.startRendering){const r=document.hidden?ac.suspend():ac.resume();if(r&&r.catch)r.catch(()=>{});}}); // nobody looks: no wind, no engine
-  function toggleMute(){muted=!muted;return muted;}
+  function toggleMute(){muted=!muted;keep('sound',muted?'0':'1');return muted;}
   return {raw:()=>{const a=ctx();return a?{ac:a,master}:null;},tone,noise,voice,loop,from,space,side,toggleMute,get muted(){return muted;},get made(){return made;},get loops(){return [...LOOPS.keys()].filter(k=>!LOOPS.get(k).z);},
     use(a){spB=spS=wt=-1;build(a);}}; // for the tests: play into a file instead of the speaker
 })();
@@ -10995,12 +11000,13 @@ function goalItem(t){
 let keys={},playing=false,locked=false,fallback=false,everLocked=false;
 let mouseSens=0.0023,cmdOpen=false;
 let onTouchPlay=()=>{};
+const playSay=()=>{const p=$('playTxt');p.classList.remove('wait');PX.text(p,PX.c.play+(started?' CONTINUE':' PLAY'));};
 const overlay=$('overlay');
 
 function hideOverlay(){overlay.style.display='none';document.body.classList.remove('menu');}
 function showOverlay(){
   document.body.classList.add('menu');  overlay.style.display='flex';closeMap();closeGoals();closeSign();closeBook();
-  PX.text($('playTxt'),PX.c.play+(isTouch?' TAP':' CLICK')+' TO RESUME');
+  playSay();
 }
 let grabT=0;
 function grabMouse(tries=6){
@@ -11015,17 +11021,22 @@ function grabMouse(tries=6){
 }
 function startPlay(){
   if(!booted||dead||win||invOpen)return;
-  if(!started){started=true;netSendPos(true);}
+  if(!started){started=true;netSendPos(true);if(navigator.storage&&navigator.storage.persist&&!/firefox/i.test(navigator.userAgent))navigator.storage.persist().catch(()=>0);} // please do not throw away what is kept here (Firefox would ask the player)
   if(isTouch){playing=true;hideOverlay();onTouchPlay();return;}
   grabMouse();
   setTimeout(()=>{
     if(!document.pointerLockElement&&!everLocked&&!dead){fallback=true;playing=true;hideOverlay();}
   },2200);
 }
-const menuBtn=e=>e.target.closest('#modeBtn,#setBtn,#nameBtn,#lookBtn');
-overlay.addEventListener('click',e=>{if(!menuBtn(e))startPlay();});
+const menuBtn=e=>e.target.closest('#setBtn,#nameRow');
+function goPlay(){ // from the first screen: a name is all it asks for
+  if(!booted)return;
+  if(!named){document.body.classList.remove('ask');void overlay.offsetWidth;document.body.classList.add('ask');nameIn.focus();return;}
+  nameIn.blur();startPlay();
+}
+overlay.addEventListener('click',e=>{if(!menuBtn(e))goPlay();});
 {let q=null;overlay.addEventListener('touchstart',e=>{const t=e.changedTouches[0];q=[t.clientX,t.clientY];},{passive:true}); // a tap starts; a drag scrolls the page of the menu
- overlay.addEventListener('touchend',e=>{const t=e.changedTouches[0];if(!q||menuBtn(e)||e.touches.length||Math.hypot(t.clientX-q[0],t.clientY-q[1])>12)return;e.preventDefault();startPlay();},{passive:false});}
+ overlay.addEventListener('touchend',e=>{const t=e.changedTouches[0];if(!q||menuBtn(e)||e.touches.length||Math.hypot(t.clientX-q[0],t.clientY-q[1])>12)return;e.preventDefault();goPlay();},{passive:false});}
 
 document.addEventListener('pointerlockchange',()=>{
   locked=document.pointerLockElement===canvas;
@@ -11128,8 +11139,9 @@ let lastSpaceT=0,lastWT=0,sprintLatch=false;
 window.addEventListener('keydown',e=>{
   if(e.code==='Space'&&!chatMode&&!signAt&&!bookAt){e.preventDefault();if(riding&&playing){dismountKayak();return;}if(pass&&pass.boat&&playing){outOfBoat();return;}}
   if(modP.style.display==='flex'){if(e.code==='Escape')closeMods();return;}
-  if(settingsEl.style.display==='flex'){if(e.code==='Escape'||e.code==='KeyO')closeSettings();return;}
+  if(helpP.style.display==='flex'){if(e.code==='Escape')helpP.style.display='none';return;}
   if(lookView){if(e.code==='Escape')closeLook();return;}
+  if(settingsEl.style.display==='flex'){if(e.code==='Escape'||e.code==='KeyO')closeSettings();return;}
   if(cmdOpen){cmdKey(e);return;}
   if(goalsOpen){if(e.code==='KeyL'||e.code==='Escape'){if(!e.repeat)closeGoals();return;}if(e.code==='ArrowDown'||e.code==='ArrowUp'){$('gbox').scrollTop+=e.code==='ArrowDown'?60:-60;return;}if(['KeyQ','KeyG','KeyR','KeyF'].includes(e.code))return;if(['KeyE','KeyT','KeyO','KeyM','Slash'].includes(e.code))closeGoals();}
   if(mapOpen){
@@ -11175,7 +11187,7 @@ window.addEventListener('keydown',e=>{
     lastWT=n;
   }
   if(e.code==='KeyG'&&playing)dropHeld(shiftOf(e));
-  if(e.code==='KeyV'&&playing&&!e.repeat)third=(third+1)%3;
+  if(e.code==='KeyV'&&playing&&!e.repeat)nextView();
   if(e.code==='F2'){e.preventDefault();shotFlag=true;}
   if(e.code==='Space'&&!e.repeat&&playing){
     const n=performance.now();
@@ -11214,7 +11226,7 @@ function aimed(f){ // does something as if one looked where the finger is
 }
 function touchUi(){} // the buttons show what they do at the moment
 if(isTouch){
-  document.body.classList.add('touchy','menu');document.querySelector('#overlay .ctl').before($('playTxt'));$('touch').style.display='block';$('fx').style.top='64px';
+  document.body.classList.add('touchy','menu');$('touch').style.display='block';$('fx').style.top='64px';
   const on=(el,ev,f)=>el.addEventListener(ev,f,{passive:false}),nub=$('nub'),joy=$('joy'),zone=$('joyZone'),R=44;
   for(const ev of ['gesturestart','gesturechange','contextmenu','dblclick'])on(document,ev,e=>e.preventDefault()); // Safari zooms with two fingers whatever the page says
   let joyId=null,jcx=0,jcy=0,jAt=0,jTap=null,runOn=false,wantArrows=false;
@@ -11381,19 +11393,19 @@ if(isTouch){
   let lamp=null;const awake=async()=>{try{if(navigator.wakeLock&&!document.hidden&&(!lamp||lamp.released))lamp=await navigator.wakeLock.request('screen');}catch(e){}};
   onTouchPlay=()=>{if(wantFull)goFull();awake();SND.tone({f:200,dur:0.02,vol:0.0002});}; // iPhones allow sound only from a touch on
   document.addEventListener('visibilitychange',()=>{if(!document.hidden&&started)awake();});
-  const helpText=()=>document.querySelector('#overlay .ctl').innerHTML=[['Left thumb','walk &middot; push far up to run'],['Drag','look around, also on the buttons'],...(crossMode?[[PX.of('dig')+' '+PX.of('put'),'dig and hit &middot; use, place, open, all at the cross']]:[['Tap','use, place, open, hit a monster'],['Hold','dig there &middot; eat, drink, draw a bow']]),
+  const helpText=()=>document.querySelector('#helpP .ctl').innerHTML=[['Left thumb','walk &middot; push far up to run'],['Drag','look around, also on the buttons'],...(crossMode?[[PX.of('dig')+' '+PX.of('put'),'dig and hit &middot; use, place, open, all at the cross']]:[['Tap','use, place, open, hit a monster'],['Hold','dig there &middot; eat, drink, draw a bow']]),
     [PX.of('up')+' '+PX.of('sneak'),'jump, swim or fly up &middot; sneak, go down'],[PX.of('up')+' twice','fly, in creative mode'],[PX.of('dots')+' '+PX.of('run'),'your things and crafting &middot; run'],['Item bar','tap: choose &middot; hold: throw one away'],['In a chest','tap: take, put &middot; hold: half or one &middot; twice: move over']].map(([a,b])=>'<div><kbd>'+a+'</kbd></div><div>'+b+'</div>').join('');
   helpText();
   for(const e of document.querySelectorAll('#death .play,#winP .play'))e.lastChild.textContent=e.lastChild.textContent.replace('CLICK','TAP');
   document.querySelector('#inv .book .ihint').textContent='tap one to lay it out, hold to make it';$('settings').querySelector('.sub').textContent='tune your world';
   for(const e of document.querySelectorAll('#settings .setrow>div:first-child'))if(/Mouse/.test(e.textContent))e.textContent='Look speed';
   document.querySelector('#lookP .sub').textContent='everybody sees you like this';
-  const row=document.createElement('div');row.style.cssText='display:flex;flex-wrap:wrap;gap:8px;justify-content:center;margin:0 0 10px';$('musBtn').before(row);
-  const opt=(text,f)=>{const d=document.createElement('div');d.className='lbtn';const say=()=>{d.innerHTML=text();};d.addEventListener('click',()=>{f();say();setTimeout(say,300);});say();row.appendChild(d);};
+  const row=$('musBtn').parentNode,first=$('musBtn');
+  const opt=(text,f)=>{const d=document.createElement('div');d.className='lbtn';const say=()=>{d.innerHTML=text();};d.addEventListener('click',()=>{f();say();setTimeout(say,300);});say();row.insertBefore(d,first);};
   const keepIt=(k,v)=>{try{localStorage.setItem('blockcraft.'+k,v?'1':'0');}catch(e){}scheme();helpText();shown='';};
   opt(()=>'BUILD: <b>'+(crossMode?'CROSS AND BUTTONS':'TAP AND HOLD')+'</b>',()=>{crossMode=!crossMode;keepIt('cross',crossMode);});
   opt(()=>'MOVE: <b>'+(wantArrows?'ARROWS':'STICK')+'</b>',()=>{joyEnd();wantArrows=!wantArrows;keepIt('arrows',wantArrows);});
-  opt(()=>'VIEW: <b>'+['OWN EYES','FROM BEHIND','FROM THE FRONT'][third]+'</b>',()=>{third=(third+1)%3;});
+  opt(()=>'VIEW: <b>'+['OWN EYES','FROM BEHIND','FROM THE FRONT'][third]+'</b>',nextView);
   opt(()=>'SOUND: <b>'+(SND.muted?'OFF':'ON')+'</b>',()=>SND.toggleMute());
   if(canFull)opt(()=>'FULL SCREEN: <b>'+(wantFull?'ON':'OFF')+'</b>',()=>{wantFull=!wantFull;try{localStorage.setItem('blockcraft.full',wantFull?'1':'0');}catch(e){}if(wantFull)goFull();else if(full())(page.exitFullscreen||page.webkitExitFullscreen).call(page);});
 }
@@ -11530,7 +11542,8 @@ function setMode(sv){
   SL=INVS[sv?1:0];
   showFx();updateHearts();showXp();invChanged();
 }
-modeBtn.addEventListener('click',e=>{e.stopPropagation();setMode(!survival);});
+modeBtn.addEventListener('click',e=>{e.stopPropagation();setMode(!survival);keep('mode',survival?'survival':'creative');});
+const helpP=$('helpP');$('helpBtn').addEventListener('click',()=>{helpP.style.display='flex';});$('helpOk').addEventListener('click',()=>{helpP.style.display='none';});
 
 // --- settings menu ------------------------------------------------------------
 const settingsEl=$('settings');
@@ -12259,8 +12272,7 @@ const MYID=Array.from(crypto.getRandomValues(new Uint8Array(6)),b=>(b%36).toStri
 const REM=new Map(); // other players: id -> avatar + state
 const SAVEKEY='blockcraft.'+WORLD;
 const cleanName=s=>String(s||'').replace(/[\u0000-\u001f\u007f]/g,'').trim().slice(0,16);
-let myName='';
-try{myName=cleanName(localStorage.getItem('blockcraft.name'));}catch(e){}
+let myName=cleanName(kept('name')),named=!!myName;const nameIn=$('nameIn');
 if(!myName)myName='Player'+(100+Math.floor(Math.random()*900));
 let NET=null,started=false,timeOff=0,netEntId=0,swingN=0;
 const fin=(...a)=>a.every(Number.isFinite);
@@ -12809,17 +12821,16 @@ function updateNetHud(){
     el.appendChild(d);
   }
 }
-const nameBtn=$('nameBtn');
-function showMyName(){nameBtn.querySelector('b').textContent=myName;}
-nameBtn.addEventListener('click',e=>{
-  e.stopPropagation();
-  const n=cleanName(prompt('Your name in the game',myName));
-  if(!n)return;
-  myName=n;showMyName();
-  try{localStorage.setItem('blockcraft.name',n);}catch(err){}
-  netSendPos(true);
-});
-showMyName();
+function readName(){ // kept on this device with every letter, so that nobody has to type it twice
+  const n=cleanName(nameIn.value);named=!!n;if(!n||n===myName)return;
+  myName=n;document.body.classList.remove('ask');keep('name',n);
+}
+if(nameIn.value)readName(); // typed while the game was loading, or from last time
+nameIn.addEventListener('input',readName);
+let typeT=0;nameIn.addEventListener('focus',()=>{clearTimeout(typeT);if(isTouch)document.body.classList.add('typing');});
+nameIn.addEventListener('blur',()=>{typeT=setTimeout(()=>document.body.classList.remove('typing'),350); // not at once, or the button moves away under the finger
+  if(!named&&started){nameIn.value=myName;named=true;}if(booted)netSendPos(true);});
+for(const k of ['keydown','keyup'])nameIn.addEventListener(k,e=>{e.stopPropagation();if(k==='keydown'&&e.code==='Enter'&&!e.isComposing){e.preventDefault();goPlay();}});
 // ---- choosing how you look ----
 const lookEl=$('lookP');let lookView=null,lookR=null; // a small renderer of its own, made when the panel opens for the first time
 function openLook(){
@@ -13016,7 +13027,7 @@ function closeMods(){modP.style.display='none';if(!dead&&!win&&!invOpen)startPla
   spawnPt=findSpawn();
   respawn();
   const back=loadPlayer();
-  setMode(back?survival:!!window.PLAIN); // new players build freely; the tests begin as it was
+  setMode(back?survival:window.PLAIN?true:kept('mode')==='survival'); // new players build freely; the tests begin as it was
   buildHotbar();select(sel);updateHearts();
   onBlockSet=recordBlock;
   booted=true;loadMods();startPool();
@@ -13024,7 +13035,7 @@ function closeMods(){modP.style.display='none';if(!dead&&!win&&!invOpen)startPla
   setTimeout(seedMobs,5000);   // by then we know which animals are already around
   updateHud();updateNetHud();
   showXp();
-  PX.text($('playTxt'),PX.c.play+(isTouch?' TAP':' CLICK')+' TO PLAY');
+  playSay();if(!isTouch&&!named)nameIn.focus();
   try{if(sessionStorage.getItem(BACK)){sessionStorage.removeItem(BACK);if(isTouch)startPlay();}}catch(e){}
   last=performance.now();
   loop();
