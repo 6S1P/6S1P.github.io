@@ -295,7 +295,7 @@ kbd .px{max-width:1.1em}.touchy #settings .panel{max-height:calc(100vh - 14px);o
   <div id="xh"></div>
   <div id="wtint"></div>
   <div id="blockname"></div>
-  <div id="hint">click to capture the mouse</div>
+  <div id="hint">press a key or click to look around</div>
   <div id="vcur"></div>
   <div id="sleepFade"></div>
   <div id="dmgflash"></div>
@@ -403,7 +403,7 @@ kbd .px{max-width:1.1em}.touchy #settings .panel{max-height:calc(100vh - 14px);o
 <script>
 // Loads the game. github.io is very slow on some networks, so the same files are also fetched from faster mirrors.
 // tools/stamp.mjs fills in COMMIT and HASH when publishing; the browser refuses a mirrored file whose hash differs.
-const COMMIT='3f3f90ad4de22ef5273a0512e516cacedb7145c8',HASH={"three.min.js":"sha384-CI3ELBVUz9XQO+97x6nwMDPosPR5XvsxW2ua7N1Xeygeh1IxtgqtCkGfQY9WWdHu","net.js":"sha384-EJ6V4aR2UlEWlTLdCrOPhzXyJ4FOPivfzteEj2SpKRQVqZMcn5TQfsFmcjCeCrvE","submarine.js":"sha384-YgT4IzoAYgwm/QmgXgq050xsxcsY6ezGfFIX0bNA4qsJc6MUCcan9WOjlF0Z5P+q","game.js":"sha384-UVZ8xYwnVUuP0fBpLNfGZu5HfW7y6ZK49b/ocByvqrTHUukQzrjlButT3lh6EdWy","secp256k1.js":"sha384-tvICOhOIwMzsjBtbBp9oQkfROFau+vOfOHddfDpm2+45gbv696xEnfdsNhnFGjoD"},BUILT=1798098078534;
+const COMMIT='aae4f789752c4f613ebf90005472565057df1bc0',HASH={"three.min.js":"sha384-CI3ELBVUz9XQO+97x6nwMDPosPR5XvsxW2ua7N1Xeygeh1IxtgqtCkGfQY9WWdHu","net.js":"sha384-EJ6V4aR2UlEWlTLdCrOPhzXyJ4FOPivfzteEj2SpKRQVqZMcn5TQfsFmcjCeCrvE","submarine.js":"sha384-W1aJYoqndE5i/7OTa5cXJinU7rlEmrbr9gbZ20oY6FaA+n65/GiHUDYMjqFopEkg","game.js":"sha384-gEe4CcGOszY5go+fgIoCx2JGh0z+acdMscU3phAPuro2smQY+NHE+PshC4XB+wIX","secp256k1.js":"sha384-tvICOhOIwMzsjBtbBp9oQkfROFau+vOfOHddfDpm2+45gbv696xEnfdsNhnFGjoD"},BUILT=1798099390251;
 (async()=>{
   if(document.documentElement.className==='shell'){
     const f=document.createElement('iframe'),u=new URL(location.href),probe=document.createElement('div');f.id='sideways';f.title='Blockcraft';f.allow='fullscreen; autoplay; screen-wake-lock';
