@@ -6805,6 +6805,109 @@ function wildLand(x,z,g,bio,r){
 const islandLife=(()=>{
   const live=[],pool=[],cap={gull:3,frog:3,crab:3,manta:2,whale:1,angler:2,jelly:2,shoal:3};
   const budget=()=>DIM!==0?0:saver||LEAN?3:isTouch?6:10;
+  // Share paths, not frames. A signed species number distinguishes commands
+  // from scenery. Ordinary mobs retain their own independent network budget.
+  const kinds=['gull','frog','crab','manta','whale','angler','jelly','shoal'];
+  let sendAt=0,checkAt=0,leader=null,seaRef=null,sharedLimit=10,shared=false;
+  function write(m){
+    const now=performance.now();
+    if(DIM!==0||now<sendAt)return;
+    sendAt=now+2000;
+    if(![...REM.values()].some(r=>r.dim===0&&near(r.x,r.z,96)))return;
+    const data=[Date.now(),budget()];
+    for(const a of live){
+      if(a.owner||!a.group.visible||(!a.called&&leader))continue;
+      const code=kinds.indexOf(a.kind)+1;
+      data.push([a.called?-code:code,Math.round(a.x*1000),Math.round(a.y*1000),Math.round(a.z*1000),
+        Math.round((a.called?a.age:a.seed)*100000),a.support,a.dx,a.dz,Math.round(a.angle*10000)]);
+    }
+    m.w=data;
+  }
+  function read(r,data){
+    if(DIM!==0||!Array.isArray(data)||data.length<2||data.length>12||!Number.isSafeInteger(data[0])||
+       ![3,6,10].includes(data[1])||data.length>data[1]+2||!near(r.x,r.z,96))return;
+    const rows=[],at=performance.now(),lag=Math.min(1,r.lag||0);
+    const skew=(data[0]-Date.now())/1000;
+    for(let i=2;i<data.length;i++){
+      const v=data[i];
+      if(!Array.isArray(v)||v.length!==9||!v.every(n=>n===null||Number.isSafeInteger(n)))continue;
+      const [code,X,Y,Z,phase,support,dx,dz,turn]=v,kind=kinds[Math.abs(code)-1];
+      if(!kind||code>5||[X,Y,Z,phase,dx,dz,turn].includes(null)||Math.abs(dx)>4||Math.abs(dz)>4||Math.abs(turn)>100000||
+         phase<0||phase>(code<0?1e12:100000)||commandSwimmer(kind)!==(support===null))continue;
+      const x=X/1000,y=Y/1000,z=Z/1000;
+      if(Math.abs(y)>1000||Math.hypot(x-r.x,y-r.y,z-r.z)>66)continue;
+      rows.push({kind,x,y,z,support,dx,dz,angle:turn/10000,called:code<0,phase:phase/100000});
+    }
+    // Most devices already agree. Only correct appreciable clock skew.
+    const drift=Math.abs(skew)<1.5?0:(skew+lag)%86400;
+    r.wild={rows,at,drift,delay:drift?lag:Math.max(0,-skew),limit:data[1]};
+    checkAt=0;
+  }
+  function reconcile(){
+    const now=performance.now();
+    if(now<checkAt)return;
+    checkAt=now+250;leader=seaRef=null;sharedLimit=budget();shared=false;
+    const peers=[];
+    for(const r of REM.values()){
+      if(!r.wild||r.dim!==0||!r.active||r.dead||now-r.wild.at>6500)continue;
+      const d=Math.hypot(r.x-P.x,r.y-P.y,r.z-P.z);
+      if(d>96)continue;
+      peers.push(r);
+      if(d<=36&&r.id<(leader?.id||MYID))leader=r;
+      if(d<=14){
+        shared=true;sharedLimit=Math.min(sharedLimit,r.wild.limit);
+        if(r.id<(seaRef?.id||MYID))seaRef=r;
+      }
+    }
+    // Use the smaller budget for a group. Retire scenery before summoned animals.
+    limit=sharedLimit;
+    if(shared){
+      while(live.length>limit){
+        const i=live.findIndex(v=>!v.called);
+        retire(i<0?live.length-1:i);
+      }
+    }
+    // The lowest nearby player ID surveys the terrain. Every player can summon.
+    peers.sort((a,b)=>a.id<b.id?-1:a.id>b.id?1:0);
+    for(let i=live.length-1;i>=0;i--){
+      const a=live[i];
+      if(!a.called&&leader&&!a.owner)retire(i);
+      else if(a.owner)a.stale=true;
+    }
+    for(const called of [true,false])for(const r of peers){
+      if(!called&&r!==leader)continue;
+      for(const p of r.wild.rows){
+        if(p.called!==called||Math.hypot(p.x-P.x,p.y-P.y,p.z-P.z)>(p.kind==='whale'?72:56))continue;
+        let a=live.find(v=>v.owner===r.id&&v.kind===p.kind&&v.x===p.x&&v.z===p.z&&v.y===p.y);
+        if(!a){
+          if(p.support!==null&&block(p.x,Math.ceil(p.y)-1,p.z)!==p.support)continue;
+          const full=live.filter(v=>v.kind===p.kind).length>=cap[p.kind];
+          if(full||live.length>=limit){
+            const i=live.findIndex(v=>(!full||v.kind===p.kind)&&(v.stale||called&&(!v.called||r.id<(v.owner||MYID))));
+            if(i<0)continue;
+            retire(i);
+          }
+          a=acquire(p.kind,p.x,p.y,p.z,called?0:p.phase,p.support,p.dx,p.dz);
+          a.owner=r.id;a.called=called;a.angle=p.angle;
+        }
+        a.stale=false;a.drift=r.wild.drift;
+        if(called){
+          const age=p.phase+r.wild.delay+(now-r.wild.at)/1000;
+          if(Math.abs(a.age-age)>.09||!a.age)a.age=age;
+        }
+      }
+    }
+    for(let i=live.length-1;i>=0;i--)if(live[i].stale)retire(i);
+  }
+  function closePlayer(x,y,z,range){
+    for(const r of REM.values())if(r.active&&!r.dead&&r.dim===0&&Math.hypot(r.x-x,r.y-y,r.z-z)<range)return true;
+    return false;
+  }
+  function seaView(){
+    if(!shared)return null;
+    const r=seaRef||P;
+    return {x:r.x,y:r.y+1.6,z:r.z,drift:seaRef?.wild?.drift||0,limit:sharedLimit};
+  }
   const block=(x,y,z)=>{
     x=Math.floor(x);y=Math.floor(y);z=Math.floor(z);
     const c=chunks.get(ckey(x>>4,z>>4));
@@ -6830,12 +6933,12 @@ const islandLife=(()=>{
       a=['angler','jelly','shoal'].includes(kind)?{group:SEAV.sample(kind),wild:{},kind}:{...wildModel(kind),kind};
       scene.add(a.group);
     }
-    Object.assign(a,{x,y,z,seed,support,dx,dz,hide:0,called:false,age:0,angle:0,swayX:0,swayZ:0});
+    Object.assign(a,{x,y,z,seed,support,dx,dz,hide:0,called:false,age:0,angle:0,swayX:0,swayZ:0,owner:null,stale:false,drift:0});
     a.group.visible=false;live.push(a);return a;
   }
   // Prefer a requested animal to automatic scenery, within the same mobile budget.
   function summon(kind,x,y,z,angle){
-    const max=budget();
+    const max=shared?Math.min(sharedLimit,budget()):budget();
     if(!max||!cap[kind])return false;
     const full=live.filter(a=>a.kind===kind).length>=cap[kind];
     if(full||live.length>=max){
@@ -6847,7 +6950,7 @@ const islandLife=(()=>{
     const radius=kind==='whale'?12:kind==='manta'?4:0;
     const support=commandSwimmer(kind)?null:block(x,y-1,z);
     const a=acquire(kind,x-radius*Math.cos(angle),y,z-radius*Math.sin(angle),0,support,1,0);
-    a.called=true;a.angle=angle;
+    a.called=true;a.angle=angle;sendAt=0;
     pose(a,0,0,P.x,P.y,P.z);
     if(!a.group.visible){retire(live.indexOf(a));return false;}
     return true;
@@ -6898,10 +7001,10 @@ const islandLife=(()=>{
     }
   }
   function pose(a,time,dt,X,Y,Z){
-    const {kind:k,x,y,z,dx,dz,seed,angle,group:g,wild:j}=a,t=a.called?(a.age+=dt):time+seed*93,s=Math.sin,c=Math.cos,pi=Math.PI;
+    const {kind:k,x,y,z,dx,dz,seed,angle,group:g,wild:j}=a,t=a.called?(a.age+=dt):(time+a.drift+86400)%86400+seed*93,s=Math.sin,c=Math.cos,pi=Math.PI;
     let u=x,v=y,w=z,yaw=seed*6.28,flap=0,roll=0,pitch=0;
     if(k==='crab'){
-      a.hide+=((Math.hypot(X-x,Y-y,Z-z)<2.6?1:0)-a.hide)*Math.min(1,dt*5);
+      a.hide+=((Math.hypot(X-x,Y-y,Z-z)<2.6||closePlayer(x,y,z,2.6)?1:0)-a.hide)*Math.min(1,dt*5);
       const q=Math.max(-1,Math.min(1,s(t*1.53)*2.6));
       u+=dx*(.5+q*.44);v-=a.hide*.43;yaw=dx>0?0:pi;
       j.claws[0].rotation.x=.23*s(t*6);j.claws[1].rotation.x=.22*s(t*6+2);
@@ -6949,19 +7052,21 @@ const islandLife=(()=>{
   }
   function update(dt){
     const {x,y,z}=camera.position;
-    limit=budget();
+    limit=shared?Math.min(sharedLimit,budget()):budget();
+    if(!limit){leader=seaRef=null;shared=false;checkAt=0;}
+    else if(REM.size||leader||shared||live.some(a=>a.owner))reconcile();
     for(let i=live.length-1;i>=0;i--){
       const a=live[i],r=a.kind==='whale'?58:a.kind==='gull'?49:32;
-      if(i>=limit||Math.hypot(a.x-x,a.y-y,a.z-z)>r||
+      if(i>=limit||Math.hypot(a.x-x,a.y-y,a.z-z)>(a.owner?72:r)||
          a.support!==null&&block(a.x,Math.ceil(a.y)-1,a.z)!==a.support||
          a.kind==='frog'&&!a.called&&block(a.x+a.dx,Math.floor(a.y),a.z+a.dz)!==LILY)retire(i);
     }
     if(!limit)return;
-    if(live.length<limit&&y>=SEA-38&&(wait-=dt)<=0){wait=saver?.16:.068;survey(x,y,z);}
+    if(!leader&&live.length<limit&&y>=SEA-38&&(wait-=dt)<=0){wait=saver?.16:.068;survey(x,y,z);}
     const t=furnNow()%86400;
     for(const a of live)pose(a,t,dt,x,y,z);
   }
-  return {update,live,block,summon};
+  return {update,live,block,summon,write,read,seaView,closePlayer};
 })();
 const ISLAND_MOBS=['duck','deer','goat','monkey','elephant','giraffe'];
 const MOBHP={duck:5,deer:12,goat:12,monkey:9,elephant:48,giraffe:28,hghast:20,breeze:30,parrot:6,panda:20,warden:250,bee:10,cat:10,fox:10,rabbit:3,piglin:16,zpig:20,hoglin:40,strider:20,slime:4,witch:26,pillager:24,vindic:24,evoker:24,ravager:90,wskel:20,magma:4,ghast:10,fish:3,tuna:10,grouper:16,swordf:20,shark:36,dolphin:10,turtle:20,squid:10,guardian:30,shulker:30,sheep:8,pig:10,cow:10,chicken:4,enderman:40,blaze:20,zombie:20,creeper:20,skeleton:20,spider:16,cspider:12,wither:150,wolf:8,horse:22,villager:20,golem:100};
@@ -13657,7 +13762,7 @@ function spawnCommand(parts){
     return true;
   }
   let fallback=null;
-  for(let d=min+1;d<=min+9;d+=2)for(const offset of [0,-.16,.16,-.32,.32,-.5,.5,-.08,.08]){
+  for(let d=min+(k==='angler'||k==='shoal'?4:1);d<=min+9;d+=2)for(const offset of [0,-.16,.16,-.32,.32,-.5,.5,-.08,.08]){
     const a=yaw+offset,x=Math.floor(P.x-d*Math.sin(a))+.5,z=Math.floor(P.z-d*Math.cos(a))+.5;
     let y;
     if(swimming){
@@ -14064,7 +14169,7 @@ const SEAV=(()=>{
   // sunbeams
   const rcv=document.createElement('canvas');rcv.width=16;rcv.height=64;{const g=rcv.getContext('2d');for(let y=0;y<64;y++)for(let x=0;x<16;x++){g.fillStyle='rgba(255,255,255,'+(Math.sin((x+0.5)/16*Math.PI)**1.6*Math.pow(1-y/64,1.3)*Math.min(1,y/5)).toFixed(3)+')';g.fillRect(x,y,1,1);}}
   const rayG=new THREE.PlaneGeometry(1,1);rayG.translate(0,-0.5,0);const RN=isTouch?5:12,rays=[];for(let i=0;i<RN;i++){const m=new THREE.Mesh(rayG,new THREE.MeshBasicMaterial({map:new THREE.CanvasTexture(rcv),transparent:true,opacity:0,depthWrite:false,blending:THREE.AdditiveBlending,side:THREE.DoubleSide,fog:false}));m.renderOrder=5;grp.add(m);rays.push(m);}
-  const now=()=>furnNow()%86400,cells=(R,S,f)=>{const X=Math.floor(camera.position.x/S),Z=Math.floor(camera.position.z/S),n=Math.ceil(R/S);for(let a=-n;a<=n;a++)for(let b=-n;b<=n;b++)f(X+a,Z+b);};
+  const cells=(cx,cz,R,S,f)=>{const X=Math.floor(cx/S),Z=Math.floor(cz/S),n=Math.ceil(R/S);for(let a=-n;a<=n;a++)for(let b=-n;b<=n;b++)f(X+a,Z+b);};
   const flee=new Map();let known=new Map(),sparks=0;
   // Check newly visible schools once, not every fish on every frame. Let swimmers
   // approach a school they have already seen. A different depth is a new school.
@@ -14078,28 +14183,36 @@ const SEAV=(()=>{
   let hx=1e9,hz=0;const here=(x,z)=>{const a=x>>4,c=z>>4;if(a===hx&&c===hz)return true;if(!chunks.has(ckey(a,c)))return false;hx=a;hz=c;return true;}; // land that is still on its way is not built for the sake of a fish
   const clear=(x,y,z)=>here(Math.floor(x),Math.floor(z))&&isSrc(getBlock(Math.floor(x),Math.floor(y),Math.floor(z)))&&!inBoat(x,y,z);
   function update(dt,dp,light){ // only while the eyes are under water, or behind the window of a submarine
-    frame++;worksWarm(camera.position.x,camera.position.z);hx=1e9;grp.visible=true;const t=now(),cx=camera.position.x,cy=camera.position.y,cz=camera.position.z,seen=scene.fog.far+4,day=Math.max(0.12,light),deepC=0.12+0.88*Math.exp(-dp/24);
+    frame++;worksWarm(camera.position.x,camera.position.z);hx=1e9;grp.visible=true;
+    const {x:cx,y:cy,z:cz}=camera.position,seen=scene.fog.far+4,day=Math.max(0.12,light),deepC=0.12+0.88*Math.exp(-dp/24);
+    // Choose the same deterministic cells and depth layer for nearby divers.
+    // Bubbles, lighting and other view effects still follow the local camera.
+    const view=islandLife.seaView(),t=(furnNow()+(view?.drift||0)+86400)%86400;
+    {
+    const {x:cx,y:cy,z:cz}=view||camera.position,seen=view?56:scene.fog.far+4;
+    const fishMax=view?.limit<=6?160:FN,jellyMax=view?.limit<=6?8:JN;
     // ---- schools ----
-    let n=0;cells(Math.min(64,seen),34,(gx,gz)=>{
-      const o=hash2(gx*31+5,gz*37-2);if(o>0.72||n>=FN)return;const p=place(gx,gz,34,1);if(!p||p.h<SEA-78&&o>0.38)return;const mid=p.h<SEA-120&&o>0.16;
+    let n=0;cells(cx,cz,Math.min(64,seen),34,(gx,gz)=>{
+      const o=hash2(gx*31+5,gz*37-2);if(o>0.72||n>=fishMax)return;const p=place(gx,gz,34,1);if(!p||p.h<SEA-78&&o>0.38)return;const mid=p.h<SEA-120&&o>0.16;
       const N=8+(hash2(gx,gz*3)*16|0),sp=0.10+hash2(gx*3,gz)*0.1,w=t*sp+o*40,R=6+o*9,mx=p.x+Math.cos(w)*R,mz=p.z+Math.sin(w*0.83+1)*R,my=(mid?level(p.h+20+o*90,70,cy,SEA-14):p.h+3+o*6)+Math.sin(w*1.7)*1.5,big=0.75+hash2(gx*9,gz*9)*1.1;if(my>SEA-1.5||Math.hypot(mx-cx,my-cy,mz-cz)>seen||!enter(p,mx,my,mz,20))return;
-      const dx=-Math.sin(w)*R*sp,dz=Math.cos(w*0.83+1)*R*sp*0.83,yw=Math.atan2(-dx,-dz),k=gx+','+gz;let f=flee.get(k)||0;const near2=Math.hypot(mx-P.x,my-P.y-1,mz-P.z);f=Math.max(0,Math.min(1,f+dt*(near2<5?1.6:-0.35)));flee.set(k,f);
+      const dx=-Math.sin(w)*R*sp,dz=Math.cos(w*0.83+1)*R*sp*0.83,yw=Math.atan2(-dx,-dz),k=gx+','+gz;let f=flee.get(k)||0;const near2=Math.hypot(mx-P.x,my-P.y-1,mz-P.z);f=Math.max(0,Math.min(1,f+dt*(near2<5||islandLife.closePlayer(mx,my-1,mz,5)?1.6:-0.35)));flee.set(k,f);
       const c=p.h<SEA-60?FCOL[4]:FCOL[(hash2(gx*5,gz*11)*(p.q===1?5:6))|0];
-      for(let i=0;i<N&&n<FN;i++){const a=i*2.4,r=Math.sqrt(i)*0.62*(1+f*2.6),x=mx+Math.cos(a)*r+Math.sin(t*1.3+i)*0.12,y=my+Math.sin(i*1.9)*0.8*(1+f)+Math.sin(t*0.9+i*2)*0.1,z=mz+Math.sin(a)*r;if(!clear(x,y,z))continue;
+      for(let i=0;i<N&&n<fishMax;i++){const a=i*2.4,r=Math.sqrt(i)*0.62*(1+f*2.6),x=mx+Math.cos(a)*r+Math.sin(t*1.3+i)*0.12,y=my+Math.sin(i*1.9)*0.8*(1+f)+Math.sin(t*0.9+i*2)*0.1,z=mz+Math.sin(a)*r;if(!clear(x,y,z))continue;
         E.set(0,yw+Math.sin(t*(9+f*8)+i*1.7)*0.16+(f>0?f*Math.sin(i*2.1):0),0);M.compose(V.set(x,y,z),Q.setFromEuler(E),SC.setScalar(big*(0.8+(i%4)*0.12)));fish.setMatrixAt(n,M);const s=Math.max(day*deepC,p.h<SEA-60?0.5:0.1)*(0.85+(i%3)*0.1);fish.setColorAt(n,C.setRGB(c[0]*s,c[1]*s,c[2]*s));n++;}
     });
     fish.count=n;fish.instanceMatrix.needsUpdate=true;fish.instanceColor.needsUpdate=true;
     // ---- jellyfish ----
-    n=0;cells(Math.min(72,seen),30,(gx,gz)=>{
-      if(n>=JN)return;const o=hash2(gx*43-7,gz*29+3);if(o>0.4)return;const p=place(gx,gz,30,2);if(!p||p.h>SEA-26)return;const deep=SEA-p.h,s0=hash2(gx*3,gz*7),big=0.5+s0*s0*3.2*Math.min(1,deep/80),ph=t*(1.5/(0.6+big*0.5))+o*50,pul=Math.sin(ph);
+    n=0;cells(cx,cz,Math.min(72,seen),30,(gx,gz)=>{
+      if(n>=jellyMax)return;const o=hash2(gx*43-7,gz*29+3);if(o>0.4)return;const p=place(gx,gz,30,2);if(!p||p.h>SEA-26)return;const deep=SEA-p.h,s0=hash2(gx*3,gz*7),big=0.5+s0*s0*3.2*Math.min(1,deep/80),ph=t*(1.5/(0.6+big*0.5))+o*50,pul=Math.sin(ph);
       const y=level(p.h+7+s0*Math.min(deep-22,68),68,cy,SEA-15)+Math.sin(t*0.05+o*30)*4,x=p.x+Math.sin(t*0.021+o*70)*9,z=p.z+Math.cos(t*0.017+o*50)*9;if(y>SEA-8||Math.hypot(x-cx,y-cy,z-cz)>seen||!clear(x,y,z)||!enter(p,x,y,z,16))return;
       const m=jelly[n++],c=JCOL[(o*50|0)%5],g=0.45+0.3*Math.max(0,pul)+0.25*Math.min(1,(SEA-y)/60);m.visible=true;m.position.set(x,y+pul*0.12*big,z);m.rotation.set(Math.sin(t*0.13+o*9)*0.22,t*0.05+o*9,Math.cos(t*0.11+o*7)*0.22);m.scale.set(big*(1-pul*0.13),big*(1+pul*0.16),big*(1-pul*0.13));m.material.color.setRGB(c[0]*g,c[1]*g,c[2]*g);
     });for(;n<JN;n++)jelly[n].visible=false;
     // ---- anglerfish ----
-    n=0;if(dp>45)cells(Math.min(60,seen),62,(gx,gz)=>{
+    n=0;if((view?SEA-cy:dp)>45)cells(cx,cz,Math.min(60,seen),62,(gx,gz)=>{
       if(n>=angs.length)return;const o=hash2(gx*53+1,gz*59-3);if(o>0.62)return;const p=place(gx,gz,62,3);if(!p||p.h>SEA-74)return;const w=t*0.06+o*60,x=p.x+Math.cos(w)*9,z=p.z+Math.sin(w)*9,y=p.h+4+o*9+Math.sin(w*3)*1.4;if(!clear(x,y,z)||Math.hypot(x-cx,y-cy,z-cz)>seen||!enter(p,x,y,z,16))return;
       const m=angs[n++];m.visible=true;m.position.set(x,y,z);m.rotation.set(0,Math.atan2(Math.sin(w),-Math.cos(w)),0);m.scale.setScalar(0.8+o*0.9);m.children[1].scale.setScalar(1.3+0.5*Math.sin(t*1.9+o*20));
     });for(;n<angs.length;n++)angs[n].visible=false;
+    }
     // ---- snow and sparks ----
     const B=dp>30?22:15,mv=Math.min(1,Math.hypot(P.vx,P.vy,P.vz)/3),dark=Math.min(1,Math.max(0,(dp-28)/35)),pale=0.22*day*deepC+0.10;sparks=0;
     for(let i=0;i<SN;i++){const j=i*4,live=i%5===0,wx=sr[j]*B*2+Math.sin(t*0.2+i)*0.5,wy=sr[j+1]*B*2-t*(0.12+(i%7)*0.03),wz=sr[j+2]*B*2+Math.cos(t*0.17+i)*0.5;
@@ -14556,7 +14669,7 @@ function onPlayer(id,m){
   r.v=!(m.f&4)&&Array.isArray(m.g)&&m.g.length===3&&fin(...m.g)?m.g.map(v=>Math.max(-45,Math.min(45,v))):null;
   r.lag=((m.l>0?Math.min(1000,m.l):NET.lag)+Math.min(1000,NET.lag))/2000; // half my way to the broker and back, half theirs
   if(r.dim!==m.d||Math.hypot(m.x-r.x,m.y-r.y,m.z-r.z)>10+(r.v?Math.hypot(...r.v)*0.6:0)){r.x=m.x;r.y=m.y;r.z=m.z;}
-  if(r.dim!==m.d)clearGhosts(r);
+  if(r.dim!==m.d){clearGhosts(r);r.wild=null;}
   r.dim=m.d;r.tx=m.x;r.ty=m.y;r.tz=m.z;r.tyaw=m.w;r.tpitch=m.p;
   r.active=!!(m.f&1);r.dead=!!(m.f&2);r.sit=!!(m.f&4);r.ground=!!(m.f&8);r.glide=!!(m.f&16);r.won=!!(m.f&32);r.guard=!!(m.f&64);r.surv=!!(m.f&128);r.swim=!!(m.f&256);r.bait=!!(m.f&512);r.h=r.swim?SWH:PH;planAhead(r);
   r.flag=Array.isArray(m.k)&&fin(m.k[0],m.k[1])&&Math.abs(m.k[0])<1e7&&Math.abs(m.k[1])<1e7?{x:m.k[0],z:m.k[1]}:null;
@@ -14654,6 +14767,7 @@ function onEnts(id,m){
   const r=REM.get(id);
   if(!r||!Array.isArray(m.l))return;
   if(m.d!==DIM||r.dim!==DIM){clearGhosts(r);return;}
+  if(m.w)islandLife.read(r,m.w);
   const keep=new Set();
   for(const e of m.l.slice(0,60)){
     if(!Array.isArray(e))continue;
@@ -14794,6 +14908,7 @@ function netSendEnts(){
     for(const f of FALLERS)add(f,'b'+f.t,f.x,f.y,f.z,0,0);
   }
   const m={d:DIM,l};
+  if(seen)islandLife.write(m);
   if(DRAGON&&DIM===2&&endLeader()===MYID){
     const D=DRAGON;let c=0;for(const k of CRYSTALS)c|=1<<k.i;
     m.dr={x:q(D.x),y:q(D.y),z:q(D.z),w:q(D.yaw),h:D.hp,p:D.phase,t:q(D.t),a:q(D.ang),c};

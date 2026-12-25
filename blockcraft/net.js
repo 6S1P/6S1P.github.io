@@ -370,7 +370,12 @@ async function createNet(o){
     }
     if(!next.p&&!next.m&&!next.v&&!next.t)return;
     next.n=++frameN;each('f/'+o.id,enc.encode(JSON.stringify(next)));sentAt.set(frameN,performance.now());if(sentAt.size>40)sentAt.delete(sentAt.keys().next().value);
-    if(spareOn)sp={...sp,...next,t:{...(sp&&sp.t),...next.t}};
+    if(spareOn){
+      // The slower relay coalesces frames. Keep the latest infrequent wildlife update.
+      const wild=sp?.m?.w;
+      sp={...sp,...next,t:{...(sp&&sp.t),...next.t}};
+      if(wild&&sp.m&&!sp.m.w&&sp.m.d===0)sp.m.w=wild;
+    }
     next={};
   }
   async function sendSpare(){ // once a second, while I cannot reach the broker or somebody else cannot
