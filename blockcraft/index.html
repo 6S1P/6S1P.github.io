@@ -93,6 +93,7 @@ window.PX=(()=>{
     pick:'...######..../.....#####.../........###../.......++###./......++..##./.....++...###/....++.....##/...++......##/..++.......##/.++........##/++........../+...........'},
     turn=s=>{const r=s.split('/');return [...r[0]].map((_,x)=>r.map(l=>l[x]).reverse().join('')).join('/');};
   const more={rain:'....####..../..########../.##########./############/.##########./............/..#...#...#./.#...#...#../............/...#...#..../..#...#.....',bolt:'....#####/...#####./...####../..####.../..######./.#######./....###../...###.../...##..../..##...../..#......',eye:'....######..../..##########../.####....####./###...##...###/###..####..###/###...##...###/.####....####./..##########../....######....'};
+  more.chair='##........./##........./##........./##........./##........./###########/###########/##.......##/##.......##/##.......##/##.......##';
   more.torp='.......#####/......######/.....#######/....########/...########./..########../##.#####.../######...../.####....../.#.##.......';
   const disc=(n,hole)=>{let s=[];for(let y=0;y<n;y++){let l='';for(let x=0;x<n;x++){const d=Math.hypot(x+0.5-n/2,y+0.5-n/2);l+=d>n/2-0.1?'.':d>hole?'#':'+';}s.push(l);}return s.join('/');};
   A.down=A.up.split('/').reverse().join('/');A.sneak=A.down+'/............/############/############';A.dive=A.fly.split('/').reverse().join('/');
@@ -289,7 +290,7 @@ kbd{background:#31353d;border:1px solid #14161a;border-bottom:3px solid #101216;
 #dig{position:absolute;display:none;width:104px;height:104px;margin:-52px 0 0 -52px;border-radius:50%;pointer-events:none;background:conic-gradient(#fff calc(var(--k,0)*1turn),rgba(0,0,0,.38) 0);-webkit-mask:radial-gradient(closest-side,transparent 82%,#000 84%);mask:radial-gradient(closest-side,transparent 82%,#000 84%)}
 kbd .px{max-width:1.1em}.touchy #settings .panel{max-height:calc(100vh - 14px);overflow-y:auto;margin:7px;padding:10px 24px 12px}.touchy #settings .sub{margin-bottom:4px}.touchy #settings .setrow{margin:2px 0}
 .modicon .px{width:44px;height:auto}.arrow .px{height:20px;vertical-align:middle}
-#cmdgo,#cmdx,#quick{display:none}.crow{margin:0}
+#cmdup,#cmdgo,#cmdx,#quick{display:none}.crow{margin:0}
 .touchy #hud{left:calc(12px + var(--sl));top:calc(8px + var(--st))}.touchy #players{left:calc(12px + var(--sl))}.touchy #chat{left:calc(12px + var(--sl));top:25%;max-width:min(46vw,380px);font-size:12px}
 .touchy #hotbar{bottom:calc(8px + var(--sb)*.6)}.touchy .slot .num{display:none}
 .touchy #hearts,.touchy #food{bottom:calc(68px + var(--sb)*.6)}.touchy #armor,.touchy #airRow{bottom:calc(86px + var(--sb)*.6)}.touchy #xp{bottom:calc(58px + var(--sb)*.6)}.touchy #lvl{bottom:calc(65px + var(--sb)*.6)}
@@ -300,9 +301,11 @@ kbd .px{max-width:1.1em}.touchy #settings .panel{max-height:calc(100vh - 14px);o
 .touchy #quick{display:block;max-height:calc(100vh - 66px - var(--kb,0px));overflow-y:auto;padding:8px 10px 8px calc(12px + var(--sl));background:rgba(8,10,16,.6)}.touchy .says #quick,.touchy .says.says #quick{display:none}
 .qrow{display:flex;flex-wrap:wrap;gap:7px;align-items:center;margin:0 0 7px}.qrow>span{width:58px;color:#9aa0ab;font-size:12px;letter-spacing:1px}.qb{display:flex;align-items:center;gap:8px;background:#31353d;border:2px solid #000;box-shadow:inset 0 2px 0 #565b66;color:#fff;font-weight:bold;font-size:14px;padding:8px 12px;cursor:pointer}.qb .px{width:20px;height:20px}.qb:active{background:#4c8c2e}
 .touchy #signed,.touchy #bookP,.touchy.typing #overlay{right:var(--kr,0px);bottom:var(--kb,0px)}
+.touchy #cmdup{display:block;flex:0 0 46px;min-height:44px;background:#364860;color:white;border:0;border-left:1px solid #77899d;font:bold 26px/1 sans-serif;cursor:pointer;touch-action:manipulation}
+.touchy #cmdup:active{background:#55759a}
 .touchy #cmdgo{display:block;background:#7ec850;color:#10180a;font-weight:bold;font-size:14px;padding:12px 18px;cursor:pointer}
 .touchy #signed,.touchy #bookP{align-items:flex-start;padding-top:calc(6px + var(--st))}
-.touchy .lbtn,.touchy #setBtn,.touchy #setBtn2,.touchy #musBtn,.touchy #modeBtn,.touchy #calmBtn,.touchy #batBtn,.touchy #helpBtn,.touchy #lookBtn{padding:11px 15px}
+.touchy .lbtn,.touchy #setBtn,.touchy #setBtn2,.touchy #musBtn,.touchy #modeBtn,.touchy #calmBtn,.touchy #batBtn,.touchy #dirBtn,.touchy #helpBtn,.touchy #lookBtn{padding:11px 15px}
 .touchy .setrow input[type=range]{height:34px;touch-action:none}
 .touchy #recipes,.touchy .plist,.touchy #gbox,.touchy .panel,.touchy #inv{touch-action:pan-y}
 .touchy #tip{max-width:60vw;white-space:normal}
@@ -338,9 +341,10 @@ kbd .px{max-width:1.1em}.touchy #settings .panel{max-height:calc(100vh - 14px);o
 #bossbar span{position:absolute;top:-19px;left:50%;transform:translateX(-50%);color:#e8a8f0;font-size:12px;font-weight:bold;text-shadow:1px 1px 0 #000;white-space:nowrap}
 #death,#winP{position:absolute;inset:0;display:none;align-items:center;justify-content:center;pointer-events:auto;cursor:pointer;background:rgba(60,4,4,.6)}
 #winP{background:rgba(8,10,20,.75)}
-#modeBtn,#calmBtn,#batBtn,#helpBtn,#keyBtn,#lookBtn{padding:6px 14px;background:#31353d;border:1px solid #14161a;border-bottom:3px solid #101216;border-radius:4px;color:#cfd3da;font-size:13px;cursor:pointer;display:inline-block}
-#modeBtn:hover,#calmBtn:hover,#batBtn:hover,#helpBtn:hover,#keyBtn:hover,#lookBtn:hover{background:#3c414b}
-#modeBtn b,#calmBtn b,#batBtn b{color:#7ec850}.qb.on{border-color:#7ec850}.lbtnrow{display:flex;flex-wrap:wrap;gap:8px;justify-content:center;margin:12px 0}
+#modeBtn,#calmBtn,#batBtn,#helpBtn,#keyBtn,#lookBtn,#dirBtn{padding:6px 14px;background:#31353d;border:1px solid #14161a;border-bottom:3px solid #101216;border-radius:4px;color:#cfd3da;font-size:13px;cursor:pointer;display:inline-block}
+#modeBtn:hover,#calmBtn:hover,#batBtn:hover,#dirBtn:hover,#helpBtn:hover,#keyBtn:hover,#lookBtn:hover{background:#3c414b}
+#modeBtn b,#calmBtn b,#batBtn b,#dirBtn b{color:#7ec850}
+#dirRow{display:flex;align-items:center;gap:10px;max-width:440px;margin:10px auto;text-align:left;font-size:11px;line-height:1.35;color:#a9aeb8}#dirBtn{flex:none}.qb.on{border-color:#7ec850}.lbtnrow{display:flex;flex-wrap:wrap;gap:8px;justify-content:center;margin:12px 0}
 #overlay .panel{width:min(360px,84vw);box-sizing:border-box;cursor:default}
 #nameRow{margin:18px 0 14px;text-align:left}#nameRow label{display:block;font-size:12px;color:#9aa0ab;margin:0 0 6px;letter-spacing:1px}
 #nameIn{width:100%;box-sizing:border-box;font:bold 20px inherit;font-family:inherit;padding:10px 12px;background:#0e1014;color:#fff;border:3px solid #000;box-shadow:inset 0 0 0 2px #3a3f4a;border-radius:0;outline:none;user-select:text;-webkit-user-select:text}
@@ -526,6 +530,7 @@ kbd .px{max-width:1.1em}.touchy #settings .panel{max-height:calc(100vh - 14px);o
       <div class="setrow"><div>Far land</div><input id="fogRange" type="range" min="0" max="6" step="1"><div class="setval" id="fogVal"></div></div>
       <div class="setrow"><div>Mouse sensitivity</div><input id="sensRange" type="range" min="4" max="30" step="1"><div class="setval" id="sensVal"></div></div>
       <div class="lbtnrow"><div id="musBtn">MUSIC: <b>ON</b></div> <div id="modeBtn">MODE: <b>CREATIVE</b> <i data-px="swap"></i></div> <div id="lookBtn"><i data-px="man"></i> YOUR LOOK</div> <div id="calmBtn">MONSTERS: <b>ON</b></div> <div id="batBtn">BATTERY SAVER: <b>OFF</b></div> <div id="helpBtn">CONTROLS</div> <div id="keyBtn">KEYS</div></div>
+      <div id="dirRow"><div id="dirBtn">DIRECT LINKS: <b>OFF</b></div><span>Friends move with less delay. Players in this world who also have it on can then see your internet address.</span></div>
       <div id="setBtn2"><i data-px="x"></i> CLOSE</div>
   </div></div>
   <div id="helpP"><div class="panel">
@@ -582,7 +587,7 @@ kbd .px{max-width:1.1em}.touchy #settings .panel{max-height:calc(100vh - 14px);o
   <div id="goalP"><div class="gbox" id="gbox"></div></div>
   <div id="signed"><div class="board"><input maxlength="15"><input maxlength="15"><input maxlength="15"><input maxlength="15"><div class="shint">Enter: next line, on the last line: done</div><div id="signOk">DONE</div></div></div>
   <div id="bookP"><div class="page"><div id="bookN"></div><textarea id="bookIn" maxlength="210" spellcheck="false"></textarea><div class="prow"><div id="bookL"><i data-px="back"></i></div><div id="bookOk">DONE</div><div id="bookR"><i data-px="play"></i></div></div></div></div>
-  <div id="cmdbar"><div id="cmdhint"></div><form class="crow" id="cmdform" action="#"><input id="cmdinput" type="text" autocomplete="off" autocapitalize="off" enterkeyhint="send" spellcheck="false"><div id="cmdgo">SEND</div><div id="cmdx"><i data-px="x"></i></div></form><div id="quick"></div></div>
+  <div id="cmdbar"><div id="cmdhint"></div><form class="crow" id="cmdform" action="#"><input id="cmdinput" type="text" autocomplete="off" autocapitalize="off" enterkeyhint="send" spellcheck="false"><button type="button" id="cmdup" aria-label="Previous command or message" title="Previous command or message">&#8593;</button><div id="cmdgo">SEND</div><div id="cmdx"><i data-px="x"></i></div></form><div id="quick"></div></div>
   <div id="err"></div>
   <div id="overlay">
     <div class="panel">
@@ -598,9 +603,15 @@ kbd .px{max-width:1.1em}.touchy #settings .panel{max-height:calc(100vh - 14px);o
 <script>
 // Loads the game. github.io is very slow on some networks, so the same files are also fetched from faster mirrors.
 // tools/stamp.mjs fills in COMMIT and HASH when publishing; a file whose hash differs is refused, wherever it came from.
-const COMMIT='c23a7e2e19e7ba27459382d935d460d692433974',HASH={"three.min.js":"sha384-CI3ELBVUz9XQO+97x6nwMDPosPR5XvsxW2ua7N1Xeygeh1IxtgqtCkGfQY9WWdHu","net.js":"sha384-hYyRaLu6WXVI29sKOpBvW19PU1gcsEaW9lheKc6SBTJBkOseSrPXGxw1dIZZ0YYr","submarine.js":"sha384-F3xUGKX8M7HxdU4ijX+7Wso5fmiHdIZjvTPDnLdeDMBk3nNS3nCqnqcxB/5k6KQ7","rides.js":"sha384-1L19FvO4rqTBfk/W3Ldmz1WjElyzijPGN44AWiK/8p1Caq54gZZOrYqDCkQptO2T","game.js":"sha384-BC11V+YJKg549HDfrgWvUP45To8pIJFgTiA/Z1QPoajjn6K/0iu9ST040HOQ6P42","secp256k1.js":"sha384-tvICOhOIwMzsjBtbBp9oQkfROFau+vOfOHddfDpm2+45gbv696xEnfdsNhnFGjoD"},BUILT=1798186322734;
-const SIZE={"three.min.js":603445,"net.js":28330,"submarine.js":186533,"rides.js":11515,"game.js":1134995,"secp256k1.js":61858}; // bytes of every file, for the percentage
+const COMMIT='a45ba7972bb0c5d1cf6c84c4d845df13df4c064d',HASH={"three.min.js":"sha384-CI3ELBVUz9XQO+97x6nwMDPosPR5XvsxW2ua7N1Xeygeh1IxtgqtCkGfQY9WWdHu","net.js":"sha384-JpmG1KNN7hR6NQY7MZg5UkzysMfvlVF3i88qlmJEZEl46oJkvaS/DFm3Rj/jvCrF","submarine.js":"sha384-ivyFylU9i8DnlM1bQPNllNJ8DSI0dJosat7zReHyGXOQx5eD8ZRY+DpYPGR3kxfG","furniture.js":"sha384-AO6ZZciU3MhQTG5VJ1Gu3iaa/vclK6GlcBlbFcVTuP19O6r7b6bGozAtmC7gjl/8","rides.js":"sha384-Q0xSMRkQx5kgS5DPzPl85wfIa9/qv97mH31nNlh5wBdnbY2q23gOte7CORVQ2rc0","trees.js":"sha384-IFUQOs+vvFPiH+9D/P0aoVZOo8mgWBGRfMSOu7lKN/S2R9YQWBQoEit9aD99Wgfl","island.js":"sha384-3N8y/j9e0eN3uBSzpcG9TIC5dvQNmwC/t2AVArrX83N61L186gfU7ACnf8tOMIIS","island.txt":"sha384-NY8iXQN4wDfCWkHU6oCOpt7Som6DXMQWN5aVf+T8QcWBpUH/49TCCqjuQ2ssJwXJ","island-harbour.js":"sha384-oJeY+NwX3+k1mtudAP8etgtM7hglJgC140giYY2a8ELos+OeJzgHqoxrIKNUfhTY","battle.js":"sha384-VFfWAXYn6/9w+D1Yo6+dwdXe9s0kXLBZO1gqMPxFVwFQwVy/CKESMzpGXs2Tj3pO","game.js":"sha384-7uoeid3YuiQg2kHCAurHcWRGmYm5mmLauRAAXTaZpleBOdOF5ac+BemJkTehgZfq","secp256k1.js":"sha384-tvICOhOIwMzsjBtbBp9oQkfROFau+vOfOHddfDpm2+45gbv696xEnfdsNhnFGjoD"},BUILT=1798188656908;
+const SIZE={"three.min.js":603445,"net.js":44126,"submarine.js":190125,"furniture.js":6670,"rides.js":11585,"trees.js":24529,"island.js":19584,"island.txt":960716,"island-harbour.js":19686,"battle.js":8675,"game.js":1237537,"secp256k1.js":61858}; // bytes of every file, for the percentage
 (async()=>{
+  const room=(new URLSearchParams(location.search).get('room')||'').toLowerCase();
+  const isle=!room||/^(t-)?island/.test(room);
+  // Preserve the exact old generator and room ID for existing shared links.
+  if(COMMIT&&!isle&&!room.startsWith('t-')&&!/^battle-[a-z0-9]+$/.test(room)){
+    location.replace(new URL('./legacy/'+location.search+location.hash,location.href));return;
+  }
   if(document.documentElement.className==='shell'){
     const f=document.createElement('iframe'),u=new URL(location.href),probe=document.createElement('div');f.id='sideways';f.title='Blockcraft';f.allow='fullscreen; autoplay; screen-wake-lock';
     probe.style.cssText='display:block;visibility:hidden;position:fixed;padding:env(safe-area-inset-top,0px) env(safe-area-inset-right,0px) env(safe-area-inset-bottom,0px) env(safe-area-inset-left,0px)';
@@ -668,19 +679,36 @@ const SIZE={"three.min.js":603445,"net.js":28330,"submarine.js":186533,"rides.js
     if(!box)return;
     try{
       const [s,m]=await newest();
-      const hs=JSON.parse(m[2]);for(const f in hs)await get(f,m[1],hs[f]);
+      const hs=JSON.parse(m[2]);for(const f in hs)if((isle||!f.startsWith('island'))&&(window.BATTLE||f!=='battle.js'))await get(f,m[1],hs[f]);
       await box.put(HOME,new Response(s,{headers:{'content-type':'text/html; charset=utf-8'}}));
       const want=new Set([HOME,...Object.keys(hs).map(f=>nameOf(f,hs[f])),...Object.keys(HASH).map(f=>nameOf(f,HASH[f]))]);
       for(const q of await box.keys())if(!want.has(q.url))await box.delete(q);
       if(m[1]!==COMMIT&&!told){told=true;window.dispatchEvent(new CustomEvent('newversion',{detail:m[1]}));}
     }catch(e){}
   };
-  let done=0;const files=['three.min.js','net.js','submarine.js','rides.js','game.js'];
+  if(isle){
+    const note=document.createElement('div');note.style.cssText='color:#ffcf78;font:bold 14px monospace;margin:6px 0';
+    note.textContent='ISLAND ALPHA  /  Separate save';
+    if(COMMIT&&!room){
+      const old=document.createElement('a');old.href='./legacy/';old.target='_top';old.textContent='Old world';
+      old.style.cssText='display:inline-block;color:#fff;padding:9px 12px;text-decoration:underline;pointer-events:auto';
+      old.addEventListener('click',e=>e.stopPropagation());note.append(old);
+    }
+    document.querySelector('#overlay h1').after(note);
+  }
+  if(/^(t-)?battle-[a-z0-9]+$/.test(room)){
+    try{const b=JSON.parse(sessionStorage.getItem('battle.'+room));
+      if(b&&b.room===room&&/^(t-)?island[a-z0-9-]*$/.test(b.home)&&b.until>Date.now())window.BATTLE=b;
+    }catch{}
+    if(!window.BATTLE){say('Enter Sub Battle through the harbour captain.');return;}
+  }
+  let done=0;const files=['three.min.js','net.js','submarine.js','furniture.js','rides.js','trees.js','game.js'];if(isle)files.splice(6,0,'island.txt','island.js','island-harbour.js');if(window.BATTLE)files.splice(6,0,'battle.js');
   const got={},all=files.reduce((n,f)=>n+(SIZE[f]||0),0),tell=()=>{if(done<files.length)say('downloading '+done+'/'+files.length+(all?', '+Math.min(99,Math.floor(100*files.reduce((n,f)=>n+Math.min(got[f]||0,SIZE[f]),0)/all))+'%':''));};
   tell();const parts=files.map(f=>get(f,COMMIT,HASH[f],n=>{got[f]=n;tell();},false).then(s=>{got[f]=SIZE[f]||0;done++;tell();return s;}));
   window.SECP_URL=get('secp256k1.js',COMMIT,HASH['secp256k1.js'],null,false).then(s=>URL.createObjectURL(new Blob([s],{type:'text/javascript'})),()=>new URL('secp256k1.js',document.baseURI).href);
   try{
     const src=await Promise.all(parts);
+    if(isle){const i=files.indexOf('island.txt'),z=Uint8Array.from(atob(src[i].trim()),c=>c.charCodeAt(0));window.ISLEBIN=await new Response(new Blob([z]).stream().pipeThrough(new DecompressionStream('deflate-raw'))).arrayBuffer();files.splice(i,1);src.splice(i,1);}
     src.forEach((s,i)=>{const e=document.createElement('script');e.textContent=s+'\n//# sourceURL='+files[i];document.body.appendChild(e);});
     if(box){
       if(navigator.serviceWorker)navigator.serviceWorker.register('sw.js').catch(()=>0);
