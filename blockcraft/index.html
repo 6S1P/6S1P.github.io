@@ -538,8 +538,8 @@ kbd .px{max-width:1.1em}.touchy #settings .panel{max-height:calc(100vh - 14px);o
 <script>
 // Loads the game. github.io is very slow on some networks, so the same files are also fetched from faster mirrors.
 // tools/stamp.mjs fills in COMMIT and HASH when publishing; a file whose hash differs is refused, wherever it came from.
-const COMMIT='f8ceac49ed934521b5d962ebdad2a26ad3caa6e2',HASH={"three.min.js":"sha384-CI3ELBVUz9XQO+97x6nwMDPosPR5XvsxW2ua7N1Xeygeh1IxtgqtCkGfQY9WWdHu","net.js":"sha384-EJ6V4aR2UlEWlTLdCrOPhzXyJ4FOPivfzteEj2SpKRQVqZMcn5TQfsFmcjCeCrvE","submarine.js":"sha384-n3inGBwRQCQKXIy+6HjUBfny6Jrw1P3tRTr3ii5rZmG8igrxfE9zpi99K3RU+BLe","game.js":"sha384-D+BGUkeATwdBug8DIfM/bw3gQlSg7ZNmXVYgqVE9oGDO+sf+8lHlE3DpQMmzTDdb","secp256k1.js":"sha384-tvICOhOIwMzsjBtbBp9oQkfROFau+vOfOHddfDpm2+45gbv696xEnfdsNhnFGjoD"},BUILT=1798179414343;
-const SIZE={"three.min.js":603445,"net.js":28147,"submarine.js":185842,"game.js":1082916,"secp256k1.js":61858}; // bytes of every file, for the percentage
+const COMMIT='83407942587601a4ba0e6c38f2eec97d939ad895',HASH={"three.min.js":"sha384-CI3ELBVUz9XQO+97x6nwMDPosPR5XvsxW2ua7N1Xeygeh1IxtgqtCkGfQY9WWdHu","net.js":"sha384-EJ6V4aR2UlEWlTLdCrOPhzXyJ4FOPivfzteEj2SpKRQVqZMcn5TQfsFmcjCeCrvE","submarine.js":"sha384-F3xUGKX8M7HxdU4ijX+7Wso5fmiHdIZjvTPDnLdeDMBk3nNS3nCqnqcxB/5k6KQ7","rides.js":"sha384-1L19FvO4rqTBfk/W3Ldmz1WjElyzijPGN44AWiK/8p1Caq54gZZOrYqDCkQptO2T","game.js":"sha384-6BhNkOGJRT6lp0jkbKX4vxO1R40xx5r7BbPlipFtkuA0ZpJyYWf9oWPt2IiL17Dx","secp256k1.js":"sha384-tvICOhOIwMzsjBtbBp9oQkfROFau+vOfOHddfDpm2+45gbv696xEnfdsNhnFGjoD"},BUILT=1798179727418;
+const SIZE={"three.min.js":603445,"net.js":28147,"submarine.js":186533,"rides.js":11515,"game.js":1107404,"secp256k1.js":61858}; // bytes of every file, for the percentage
 (async()=>{
   if(document.documentElement.className==='shell'){
     const f=document.createElement('iframe'),u=new URL(location.href),probe=document.createElement('div');f.id='sideways';f.title='Blockcraft';f.allow='fullscreen; autoplay; screen-wake-lock';
@@ -615,7 +615,7 @@ const SIZE={"three.min.js":603445,"net.js":28147,"submarine.js":185842,"game.js"
       if(m[1]!==COMMIT&&!told){told=true;window.dispatchEvent(new CustomEvent('newversion',{detail:m[1]}));}
     }catch(e){}
   };
-  let done=0;const files=['three.min.js','net.js','submarine.js','game.js'];
+  let done=0;const files=['three.min.js','net.js','submarine.js','rides.js','game.js'];
   const got={},all=files.reduce((n,f)=>n+(SIZE[f]||0),0),tell=()=>{if(done<files.length)say('downloading '+done+'/'+files.length+(all?', '+Math.min(99,Math.floor(100*files.reduce((n,f)=>n+Math.min(got[f]||0,SIZE[f]),0)/all))+'%':''));};
   tell();const parts=files.map(f=>get(f,COMMIT,HASH[f],n=>{got[f]=n;tell();},false).then(s=>{got[f]=SIZE[f]||0;done++;tell();return s;}));
   window.SECP_URL=get('secp256k1.js',COMMIT,HASH['secp256k1.js'],null,false).then(s=>URL.createObjectURL(new Blob([s],{type:'text/javascript'})),()=>new URL('secp256k1.js',document.baseURI).href);
