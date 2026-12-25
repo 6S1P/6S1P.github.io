@@ -6080,8 +6080,8 @@ function dolphinsAt(a,d){
   const x=P.x+Math.cos(a)*d,z=P.z+Math.sin(a)*d,y=SEA-3;
   for(const [p,q] of [[0,0],[3,0],[-3,0],[0,3],[0,-3]]){const c=chunks.get(ckey(Math.floor(x+p)>>4,Math.floor(z+q)>>4));if(!c||!c.built||!wetAt(x+p,y,z+q)||!wetAt(x+p,y-5,z+q)||inBoat(x+p,y,z+q))return false;}
   let lead=null;const n=2+(Math.random()*3|0),yw=Math.random()*6.283;
-  for(let k=0;k<n;k++){const f=spawnMob('dolphin',x+(k%2)*1.8,y-(k>>1)*0.8,z+(k>>1)*2,0,k===2&&Math.random()<0.6);f.lead=lead;f.side=k&1?1:-1;f.rank=k;f.yaw=f.tyaw=yw;lead=lead||f;}
-  return true;
+  for(let k=0;k<n;k++){const f=spawnWild('dolphin',x+(k%2)*1.8,y-(k>>1)*0.8,z+(k>>1)*2,0,k===2&&Math.random()<0.6);if(!f)continue;f.lead=lead;f.side=k&1?1:-1;f.rank=k;f.yaw=f.tyaw=yw;lead=lead||f;}
+  return !!lead;
 }
 function dolSplash(m,dt){ // what one hears and sees of it, on every computer
   const wet=wetAt(m.x,m.y+0.4,m.z);
@@ -6178,9 +6178,9 @@ function spawnTurtles(){
   const land=Math.random()<0.4;
   for(let i=0;i<6;i++){
     const a=Math.random()*6.283,d=18+Math.random()*22,x=Math.floor(P.x+Math.cos(a)*d)+0.5,z=Math.floor(P.z+Math.sin(a)*d)+0.5,c=chunks.get(ckey(Math.floor(x)>>4,Math.floor(z)>>4));if(!c||!c.built)continue;
-    if(land){const s=sandNear(x,z,8);if(!s)continue;let w=false;for(let k=0;k<12&&!w;k++)w=wetAt(s[0]+Math.cos(k*0.524)*9,SEA-1,s[2]+Math.sin(k*0.524)*9);if(!w)continue;const m=spawnMob('turtle',...s,0,false);m.mode=2;m.rest=20+Math.random()*50;return;}
+    if(land){const s=sandNear(x,z,8);if(!s)continue;let w=false;for(let k=0;k<12&&!w;k++)w=wetAt(s[0]+Math.cos(k*0.524)*9,SEA-1,s[2]+Math.sin(k*0.524)*9);if(!w)continue;const m=spawnWild('turtle',...s,0,false);if(!m)continue;m.mode=2;m.rest=20+Math.random()*50;return;}
     if(!wetAt(x,SEA-2,z)||wetAt(x,SEA-20,z)||inBoat(x,SEA-2,z))continue;
-    for(let k=0,n=1+(Math.random()*2.4|0);k<n;k++)spawnMob('turtle',x+k*1.6,SEA-2-Math.random()*0.6,z+k,0,k===2);return;
+    for(let k=0,n=1+(Math.random()*2.4|0);k<n;k++)spawnWild('turtle',x+k*1.6,SEA-2-Math.random()*0.6,z+k,0,k===2);return;
   }
 }
 function updateTurtle(m,dt){ // m.mode 0: in the sea, 1: on its way to a beach (m.to), 2: resting there, 3: back to the water
@@ -6229,7 +6229,7 @@ function spawnBig(){ // out of sight, where the water is deep enough; which ones
     const kind=q===1||q===2?(r<0.5?'grouper':r<0.8?'tuna':'shark'):q===3?(r<0.65?'tuna':r<0.85?'grouper':'shark'):r<0.42?'tuna':r<0.72?'swordf':'shark';
     if(n(kind)>={tuna:5,grouper:3,swordf:2,shark:2}[kind])continue;
     const yy=kind==='grouper'?top+1.6:y;if(![[0,0],[2,0],[-2,0],[0,2],[0,-2]].every(([a,b])=>ok(x+a+0.5,yy+0.4,z+b+0.5)))continue;
-    let lead=null;for(let k=0,m=kind==='tuna'?2+(Math.random()*3|0):1;k<m;k++){const f=spawnMob(kind,x+0.5+(k%2)*1.3,yy+(k>>1)*0.9,z+0.5+(k>>1)*1.2,0,false);f.lead=lead;f.yaw=f.tyaw=lead?lead.yaw:f.yaw;lead=lead||f;}
+    let lead=null;for(let k=0,m=kind==='tuna'?2+(Math.random()*3|0):1;k<m;k++){const f=spawnWild(kind,x+0.5+(k%2)*1.3,yy+(k>>1)*0.9,z+0.5+(k>>1)*1.2,0,false);if(!f)continue;f.lead=lead;f.yaw=f.tyaw=lead?lead.yaw:f.yaw;lead=lead||f;}
     return;
   }
 }
@@ -6298,7 +6298,7 @@ function spawnSea(){ // schools of fish and lone squid, where the water is deep 
   spawnPillagers();spawnWitch();spawnBig();spawnDolphins();spawnTurtles();
   const n=MOBS.filter(m=>SMALLSEA(m.kind)).length+ghostMobs().filter(g=>SMALLSEA(g.kind)&&near(g.x,g.z,60)).length;
   for(let i=0;i<5;i++){
-    const a=Math.random()*6.283,d=10+Math.random()*26,x=Math.floor(P.x+Math.cos(a)*d),z=Math.floor(P.z+Math.sin(a)*d),c=chunks.get(ckey(x>>4,z>>4));
+    const a=Math.random()*6.283,d=18+Math.random()*18,x=Math.floor(P.x+Math.cos(a)*d),z=Math.floor(P.z+Math.sin(a)*d),c=chunks.get(ckey(x>>4,z>>4));
     if(!c||!c.built)continue;
     const rv=riverInfo(x,z),s=waterSurfY(x,rv&&rv.rel<1?Math.max(SEA,rv.surf):SEA,z);if(s===null||Math.abs(s-P.y)>48)continue;
     if(AMB.value>.35&&Math.random()<.45&&((rv&&rv.rel<1)||wetland(x,z,biomeAt(x,z)))&&
@@ -6306,9 +6306,9 @@ function spawnSea(){ // schools of fish and lone squid, where the water is deep 
     if(n>=12)return;
     let y=Math.floor(s),deep=0;while(isWaterAny(getBlock(x,y-deep,z)))deep++;
     if(deep<3)continue;
-    if(Math.random()<0.2){if(deep>3)spawnMob('squid',x+0.5,y-2.5,z+0.5,0,false);return;}
+    if(Math.random()<0.2){if(deep>3)spawnWild('squid',x+0.5,y-2.5,z+0.5,0,false);return;}
     const ex=Math.random()<0.45?0:Math.random()<0.4?1:2+(Math.random()*4|0);let lead=null;
-    for(let k=0,m=2+(Math.random()*4|0);k<m;k++){const f=spawnMob('fish',x+0.3+Math.random()*0.4,y-1-Math.random()*(deep-2),z+0.3+Math.random()*0.4,ex,false);f.lead=lead;lead=lead||f;}
+    for(let k=0,m=2+(Math.random()*4|0);k<m;k++){const f=spawnWild('fish',x+0.3+Math.random()*0.4,y-1-Math.random()*(deep-2),z+0.3+Math.random()*0.4,ex,false);if(!f)continue;f.lead=lead;lead=lead||f;}
     return;
   }
 }
@@ -6332,7 +6332,7 @@ function spawnGuards(){
   if(!c)return;
   for(const g of c.guard){
     const k=g.join();
-    if(SHDEAD.has(k)||!near(g[0],g[2],48))continue;
+    if(SHDEAD.has(k)||!near(g[0],g[2],48)||!spawnClear(g[0],g[1]+.02,g[2],8))continue;
     const q=chunks.get(ckey(Math.floor(g[0])>>4,Math.floor(g[2])>>4));if(!q||!q.built)continue;
     if([...MOBS,...ghostMobs()].some(m=>m.kind==='shulker'&&Math.hypot(m.x-g[0],m.y-g[1],m.z-g[2])<3))continue;
     if([...REM.values()].some(r=>r.dim===2&&r.active&&r.id<MYID&&Math.hypot(r.x-g[0],r.z-g[2])<48))continue; // the other player's computer looks after it
@@ -6784,7 +6784,8 @@ function wildFamily(k,x,y,z){
     if(k==='duck'){
       if(!isWaterAny(getBlock(X,Math.floor(y),z))||getBlock(X,Math.floor(y)+1,z)!==AIR)continue;
     }else if(!isSolid(getBlock(X,y-1,z))||bodyHits(X+.5,y+.02,z+.5,large?.95:.44,k==='giraffe'?4.9:large?3:2))continue;
-    const m=spawnMob(k,X+.5,y+.02,z+.5,k==='deer'&&!i?1:0,!!first&&baby);
+    const m=spawnWild(k,X+.5,y+.02,z+.5,k==='deer'&&!i?1:0,!!first&&baby);
+    if(!m)continue;
     if(!first)first=m;else if(m.baby)m.parent=first;
   }
   return !!first;
@@ -6911,7 +6912,10 @@ const islandLife=(()=>{
     }
     if(j.wings){j.wings[0].rotation.z=-flap;j.wings[1].rotation.z=flap;}
     const b=block(u,v,w);
+    const wasVisible=g.visible;
     g.visible=k==='manta'||k==='whale'?isWaterAny(b):b>=0&&(!isSolid(b)||b===LILY||k==='crab'&&b===SAND||k==='gull'&&b===a.support&&v===y);
+    // A gull or whale may be many blocks away from its anchor on the first frame.
+    if(g.visible&&!wasVisible&&!spawnClear(u,v,w,k==='whale'?22:16))g.visible=false;
     g.position.set(u,v,w);g.rotation.set(pitch,yaw,roll,'YXZ');
   }
   function update(dt){
@@ -6934,6 +6938,25 @@ const ISLAND_MOBS=['duck','deer','goat','monkey','elephant','giraffe'];
 const MOBHP={duck:5,deer:12,goat:12,monkey:9,elephant:48,giraffe:28,hghast:20,breeze:30,parrot:6,panda:20,warden:250,bee:10,cat:10,fox:10,rabbit:3,piglin:16,zpig:20,hoglin:40,strider:20,slime:4,witch:26,pillager:24,vindic:24,evoker:24,ravager:90,wskel:20,magma:4,ghast:10,fish:3,tuna:10,grouper:16,swordf:20,shark:36,dolphin:10,turtle:20,squid:10,guardian:30,shulker:30,sheep:8,pig:10,cow:10,chicken:4,enderman:40,blaze:20,zombie:20,creeper:20,skeleton:20,spider:16,cspider:12,wither:150,wolf:8,horse:22,villager:20,golem:100};
 const MODEL={hghast:buildHappy,breeze:buildBreeze,parrot:buildParrot,panda:buildPanda,warden:buildWarden,bee:buildBee,cat:buildCat,fox:buildFox,rabbit:buildRabbit,piglin:()=>buildPiglin(false),zpig:()=>buildPiglin(true),hoglin:buildHoglin,strider:buildStrider,slime:buildSlime,witch:buildWitch,pillager:()=>buildIllager('pillager'),vindic:()=>buildIllager('vindic'),evoker:()=>buildIllager('evoker'),ravager:buildRavager,wskel:()=>buildSkeleton(true),magma:buildMagma,ghast:buildGhast,fish:buildFish,tuna:()=>buildBig('tuna'),grouper:()=>buildBig('grouper'),swordf:()=>buildBig('swordf'),shark:()=>buildBig('shark'),dolphin:()=>buildBig('dolphin'),turtle:buildTurtle,squid:buildSquid,guardian:buildGuardian,shulker:buildShulker,wolf:buildWolf,horse:buildHorse,villager:buildVillager,golem:buildGolem,sheep:buildSheep,pig:buildPig,cow:buildCow,chicken:buildChicken,enderman:buildEnderman,blaze:buildBlaze,zombie:buildZombie,creeper:buildCreeper,skeleton:()=>buildSkeleton(),spider:()=>buildSpider(),cspider:()=>buildSpider(true),wither:buildWither};
 for(const k of ISLAND_MOBS)MODEL[k]=()=>wildModel(k);
+// Natural spawns must give every player room, including a friend's latest reported
+// position while their avatar is catching up. Check the camera too (boats, third person).
+function spawnClear(x,y,z,radius=16){
+  const r2=radius*radius;
+  if((x-P.x)**2+(z-P.z)**2+Math.max(0,Math.abs(y-P.y)-2)**2<r2)return false;
+  const eye=camera.position;
+  if((x-eye.x)**2+(y-eye.y)**2+(z-eye.z)**2<r2)return false;
+  for(const p of REM.values()){
+    if(p.dim!==DIM||!p.active||p.dead)continue;
+    if((x-p.x)**2+(z-p.z)**2+Math.max(0,Math.abs(y-p.y)-2)**2<r2||
+       (x-p.tx)**2+(z-p.tz)**2+Math.max(0,Math.abs(y-p.ty)-2)**2<r2)return false;
+  }
+  return true;
+}
+// Check each member after applying its offset. Direct spawns (breeding, summoning,
+// restoring a pet or handing it to another player) keep their exact positions.
+function spawnWild(kind,x,y,z,ex,young){
+  return spawnClear(x,y,z)?spawnMob(kind,x,y,z,ex,young):null;
+}
 function spawnMob(kind,x,y,z,ex,young){
   const hostile=HOSTILE.has(kind),b=pack(MODEL[kind]());
   const baby=young!==undefined?young:!hostile&&kind!=='bee'&&kind!=='villager'&&kind!=='golem'&&Math.random()<0.2;
@@ -7348,11 +7371,11 @@ function darkAt(x,y,z){ // torches keep monsters away
 }
 const slimy=(x,z)=>hash2((x>>4)*13+5,(z>>4)*7-3)<0.12; // in one part in eight slimes live deep down
 function spawnHostile(x,y,z,cave){
-  if((cave?y<64&&slimy(x,z):swampAt(x,z))&&Math.random()<0.5){if(MOBS.filter(m=>m.kind==='slime').length<6)spawnMob('slime',x+0.5,y+0.02,z+0.5,Math.random()*3|0,false);return;}
-  if(Math.random()<0.03&&!cave&&!MOBS.some(m=>m.kind==='witch')){spawnMob('witch',x+0.5,y+0.02,z+0.5,0,false);return;}
+  if((cave?y<64&&slimy(x,z):swampAt(x,z))&&Math.random()<0.5){if(MOBS.filter(m=>m.kind==='slime').length<6)spawnWild('slime',x+0.5,y+0.02,z+0.5,Math.random()*3|0,false);return;}
+  if(Math.random()<0.03&&!cave&&!MOBS.some(m=>m.kind==='witch')){spawnWild('witch',x+0.5,y+0.02,z+0.5,0,false);return;}
   const n=k=>MOBS.filter(m=>m.kind===k).length,r=Math.random();
   const k=r<0.32?'zombie':r<0.6?'skeleton':r<0.8?'spider':r<0.95||cave?'creeper':'enderman';
-  if(n(k)<(k==='enderman'?2:4))spawnMob(k,x+0.5,y+0.02,z+0.5);
+  if(n(k)<(k==='enderman'?2:4))spawnWild(k,x+0.5,y+0.02,z+0.5);
 }
 function spawnInCaves(){
   for(let i=0;i<4;i++){
@@ -7489,15 +7512,15 @@ function trySpawn(){
     const f=nearestFort(P.x,P.z),crowd=mobCrowd();
     if(f&&Math.hypot(f.x-P.x,f.z-P.z)<85&&crowd<9&&Math.random()<0.75){ // the garrison
       const l=f.spots.filter(q=>{const d=Math.hypot(q[0]-P.x,q[2]-P.z),c=chunks.get(ckey(q[0]>>4,q[2]>>4));return d>13&&d<48&&c&&c.built;}),q=l[Math.random()*l.length|0];
-      if(q&&getBlock(q[0],q[1],q[2])===AIR&&getBlock(q[0],q[1]+1,q[2])===AIR&&getBlock(q[0],q[1]+2,q[2])===AIR&&isSolid(getBlock(q[0],q[1]-1,q[2]))&&(getLight(q[0],q[1],q[2])&15)<12){spawnMob(Math.random()<0.75?'wskel':'magma',q[0]+0.5,q[1]+0.02,q[2]+0.5,1);return;}
+      if(q&&getBlock(q[0],q[1],q[2])===AIR&&getBlock(q[0],q[1]+1,q[2])===AIR&&getBlock(q[0],q[1]+2,q[2])===AIR&&isSolid(getBlock(q[0],q[1]-1,q[2]))&&(getLight(q[0],q[1],q[2])&15)<12){spawnWild(Math.random()<0.75?'wskel':'magma',q[0]+0.5,q[1]+0.02,q[2]+0.5,1);return;}
     }
     if(crowd>=8)return;
     const r=Math.random(),nb=netherBiome(wx,wz);
-    if(Math.random()<0.25&&isLavaAny(getBlock(wx,NLAVA,wz))&&getBlock(wx,NLAVA+1,wz)===AIR&&getBlock(wx,NLAVA+2,wz)===AIR&&[...MOBS,...ghostMobs()].filter(m=>m.kind==='strider').length<3){spawnMob('strider',wx+0.5,NLAVA+0.9,wz+0.5);return;}
+    if(Math.random()<0.25&&isLavaAny(getBlock(wx,NLAVA,wz))&&getBlock(wx,NLAVA+1,wz)===AIR&&getBlock(wx,NLAVA+2,wz)===AIR&&[...MOBS,...ghostMobs()].filter(m=>m.kind==='strider').length<3){spawnWild('strider',wx+0.5,NLAVA+0.9,wz+0.5);return;}
     if(r<(nb===0||nb===3?0.25:0)){ // a ghast needs room
       const y=NLAVA+6+(Math.random()*12|0);
       if(MOBS.some(m=>m.kind==='ghast')||ghostMobs().some(m=>m.kind==='ghast')||bodyHits(wx+0.5,y,wz+0.5,1.8,3.8)||!(chunks.get(ckey(wx>>4,wz>>4))||{}).built)return;
-      spawnMob('ghast',wx+0.5,y,wz+0.5);return;
+      spawnWild('ghast',wx+0.5,y,wz+0.5);return;
     }
     let by=-1;
     for(let y=NLAVA+1;y<NCEIL-6;y++){
@@ -7505,11 +7528,11 @@ function trySpawn(){
          getBlock(wx,y+2,wz)===AIR&&getBlock(wx,y+3,wz)===AIR){by=y;break;}
     }
     if(by<0)return;
-    const q=Math.random(),put=(k,ex,n=1)=>{for(let i=0;i<n;i++){const x=wx+0.5+(i?(Math.random()-0.5)*3:0),z=wz+0.5+(i?(Math.random()-0.5)*3:0);if(!i||(!bodyHits(x,by+1.02,z,0.4,2)&&isSolid(getBlock(Math.floor(x),by,Math.floor(z)))))spawnMob(k,x,by+1.02,z,ex===undefined?0:ex(),false);}};
+    const q=Math.random(),put=(k,ex,n=1)=>{for(let i=0;i<n;i++){const x=wx+0.5+(i?(Math.random()-0.5)*3:0),z=wz+0.5+(i?(Math.random()-0.5)*3:0);if(!i||(!bodyHits(x,by+1.02,z,0.4,2)&&isSolid(getBlock(Math.floor(x),by,Math.floor(z)))))spawnWild(k,x,by+1.02,z,ex===undefined?0:ex(),false);}};
     if(nb===1){if(q<0.5)put('piglin',()=>Math.random()<0.5?1:0,1+(Math.random()*3|0));else if(q<0.85)put('hoglin');else put('zpig');}
     else if(nb===2){if(q<0.75)put('enderman');else if(q<0.9)put('zpig');}
     else if(nb===3){if(q<0.6)put('skeleton');else if(q<0.8)put('enderman');else put('magma',()=>Math.random()*3|0);}
-    else if(q<0.5)put('zpig',undefined,1+(Math.random()*3|0));else if(q<0.75)put('magma',()=>Math.random()*3|0);else if(q<0.92)put('piglin',()=>Math.random()<0.5?1:0);else spawnMob('blaze',wx+0.5,by+2,wz+0.5);
+    else if(q<0.5)put('zpig',undefined,1+(Math.random()*3|0));else if(q<0.75)put('magma',()=>Math.random()*3|0);else if(q<0.92)put('piglin',()=>Math.random()<0.5?1:0);else spawnWild('blaze',wx+0.5,by+2,wz+0.5);
     return;
   }
   if(DIM===2){
@@ -7517,7 +7540,7 @@ function trySpawn(){
     if(mobCrowd()>=8)return;
     const g=groundY(wx,wz);
     if(!g||g.b!==ENDSTONE)return;
-    spawnMob('enderman',wx+0.5,g.y+1.02,wz+0.5);
+    spawnWild('enderman',wx+0.5,g.y+1.02,wz+0.5);
     return;
   }
   if(MOBS.filter(m=>m.hostile).length+ghostMobs().filter(g=>HOSTILE.has(g.kind)&&near(g.x,g.z,60)).length<9)spawnInCaves();
@@ -7532,14 +7555,14 @@ function trySpawn(){
   const r=Math.random(),bio=biomeAt(wx,wz),odd=Math.random();
   if(wildLand(wx,wz,g,bio,odd))return;
   if(odd>0.3&&jungle(wx,wz,bio)){
-    if(odd<0.62){if([...MOBS,...ghostMobs()].filter(m=>m.kind==='parrot').length<6)for(let i=0;i<1+(Math.random()*2|0);i++)spawnMob('parrot',wx+0.5+i*0.6,g.y+1.1,wz+0.5,undefined,false);return;}
-    if(odd<0.8){for(let i=0;i<1+(Math.random()*2|0);i++)spawnMob('panda',wx+0.5+i*1.3,g.y+1.02,wz+0.5,0,i?undefined:false);return;}
+    if(odd<0.62){if([...MOBS,...ghostMobs()].filter(m=>m.kind==='parrot').length<6)for(let i=0;i<1+(Math.random()*2|0);i++)spawnWild('parrot',wx+0.5+i*0.6,g.y+1.1,wz+0.5,undefined,false);return;}
+    if(odd<0.8){for(let i=0;i<1+(Math.random()*2|0);i++)spawnWild('panda',wx+0.5+i*1.3,g.y+1.02,wz+0.5,0,i?undefined:false);return;}
   }
-  if(odd>0.82&&odd<0.9&&(bio===B_FOREST||bio===B_TUNDRA)){for(let i=0;i<1+(Math.random()*2|0);i++)spawnMob('fox',wx+0.5+i*0.7,g.y+1.02,wz+0.5,bio===B_TUNDRA?1:0);return;}
-  if(odd>=0.9){const c=bio===B_TUNDRA?3:bio===B_DESERT||bio===B_SAVANNA?2:Math.random()*2|0;for(let i=0;i<2;i++)spawnMob('rabbit',wx+0.5+i*0.6,g.y+1.02,wz+0.5,c,i?undefined:false);return;}
-  if(odd<0.14&&(bio===B_FOREST||bio===B_TUNDRA)){for(let i=0;i<2+(Math.random()*2|0);i++)spawnMob('wolf',wx+0.5+i*0.7,g.y+1.02,wz+0.5,0,false);return;}
-  if(odd<0.16&&(bio===B_PLAINS||bio===B_SAVANNA||bio===B_MEADOW)){const c=Math.random()*6|0;for(let i=0;i<2;i++)spawnMob('horse',wx+0.5+i*1.4,g.y+1.02,wz+0.5,c);return;}
-  spawnMob(r<0.3?'sheep':r<0.55?'pig':r<0.8?'cow':'chicken',wx+0.5,g.y+1.02,wz+0.5);
+  if(odd>0.82&&odd<0.9&&(bio===B_FOREST||bio===B_TUNDRA)){for(let i=0;i<1+(Math.random()*2|0);i++)spawnWild('fox',wx+0.5+i*0.7,g.y+1.02,wz+0.5,bio===B_TUNDRA?1:0);return;}
+  if(odd>=0.9){const c=bio===B_TUNDRA?3:bio===B_DESERT||bio===B_SAVANNA?2:Math.random()*2|0;for(let i=0;i<2;i++)spawnWild('rabbit',wx+0.5+i*0.6,g.y+1.02,wz+0.5,c,i?undefined:false);return;}
+  if(odd<0.14&&(bio===B_FOREST||bio===B_TUNDRA)){for(let i=0;i<2+(Math.random()*2|0);i++)spawnWild('wolf',wx+0.5+i*0.7,g.y+1.02,wz+0.5,0,false);return;}
+  if(odd<0.16&&(bio===B_PLAINS||bio===B_SAVANNA||bio===B_MEADOW)){const c=Math.random()*6|0;for(let i=0;i<2;i++)spawnWild('horse',wx+0.5+i*1.4,g.y+1.02,wz+0.5,c);return;}
+  spawnWild(r<0.3?'sheep':r<0.55?'pig':r<0.8?'cow':'chicken',wx+0.5,g.y+1.02,wz+0.5);
 }
 function seedMobs(){
   for(let i=0;i<60&&mobCrowd()<9;i++)trySpawn();
@@ -7875,7 +7898,7 @@ function updateHives(dt){ // the one who runs a nest (see runner) lets its two b
     const k=x+','+y+','+z,own=MOBS.filter(m=>m.kind==='bee'&&m.home&&m.home.join()===k),n=own.length+G.filter(m=>Math.hypot(m.x-x,m.z-z)<9).length;
     if(n>=2||(BEEDEAD.get(k)||0)>performance.now()||MOBS.filter(m=>m.kind==='bee').length>7)continue;
     const d=getBlock(x,y,z)-BNEST&3,a=x-HD[d][0],c=z-HD[d][1];if(isSolid(getBlock(a,y,c)))continue;
-    if(!flowersNear(x,y,z).length&&!(x+z&3))continue;
+    if(!spawnClear(a+.5,y+.3,c+.5,6)||!flowersNear(x,y,z).length&&!(x+z&3))continue;
     const m=spawnMob('bee',a+0.5,y+0.3,c+0.5,0,false);m.home=[x,y,z];m.yaw=m.tyaw=Math.atan2(HD[d][0],HD[d][1]);
   }
 }
@@ -8210,11 +8233,11 @@ function updateVillage(dt){
   v.homes.forEach((h,s)=>{
     if(!built(h.x,h.z)||!built(h.fx,h.fz)||have('villager',s)||(VDEAD.get(vkey(v)+s)||0)>now)return;
     const day=AMB.value>0.35,x=day?h.fx:h.x,z=day?h.fz:h.z,y=day?heightAt(x,z)+1:h.y;
-    if(isSolid(getBlock(x,y+1,z)))return;
+    if(isSolid(getBlock(x,y+1,z))||!spawnClear(x+.5,y+.02,z+.5,8))return;
     spawnMob('villager',x+0.5,y+0.02,z+0.5,s|h.prof<<6,false);
   });
-  if(built(v.x-3,v.z+3)&&AMB.value>0.2&&[...MOBS,...G].filter(m=>m.kind==='cat'&&!(m.ex&1)&&Math.hypot(m.x-v.x,m.z-v.z)<70).length<2&&!isSolid(getBlock(v.x-3,v.y+2,v.z+3))&&Math.random()<0.2)spawnMob('cat',v.x-2.5,v.y+1.05,v.z+3.5,(Math.random()*5|0)<<2,false);
-  if(built(v.x+3,v.z+3)&&!have('golem')&&(VDEAD.get(vkey(v)+'g')||0)<now)spawnMob('golem',v.x+3.5,v.y+1.02,v.z+3.5);
+  if(built(v.x-3,v.z+3)&&spawnClear(v.x-2.5,v.y+1.05,v.z+3.5,8)&&AMB.value>0.2&&[...MOBS,...G].filter(m=>m.kind==='cat'&&!(m.ex&1)&&Math.hypot(m.x-v.x,m.z-v.z)<70).length<2&&!isSolid(getBlock(v.x-3,v.y+2,v.z+3))&&Math.random()<0.2)spawnMob('cat',v.x-2.5,v.y+1.05,v.z+3.5,(Math.random()*5|0)<<2,false);
+  if(built(v.x+3,v.z+3)&&spawnClear(v.x+3.5,v.y+1.02,v.z+3.5,8)&&!have('golem')&&(VDEAD.get(vkey(v)+'g')||0)<now)spawnMob('golem',v.x+3.5,v.y+1.02,v.z+3.5);
 }
 function villagerThink(m,T,dt){
   const h=HOME&&HOME.homes[m.ex&63];
@@ -8420,6 +8443,7 @@ function spawnWitch(){ // she lives in the hut
   for(const r of REM.values())if(r.active&&r.dim===0&&r.ver>=9&&r.id<MYID&&Math.hypot(d.x-r.x,d.z-r.z)<48)return;
   const [x,z,y]=d.spot,c=chunks.get(ckey(x>>4,z>>4));
   if((CAMPT.get(k)||0)>performance.now()||!c||!c.built||[...MOBS,...ghostMobs()].some(m=>m.kind==='witch'&&(m.camp?m.camp.k===k:Math.hypot(m.x-d.x,m.z-d.z)<40))||isSolid(getBlock(x,y,z))||isSolid(getBlock(x,y+1,z))||!isSolid(getBlock(x,y-1,z)))return;
+  if(!spawnClear(x+.5,y+.02,z+.5,8))return;
   spawnMob('witch',x+0.5,y+0.02,z+0.5,0,false).camp={x:d.x+0.5,z:d.z+0.5,k};
 }
 const CAMPT=new Map(); // when a tower gets a new captain
@@ -8433,7 +8457,7 @@ function spawnPillagers(){
   const head=!cap&&!((CAMPT.get(k)||0)>performance.now());
   if(!head&&(all.length>=5||Math.random()<0.6))return;
   const [x,z,y]=d.spots[head?2:Math.random()*d.spots.length|0],c=chunks.get(ckey(x>>4,z>>4));
-  if(!c||!c.built||Math.hypot(x-P.x,y-P.y,z-P.z)<11||isSolid(getBlock(x,y,z))||isSolid(getBlock(x,y+1,z))||!isSolid(getBlock(x,y-1,z)))return;
+  if(!c||!c.built||!spawnClear(x+.5,y+.02,z+.5,12)||isSolid(getBlock(x,y,z))||isSolid(getBlock(x,y+1,z))||!isSolid(getBlock(x,y-1,z)))return;
   const m=spawnMob('pillager',x+0.5,y+0.02,z+0.5,head?1:0,false);m.camp={x:d.x+0.5,z:d.z+0.5,k};
 }
 // A raid runs on the computer of the one who brought it; the others see its mobs and its bar.
@@ -8443,7 +8467,7 @@ function raidSpot(v,r0,r1){ // solid ground on some side of the village
   for(let i=0;i<14;i++){
     const a=Math.random()*6.283,r=r0+Math.random()*(r1-r0),x=Math.floor(v.x+Math.cos(a)*r),z=Math.floor(v.z+Math.sin(a)*r),c=chunks.get(ckey(x>>4,z>>4));
     if(!c||!c.built)continue;
-    const g=groundY(x,z);if(g&&Math.abs(g.y-heightAt(x,z))<=1&&Math.hypot(x-P.x,z-P.z)>9)return [x+0.5,g.y+1.02,z+0.5];
+    const g=groundY(x,z);if(g&&Math.abs(g.y-heightAt(x,z))<=1&&spawnClear(x+.5,g.y+1.02,z+.5,22))return [x+0.5,g.y+1.02,z+0.5];
   }
   return null;
 }
@@ -8575,6 +8599,7 @@ function updateSpawners(dt){
   for(let i=0,n=0;i<14&&n<2;i++){
     const x=d.x+((Math.random()*7)|0)-3,z=d.z+((Math.random()*7)|0)-3,y=d.y+(hot?1:0);
     if(getBlock(x,y,z)!==AIR||getBlock(x,y+1,z)!==AIR||(!hot&&(!isSolid(getBlock(x,y-1,z))||!darkAt(x,y,z))))continue;
+    if(!spawnClear(x+.5,y+.02,z+.5,4))continue;
     spawnMob(d.mob,x+0.5,y+0.02,z+0.5);blockParticles(x,y,z,LAVA);n++;
   }
   SND.noise({f:900,q:0.6,dur:0.4,vol:0.2,sweep:0.4});
@@ -8604,7 +8629,7 @@ function updateTrials(dt){ // the player with the lowest number runs the fight; 
     f.live=f.live.filter(m=>!m.dead&&MOBS.includes(m));f.t-=0.5;
     if(f.left>0&&f.live.length<f.most&&f.t<=0){
       for(let i=0;i<20;i++){
-        const x=s.x+((Math.random()*7)|0)-3,z=s.z+((Math.random()*7)|0)-3;if(getBlock(x,s.y,z)!==AIR||getBlock(x,s.y+1,z)!==AIR||Math.hypot(x+0.5-P.x,z+0.5-P.z)<1.6)continue;
+        const x=s.x+((Math.random()*7)|0)-3,z=s.z+((Math.random()*7)|0)-3;if(getBlock(x,s.y,z)!==AIR||getBlock(x,s.y+1,z)!==AIR||!spawnClear(x+.5,s.y+.02,z+.5,4))continue;
         const m=spawnMob(s.mob,x+0.5,s.y+0.02,z+0.5);m.aggro=true;f.live.push(m);f.left--;f.t=1.5;blockParticles(x,s.y,z,LAVA);SND.noise({f:900,q:0.6,dur:0.3,vol:0.2,sweep:0.4});break;
       }
     }
@@ -8708,7 +8733,7 @@ function shriek(x,y,z){ // the ones that belong to the city count: at the fourth
   warn=2;
   for(let i=0;i<60;i++){
     const a=Math.floor(x+(Math.random()-0.5)*14),b=Math.floor(z+(Math.random()-0.5)*14);let h=y+2;while(h>y-4&&!isSolid(getBlock(a,h-1,b)))h--;
-    if(Math.hypot(a+0.5-P.x,b+0.5-P.z)<3||!isSolid(getBlock(a,h-1,b))||bodyHits(a+0.5,h+0.02,b+0.5,0.6,2.9))continue;
+    if(!spawnClear(a+.5,h+.02,b+.5,6)||!isSolid(getBlock(a,h-1,b))||bodyHits(a+0.5,h+0.02,b+0.5,0.6,2.9))continue;
     const m=spawnMob('warden',a+0.5,h+0.02,b+0.5,1,false);m.up=0.3;m.calm=0;SND.noise({f:120,q:0.6,dur:2.4,vol:0.5,type:'lowpass'});return;
   }
 }
@@ -13821,16 +13846,23 @@ const SEAV=(()=>{
   const rayG=new THREE.PlaneGeometry(1,1);rayG.translate(0,-0.5,0);const RN=isTouch?5:12,rays=[];for(let i=0;i<RN;i++){const m=new THREE.Mesh(rayG,new THREE.MeshBasicMaterial({map:new THREE.CanvasTexture(rcv),transparent:true,opacity:0,depthWrite:false,blending:THREE.AdditiveBlending,side:THREE.DoubleSide,fog:false}));m.renderOrder=5;grp.add(m);rays.push(m);}
   const now=()=>furnNow()%86400,cells=(R,S,f)=>{const X=Math.floor(camera.position.x/S),Z=Math.floor(camera.position.z/S),n=Math.ceil(R/S);for(let a=-n;a<=n;a++)for(let b=-n;b<=n;b++)f(X+a,Z+b);};
   const flee=new Map();let known=new Map(),sparks=0;
-  const place=(gx,gz,S,salt)=>{const k=salt+gx+','+gz;let v=known.get(k);if(v===undefined){const x=gx*S+hash2(gx*7+salt,gz*13)*S|0,z=gz*S+hash2(gx*17,gz*5+salt)*S|0,t=topAt(x,z);v=t.w===SEA&&t.h<SEA-5&&!t.cap&&!t.inR?{x,z,h:t.h,q:seaZone(x,z,t.h)}:null;if(known.size>3000)known=new Map();known.set(k,v);}return v;};
+  // Check newly visible schools once, not every fish on every frame. Let swimmers
+  // approach a school they have already seen. A different depth is a new school.
+  let frame=0;
+  function enter(p,x,y,z,radius){
+    if((p.last!==frame-1||Math.abs(p.depth-y)>20)&&!spawnClear(x,y,z,radius))return false;
+    p.last=frame;p.depth=y;return true;
+  }
+  const place=(gx,gz,S,salt)=>{const k=salt+':'+gx+','+gz;let v=known.get(k);if(v===undefined){const x=gx*S+hash2(gx*7+salt,gz*13)*S|0,z=gz*S+hash2(gx*17,gz*5+salt)*S|0,t=topAt(x,z);v=t.w===SEA&&t.h<SEA-5&&!t.cap&&!t.inR?{x,z,h:t.h,q:seaZone(x,z,t.h)}:null;if(known.size>3000)known=new Map();known.set(k,v);}return v;};
   const level=(y,S,cy,top)=>y+S*Math.max(0,Math.min(Math.floor((top-y)/S),Math.round((cy-y)/S))); // the sea is deep: the same swarm again every S blocks up, of which one sees the nearest
   let hx=1e9,hz=0;const here=(x,z)=>{const a=x>>4,c=z>>4;if(a===hx&&c===hz)return true;if(!chunks.has(ckey(a,c)))return false;hx=a;hz=c;return true;}; // land that is still on its way is not built for the sake of a fish
   const clear=(x,y,z)=>here(Math.floor(x),Math.floor(z))&&isSrc(getBlock(Math.floor(x),Math.floor(y),Math.floor(z)))&&!inBoat(x,y,z);
   function update(dt,dp,light){ // only while the eyes are under water, or behind the window of a submarine
-    worksWarm(camera.position.x,camera.position.z);hx=1e9;grp.visible=true;const t=now(),cx=camera.position.x,cy=camera.position.y,cz=camera.position.z,seen=scene.fog.far+4,day=Math.max(0.12,light),deepC=0.12+0.88*Math.exp(-dp/24);
+    frame++;worksWarm(camera.position.x,camera.position.z);hx=1e9;grp.visible=true;const t=now(),cx=camera.position.x,cy=camera.position.y,cz=camera.position.z,seen=scene.fog.far+4,day=Math.max(0.12,light),deepC=0.12+0.88*Math.exp(-dp/24);
     // ---- schools ----
     let n=0;cells(Math.min(64,seen),34,(gx,gz)=>{
       const o=hash2(gx*31+5,gz*37-2);if(o>0.72||n>=FN)return;const p=place(gx,gz,34,1);if(!p||p.h<SEA-78&&o>0.38)return;const mid=p.h<SEA-120&&o>0.16;
-      const N=8+(hash2(gx,gz*3)*16|0),sp=0.10+hash2(gx*3,gz)*0.1,w=t*sp+o*40,R=6+o*9,mx=p.x+Math.cos(w)*R,mz=p.z+Math.sin(w*0.83+1)*R,my=(mid?level(p.h+20+o*90,70,cy,SEA-14):p.h+3+o*6)+Math.sin(w*1.7)*1.5,big=0.75+hash2(gx*9,gz*9)*1.1;if(my>SEA-1.5||Math.hypot(mx-cx,my-cy,mz-cz)>seen)return;
+      const N=8+(hash2(gx,gz*3)*16|0),sp=0.10+hash2(gx*3,gz)*0.1,w=t*sp+o*40,R=6+o*9,mx=p.x+Math.cos(w)*R,mz=p.z+Math.sin(w*0.83+1)*R,my=(mid?level(p.h+20+o*90,70,cy,SEA-14):p.h+3+o*6)+Math.sin(w*1.7)*1.5,big=0.75+hash2(gx*9,gz*9)*1.1;if(my>SEA-1.5||Math.hypot(mx-cx,my-cy,mz-cz)>seen||!enter(p,mx,my,mz,20))return;
       const dx=-Math.sin(w)*R*sp,dz=Math.cos(w*0.83+1)*R*sp*0.83,yw=Math.atan2(-dx,-dz),k=gx+','+gz;let f=flee.get(k)||0;const near2=Math.hypot(mx-P.x,my-P.y-1,mz-P.z);f=Math.max(0,Math.min(1,f+dt*(near2<5?1.6:-0.35)));flee.set(k,f);
       const c=p.h<SEA-60?FCOL[4]:FCOL[(hash2(gx*5,gz*11)*(p.q===1?5:6))|0];
       for(let i=0;i<N&&n<FN;i++){const a=i*2.4,r=Math.sqrt(i)*0.62*(1+f*2.6),x=mx+Math.cos(a)*r+Math.sin(t*1.3+i)*0.12,y=my+Math.sin(i*1.9)*0.8*(1+f)+Math.sin(t*0.9+i*2)*0.1,z=mz+Math.sin(a)*r;if(!clear(x,y,z))continue;
@@ -13840,12 +13872,12 @@ const SEAV=(()=>{
     // ---- jellyfish ----
     n=0;cells(Math.min(72,seen),30,(gx,gz)=>{
       if(n>=JN)return;const o=hash2(gx*43-7,gz*29+3);if(o>0.4)return;const p=place(gx,gz,30,2);if(!p||p.h>SEA-26)return;const deep=SEA-p.h,s0=hash2(gx*3,gz*7),big=0.5+s0*s0*3.2*Math.min(1,deep/80),ph=t*(1.5/(0.6+big*0.5))+o*50,pul=Math.sin(ph);
-      const y=level(p.h+7+s0*Math.min(deep-22,68),68,cy,SEA-15)+Math.sin(t*0.05+o*30)*4,x=p.x+Math.sin(t*0.021+o*70)*9,z=p.z+Math.cos(t*0.017+o*50)*9;if(y>SEA-8||Math.hypot(x-cx,y-cy,z-cz)>seen||!clear(x,y,z))return;
+      const y=level(p.h+7+s0*Math.min(deep-22,68),68,cy,SEA-15)+Math.sin(t*0.05+o*30)*4,x=p.x+Math.sin(t*0.021+o*70)*9,z=p.z+Math.cos(t*0.017+o*50)*9;if(y>SEA-8||Math.hypot(x-cx,y-cy,z-cz)>seen||!clear(x,y,z)||!enter(p,x,y,z,16))return;
       const m=jelly[n++],c=JCOL[(o*50|0)%5],g=0.45+0.3*Math.max(0,pul)+0.25*Math.min(1,(SEA-y)/60);m.visible=true;m.position.set(x,y+pul*0.12*big,z);m.rotation.set(Math.sin(t*0.13+o*9)*0.22,t*0.05+o*9,Math.cos(t*0.11+o*7)*0.22);m.scale.set(big*(1-pul*0.13),big*(1+pul*0.16),big*(1-pul*0.13));m.material.color.setRGB(c[0]*g,c[1]*g,c[2]*g);
     });for(;n<JN;n++)jelly[n].visible=false;
     // ---- anglerfish ----
     n=0;if(dp>45)cells(Math.min(60,seen),62,(gx,gz)=>{
-      if(n>=angs.length)return;const o=hash2(gx*53+1,gz*59-3);if(o>0.62)return;const p=place(gx,gz,62,3);if(!p||p.h>SEA-74)return;const w=t*0.06+o*60,x=p.x+Math.cos(w)*9,z=p.z+Math.sin(w)*9,y=p.h+4+o*9+Math.sin(w*3)*1.4;if(!clear(x,y,z)||Math.hypot(x-cx,y-cy,z-cz)>seen)return;
+      if(n>=angs.length)return;const o=hash2(gx*53+1,gz*59-3);if(o>0.62)return;const p=place(gx,gz,62,3);if(!p||p.h>SEA-74)return;const w=t*0.06+o*60,x=p.x+Math.cos(w)*9,z=p.z+Math.sin(w)*9,y=p.h+4+o*9+Math.sin(w*3)*1.4;if(!clear(x,y,z)||Math.hypot(x-cx,y-cy,z-cz)>seen||!enter(p,x,y,z,16))return;
       const m=angs[n++];m.visible=true;m.position.set(x,y,z);m.rotation.set(0,Math.atan2(Math.sin(w),-Math.cos(w)),0);m.scale.setScalar(0.8+o*0.9);m.children[1].scale.setScalar(1.3+0.5*Math.sin(t*1.9+o*20));
     });for(;n<angs.length;n++)angs[n].visible=false;
     // ---- snow and sparks ----
@@ -13862,7 +13894,7 @@ const SEAV=(()=>{
     const sun=Math.max(0,light-0.35)*Math.exp(-dp/15)*(dp>0.4?1:0);for(let i=0;i<RN;i++){const m=rays[i];m.visible=sun>0.01;if(!m.visible)continue;const S=11,gx=Math.floor(cx/S)+(i%4)-1.5+0.5,gz=Math.floor(cz/S)+((i/4)|0)-1,o=hash2(gx*7+3,gz*11),x=(gx+0.2+o*0.6)*S,z=(gz+0.2+hash2(gz,gx*3)*0.6)*S,d=Math.hypot(x-cx,z-cz);
       m.position.set(x,SEA+0.6,z);m.scale.set(1.6+o*3.4,20+o*13,1);m.rotation.set(0,Math.atan2(cx-x,cz-z),0.24+o*0.12);m.material.opacity=sun*0.34*(0.55+0.45*Math.sin(t*(0.35+o*0.4)+o*30))*Math.min(1,d/6)*Math.max(0,1-d/30);}
   }
-  return {update,hide(){grp.visible=false;},get counts(){return {fish:fish.count,jelly:jelly.filter(m=>m.visible).length,angler:angs.filter(m=>m.visible).length};},halo};
+  return {update,hide(){if(grp.visible)frame++;grp.visible=false;},get counts(){return {fish:fish.count,jelly:jelly.filter(m=>m.visible).length,angler:angs.filter(m=>m.visible).length};},halo};
 })();
 // --- environment: day/night, fog, water tint ---------------------------------
 let tday=0.30,dayCount=1,shotFlag=false;
