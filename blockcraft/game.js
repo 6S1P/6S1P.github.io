@@ -8686,7 +8686,7 @@ function setCalm(v,tell){
   calm=v;$('calmBtn').querySelector('b').textContent=v?'OFF':'ON';
   if(tell){if(NET)NET.setMeta('calm',v?1:0);toast(v?'Peaceful for everybody: no monsters':'Normal: the monsters are back');}
 }
-$('calmBtn').addEventListener('click',()=>setCalm(!calm,true));
+$('calmBtn').addEventListener('click',()=>isOp()?setCalm(!calm,true):toast('Only ops can change difficulty'));
 function keepCalm(){
   for(let i=MOBS.length-1;i>=0;i--)if(HOSTILE.has(MOBS[i].kind)){removeMob(MOBS[i]);MOBS.splice(i,1);}
   if(RAID)endRaid(0);
@@ -13812,7 +13812,7 @@ function grabMouse(tries=6){
   clearTimeout(grabT);
   if(document.pointerLockElement||isTouch)return;
   const again=()=>{
-    if(voyage?.open||document.pointerLockElement||dead||win||settingsEl.style.display==='flex'||modP.style.display==='flex')return;
+    if(voyage?.open||document.pointerLockElement||dead||win||settingsEl.style.display==='flex'||modP.style.display==='flex'||commandP.style.display==='flex')return;
     if(tries>0){$('playTxt').textContent='one moment...';grabT=setTimeout(()=>grabMouse(tries-1),300);}
     else if(everLocked&&!playing)showOverlay();
   };
@@ -13864,7 +13864,7 @@ document.addEventListener('pointerlockchange',()=>{
     vcur.style.display='none';if(everLocked&&!isTouch&&document.hasFocus())closeInventory(); // that was Esc
   }else if(dead||win){
     playing=false;
-  }else if(!voyage?.open&&!fallback&&!isTouch&&settingsEl.style.display!=='flex'&&modP.style.display!=='flex'){
+  }else if(!voyage?.open&&!fallback&&!isTouch&&settingsEl.style.display!=='flex'&&modP.style.display!=='flex'&&commandP.style.display!=='flex'){
     keys={};mineHeld=placeHeld=false;
     if(document.hasFocus()&&shutTop()){goOn();return;} // Esc closes the map, the goals, the chat... first
     playing=false;showOverlay();
@@ -14033,6 +14033,7 @@ window.addEventListener('keydown',e=>{
   if(e.code==='Space'&&!chatMode&&!signAt&&!bookAt){e.preventDefault();if(riding&&playing){dismountKayak();return;}if(pass&&pass.boat&&playing){outOfBoat();return;}}
   if(voyage?.open){if(e.code==='Escape')voyage.close();return;}
   if(modP.style.display==='flex'){if(e.code==='Escape')closeMods();return;}
+  if(commandP.style.display==='flex'){if(e.code==='Escape')closeCommandHelp();return;}
   if(helpP.style.display==='flex'){if(e.code==='Escape')helpP.style.display='none';return;}
   if(lookView){if(e.code==='Escape')closeLook();return;}
   if(settingsEl.style.display==='flex'){if(e.code==='Escape'||e.code==='KeyO')closeSettings();return;}
@@ -14519,48 +14520,134 @@ const OP_RECALL='/op'+'\u2022'.repeat(6);
 const PASTKEY='blockcraft.typed';let PAST=[],pastAt=-1,pastNew='';
 // Text that may hold the code of the ops, also with a small slip (no slash, a letter too many or too few, full-width signs): not sent, not kept, not repeated anywhere.
 const OPLIKE=[/^\W*(?:\w\W+)?(?:de)?(?:op|po|[i0]p|o[ol0i](?=\S)|[op](?=\d))\W{0,3}[^\s\d]*\d[\d\s]{2,}\d/i,/(?:^|\W)(?:\w?op|op\W)\d{4}/i,/^\W*\d{6,}\W*$/],codeLike=s=>{s=s.normalize('NFKC');return OPLIKE.some(r=>r.test(s));};
-const cmdWord=s=>s.trim().replace(/^[\/\s]+/,'').split(/\s+/)[0].toLowerCase(),isCmd=c=>CMD_LIST.includes(c)||c==='gm'||c==='peaceful'||c==='normal'||!!modOf(c); // a word that is no command may be a mistyped /op
+const cmdWord=s=>s.trim().replace(/^[\/\s]+/,'').split(/\s+/)[0].toLowerCase(),isCmd=c=>CMD_LIST.includes(canonicalCmd(c)); // a word that is no command may be a mistyped /op
 try{const l=JSON.parse(localStorage.getItem(PASTKEY));if(Array.isArray(l))PAST=l.filter(s=>typeof s==='string'&&s&&s!==OP_RECALL&&!codeLike(s)).slice(-50);}catch(e){}
+function canRecall(s){
+  if(s[0]!=='/')return true;
+  if(s===OP_RECALL)return isOp();
+  if(window.BATTLE)return /^\/give\s+up$/i.test(s);
+  const [word,...args]=s.replace(/^[\/\s]+/,'').toLowerCase().split(/\s+/);
+  return availableCmd(word,args);
+}
 function pastAdd(s){
-  s=s.trim().slice(0,200);if(!s||s==='/'||codeLike(s)||(s[0]==='/'&&!isCmd(cmdWord(s))))return;
+  s=s.trim().slice(0,200);if(!s||s==='/'||codeLike(s)||!canRecall(s))return;
   if(PAST[PAST.length-1]!==s){PAST.push(s);if(PAST.length>50)PAST.shift();try{localStorage.setItem(PASTKEY,JSON.stringify(PAST.filter(q=>q!==OP_RECALL)));}catch(e){}}
 }
 function pastGo(d){ // -1 older, 1 newer; past the newest comes back what was being typed
   const i=$('cmdinput');if(pastAt<0){if(d>0||!PAST.length)return;pastNew=i.value;pastAt=PAST.length;}
-  const n=pastAt+d;if(n<0||n>PAST.length)return;
+  let n=pastAt+d;while(n>=0&&n<PAST.length&&!canRecall(PAST[n]))n+=d;
+  if(n<0||n>PAST.length)return;
   pastAt=n;i.value=n===PAST.length?pastNew:PAST[n];if(n===PAST.length)pastAt=-1;
   cmdBuf=i.value;cmdTabStem='';i.setSelectionRange(i.value.length,i.value.length);cmdHint();
 }
 let cmdBuf='',cmdTabIdx=-1,cmdTabList=[],cmdTabStem='';
 let skySet=0; // /weather ... all, for the whole world (ops): 0 comes and goes by itself, 1 clear, 2 rain, 3 thunderstorm
 const SKIES=['auto','clear','rain','thunder'],SKYOF={auto:0,normal:0,reset:0,clear:1,sun:1,sunny:1,rain:2,rainy:2,thunder:3,storm:3,thunderstorm:3};
-const CMD_LIST=['animals','spawn','gamemode','time','weather','tp','tphere','difficulty','seed','mod','help','kill','deop'],OPONLY=new Set(['tp','tphere','deop']);
-const CMD_SPEC={get spawn(){return [spawnNames];},animals:[['off']],difficulty:[['peaceful','normal']],gamemode:[['survival','creative','spectator']],get weather(){return isOp()?[SKIES,['all']]:[SKIES];},sub:[['summon','spawn','reset']],
-  time:[['set'],['day','night','noon','midnight','sunrise','sunset']],get tp(){return isOp()&&[[...(ISLE?ISLE.places().map(q=>q[0].toLowerCase().replace(/ /g,'-')):['pier','mountain']),...[...REM.values()].map(r=>r.name)]];},get tphere(){return isOp()&&[['all',...[...REM.values()].map(r=>r.name)]];}};
+// Syntax and descriptions are shared by /help, input hints and usage errors.
+const CMD_INFO={
+  help:['[command]','Show all commands or look up one. Also /?'],
+  list:['','List players in this room.'],
+  coords:['','Show your block coordinates and dimension. Also /pos'],
+  locate:['<place>','Find a landmark or your spawn point. Try /locate pier'],
+  seed:['','Show the world seed.'],
+  gamemode:['[creative | survival | spectator]','Show or change your mode. Also /gm c, /gm s and /gm sp'],
+  difficulty:['[normal | peaceful]','Show or change difficulty for everyone. Also /normal and /peaceful'],
+  time:['set <name or ticks> | add <ticks> | query [daytime | day]','Shared clock. Use sunrise, day, noon, sunset, night or midnight. A full day is 24000 ticks.'],
+  weather:['[auto | clear | rain | thunder | query]','Local changes last 10 minutes. Auto ends a local change.'],
+  animals:['[off]','Show or hide the animal guide.'],
+  spawn:['<animal>','Spawn an animal ahead. Also /summon. Try /summon sea_turtle'],
+  give:['[@s] <item> [count]','Add 1 to 64 items to your bag. Try /give stone 16'],
+  clear:['[@s] [item] [count]','Remove items from your bag. Use 0 to count them or /clear confirm to empty the bag.'],
+  spawnpoint:['[@s]','Set your own respawn point on solid ground in the Overworld.'],
+  kill:['[@s]','Die and drop your items in survival. Only affects you.'],
+  mod:['[name] [on | off]','View mods or change one for everyone.'],
+  tp:['[@s] <place or player> | <x> <y> <z>','Teleport to a landmark, spawn, a player or coordinates. Also /teleport. Try /tp ~ ~5 ~'],
+  tphere:['<player> | all | @a','Bring a player or everyone to you.'],
+  deop:['','End your operator session.']
+};
+const CMD_LIST=Object.keys(CMD_INFO);
+const CMD_ALIAS=new Map(Object.entries({'?':'help',pos:'coords',gm:'gamemode',normal:'difficulty',peaceful:'difficulty',summon:'spawn',teleport:'tp'}));
+const canonicalCmd=c=>CMD_ALIAS.get(c)||c;
+// New commands and mod commands are operator-only unless explicitly allowed.
+// Omit args to ask whether the command name belongs in help or completion.
+function availableCmd(word,args){
+  const c=canonicalCmd(word);
+  if(!isCmd(c))return false;
+  if(isOp()||c==='help')return true;
+  if(c==='time')return !args||args[0]==='set';
+  if(c==='weather')return !args||args.length<=1;
+  return false;
+}
+const commandNames=()=>CMD_LIST.filter(c=>availableCmd(c));
+const TIMES={sunrise:0,day:6000,noon:6000,sunset:12000,night:18000,midnight:18000};
+const placeNames=()=>['pier','spawn',...(ISLE?ISLE.places().map(q=>q[0].toLowerCase().replaceAll(' ','-')):['mountain'])];
+function commandInfo(c){
+  if(c==='time'&&!isOp())return ['set <name or ticks>','Set the shared clock to sunrise, day, noon, sunset, night or midnight. Try /time set day'];
+  if(c==='weather'&&isOp())return ['<auto | clear | rain | thunder> [all] | query','Add all to change the whole world until changed again.'];
+  if(c==='sub')return ['[spawn | summon | reset]','Spawn at the pier, summon a new sub here or reset all subs. /sub finds yours or creates one.'];
+  return CMD_INFO[c]||['',modOf(c)?.about||''];
+}
+const syntax=c=>('/'+c+' '+commandInfo(c)[0]).trim(),usage=c=>toast('Usage: '+syntax(c));
+const commandP=$('commandP');
+function closeCommandHelp(){commandP.style.display='none';goOn();}
+$('commandDone').addEventListener('click',closeCommandHelp);
+backdrop(commandP,closeCommandHelp);
+function commandHelp(word){
+  const c=word&&canonicalCmd(cmdWord(word));
+  if(word&&!availableCmd(c))return toast('Unknown command. Use /help to see the list');
+  const list=$('commandList');list.replaceChildren();
+  for(const name of c?[c]:commandNames()){
+    const row=document.createElement('div'),title=document.createElement('b');
+    title.textContent=syntax(name);row.append(title,commandInfo(name)[1]);list.append(row);
+  }
+  commandP.style.display='flex';list.scrollTop=0;playing=false;keys={};mineHeld=placeHeld=false;
+  if(!isTouch)list.focus({preventScroll:true});
+  if(document.pointerLockElement)document.exitPointerLock();
+}
+const CMD_SPEC={get spawn(){return [spawnNames];},animals:[['off']],difficulty:[['peaceful','normal']],gamemode:[['survival','creative','spectator']],
+  get weather(){return [[...SKIES,'query'],isOp()?['all']:[]];},sub:[['summon','spawn','reset']],
+  get help(){return [commandNames()];},get locate(){return [placeNames()];},
+  get tp(){return [[...placeNames(),...[...REM.values()].map(r=>r.name)]];},get tphere(){return [['all','@a',...[...REM.values()].map(r=>r.name)]];},
+  kill:[['@s']],spawnpoint:[['@s']]};
 function cmdCandidates(buf){
-  const parts=buf.replace(/^\//,'').split(' ');
-  const cur=parts[parts.length-1]||'';
-  let opts;
-  if(parts.length<=1)opts=CMD_LIST.filter(c=>isOp()||!OPONLY.has(c));
-  else{const sp=CMD_SPEC[parts[0]];opts=(sp&&sp[parts.length-2])?sp[parts.length-2]:[];}
-  return {parts,cur,matches:opts.filter(o=>o.toLowerCase().startsWith(cur.toLowerCase()))};
+  const parts=buf.replace(/^[\/\s]+/,'').split(/\s+/),word=parts[0].toLowerCase(),c=canonicalCmd(word);
+  let opts=[],cur=parts.at(-1),stem=parts.slice(0,-1);
+  if(window.BATTLE){opts=['give up'];cur=parts.join(' ');stem=[];}
+  else if(parts.length===1){
+    opts=commandNames();
+    if(word)opts.push(...[...CMD_ALIAS.keys()].filter(c=>availableCmd(c)));
+  }else if(availableCmd(word)){
+    const a=parts[1].toLowerCase();
+    if(c==='tp'||c==='tphere'){
+      const start=c==='tp'&&a==='@s'&&parts.length>2?2:1;
+      cur=parts.slice(start).join(' ');stem=parts.slice(0,start);opts=CMD_SPEC[c][0];
+      if(c==='tp'&&start===1&&cur.startsWith('@'))opts=['@s'];
+    }else if(c==='time'){
+      if(parts.length===2)opts=['set','add','query'].filter(v=>availableCmd(c,[v]));
+      else if(parts.length===3&&availableCmd(c,[a]))opts=a==='set'?Object.keys(TIMES):a==='query'?['daytime','day']:[];
+    }
+    else if(c==='give'||c==='clear'){
+      if(parts.length===2)opts=['@s',...itemSuggestions(c)];
+      else if(a==='@s'&&parts.length===3)opts=itemSuggestions(c);
+    }else if(word!=='normal'&&word!=='peaceful'&&!(c==='weather'&&a==='query'&&parts.length>2))opts=CMD_SPEC[c]?.[stem.length-1]||[];
+  }
+  return {parts,cur,stem,matches:opts.filter(o=>o.toLowerCase().startsWith(cur.toLowerCase()))};
 }
 function cmdHint(){
   $('cmdbar').classList.toggle('says',!!cmdBuf);
     if(isTouch&&(cmdBuf[0]!=='/'||!cmdBuf)){$('cmdhint').textContent='';return;}
   if(cmdBuf[0]!=='/'){PX.text($('cmdhint'),'chat \u00b7 Enter sends \u00b7 '+PX.c.a0+' what you typed before');return;}
-  const c=cmdCandidates(cmdBuf);
-  $('cmdhint').textContent=c.matches.length>10&&c.parts[0]==='spawn'?c.matches.slice(0,7).join('   ')+'   ...':c.matches.join('   ');
+  const c=cmdCandidates(cmdBuf),name=canonicalCmd(c.parts[0].toLowerCase());
+  $('cmdhint').textContent=c.matches.length?c.matches.slice(0,7).join('   ')+(c.matches.length>7?'   ...':''):
+    !window.BATTLE&&availableCmd(name)?syntax(name):'';
 }
 function renderCmd(){$('cmdinput').value=cmdBuf;cmdHint();}
 function cmdAutocomplete(){
-  const c=cmdCandidates(cmdBuf);
-  if(!c.matches.length)return;
-  const stem=c.parts.slice(0,-1).join(' ');
-  if(stem!==cmdTabStem||cmdTabList.join()!==c.matches.join()){cmdTabStem=stem;cmdTabList=c.matches;cmdTabIdx=0;}
-  else cmdTabIdx=(cmdTabIdx+1)%cmdTabList.length;
-  const np=c.parts.slice(0,-1);np.push(cmdTabList[cmdTabIdx]);
-  cmdBuf='/'+np.join(' ');renderCmd();
+  if(!cmdTabStem||cmdBuf!==cmdTabStem+cmdTabList[cmdTabIdx]){
+    const c=cmdCandidates(cmdBuf);if(!c.matches.length)return;
+    cmdTabStem='/'+(c.stem.length?c.stem.join(' ')+' ':'');cmdTabList=c.matches;cmdTabIdx=0;
+  }else cmdTabIdx=(cmdTabIdx+1)%cmdTabList.length;
+  cmdBuf=cmdTabStem+cmdTabList[cmdTabIdx];renderCmd();
 }
 let chatMode=false; // chat and commands use the real text box, so any keyboard or input method works
 function openCmd(prefix){
@@ -14579,10 +14666,11 @@ function quickRows(){ // what one would rather not type on a phone
   if(window.BATTLE){row('BATTLE',[['x','GIVE UP','/give up']]);return;}
   const at=held??(islandCycle?tday:-1);row('TIME',[['sun','DAY','/time set day',at>=0&&at<0.45],['dusk','SUNSET','/time set sunset',at>=0.45&&at<0.6],['moon','NIGHT','/time set night',at>=0.6]]);
   const sk=zoneKind();row('WEATHER',[['swap','BY ITSELF','/weather auto',!sk],['sun','CLEAR','/weather clear',sk===1],['rain','RAIN','/weather rain',sk===2],['bolt','THUNDER','/weather thunder',sk===3]]);
+  if(!isOp()){row('INFO',[['eye','COMMANDS','/help']]);return;}
   row('MODE',[['pick','CREATIVE','/gamemode creative',!survival&&!spec],['food','SURVIVAL','/gamemode survival',survival],['eye','SPECTATOR','/gamemode spectator',spec]]);
   row('WORLD',[['sword','NORMAL','/difficulty normal',!calm],['heart','PEACEFUL','/difficulty peaceful',calm]]);
-  if(!isOp())return;
-  row('GO TO',[['pier','PIER','/tp pier'],['peak','MOUNTAIN LAKE','/tp mountain']]);
+  row('INFO',[['eye','COMMANDS','/help'],['man','PLAYERS','/list'],['peak','POSITION','/coords']]);
+  row('GO TO',[['pier','PIER','/tp pier'],ISLE?['peak','CASTLE','/tp castle']:['peak','MOUNTAIN LAKE','/tp mountain']]);
   const l=[...REM.values()].slice(0,12).map(r=>['man',r.name,'/tp '+r.name]);if(l.length){row('FRIENDS',l);row('BRING HERE',[...(l.length>1?[['man','EVERYBODY','/tphere all']]:[]),...l.map(([i,n])=>[i,n,'/tphere '+n])]);}
 }
 function openChat(){openCmd('');}
@@ -14628,24 +14716,65 @@ function portBoats(){
 }
 setInterval(portBoats,4000);
 const softly=()=>{for(let i=0;i<60&&bodyHits(P.x,P.y,P.z,PW,PH);i++)P.y++;}; // not into a house or a tree
+function locateCommand(p){
+  const q=p.slice(1).join(' ').toLowerCase();
+  if(!q)return usage('locate');
+  let point;
+  if(q==='pier'||q==='harbour'||q==='harbor')point=['Pier',PORT.x,PORT.z];
+  else if(q==='spawn')point=['Your spawn',spawnPt.x,spawnPt.z];
+  else if(ISLE)point=ISLE.at(q);
+  else if(q==='mountain'||q==='lake'){
+    const s=findLakeSpawn();if(s)point=['Mountain lake',s.x,s.z];
+  }
+  if(!point)return toast('Unknown place. Try /locate pier');
+  const [name,x,z]=point;
+  chatLine(null,name+' · X '+Math.floor(x)+'  Z '+Math.floor(z)+' · '+(DIM?'Overworld':Math.round(Math.hypot(P.x-x,P.z-z))+' blocks away'));
+}
+function tpCoordinate(s,origin,center){
+  if(s==='~')return origin;
+  if(!/^~?[+-]?(?:\d+\.?\d*|\.\d+)$/.test(s))return NaN;
+  if(s.startsWith('~'))return origin+Number(s.slice(1));
+  return Number(s)+(center&&!s.includes('.') ? 0.5 : 0);
+}
 function tpCommand(p){
   if(!isOp()){toast('Only ops can teleport');return;}
-  const rest=p.slice(1).join(' ').trim(),q=rest.toLowerCase(),[x,y,z]=p.slice(1).map(parseFloat);
+  if(p[1]?.toLowerCase()==='@s')p=p.slice(1);
+  const q=p.slice(1).join(' ').toLowerCase();
   if(dead)return;
-  if(ISLE&&(q==='pier'||q==='harbour')){P.fly=false;moveTo(0,PORT.x+.5,SEA+5.02,PORT.z+.5,Math.PI);return;}
-  if(ISLE){const s=ISLE.at(q);if(s){const [n,a,c]=s;P.fly=false;moveTo(0,a+0.5,Math.max(heightAt(a,c),topAt(a,c).w)+1.02,c+0.5,yaw);
-    // Wait for the destination worker before checking for a tree or a player build.
-    if(islandPhone&&POOL.length&&!chunks.has(ckey(a>>4,c>>4)))landing={x:P.x,y:P.y,z:P.z};
-    else softly();
-    toast(n);return;}}
-  else if(q==='pier'||q==='harbour'){const h=heightAt(PORT.x,PORT.z);P.fly=false;moveTo(0,PORT.x+0.5,h+1.02,PORT.z+0.5,-Math.PI/2+0.12);toast('At the pier');return;}
+  if(!q)return usage('tp');
+  if(p.length===4){
+    const x=tpCoordinate(p[1],P.x,true),y=tpCoordinate(p[2],P.y,false),z=tpCoordinate(p[3],P.z,true);
+    if(fin(x,y,z)){
+      if(Math.abs(x)>=1e7||Math.abs(z)>=1e7||y<=LOW()||y>=WH)return toast('Coordinates outside the world');
+      moveTo(DIM,x,y,z);toast('Teleported');return;
+    }
+  }
+  if(q==='spawn'){P.fly=false;moveTo(0,spawnPt.x,spawnPt.y,spawnPt.z,spawnPt.look);checkLanding();return toast('At your spawn point');}
+  if(q==='pier'||q==='harbour'||q==='harbor'){
+    P.fly=false;moveTo(0,PORT.x+.5,ISLE?SEA+5.02:heightAt(PORT.x,PORT.z)+1.02,PORT.z+.5,ISLE?Math.PI:-Math.PI/2+.12);
+    return toast('At the pier');
+  }
+  const r=byName(q),place=ISLE&&ISLE.at(q);
+  if(place&&(r===undefined||place[0].toLowerCase()===q.replaceAll('-',' '))){
+    const [n,a,c]=place;P.fly=false;moveTo(0,a+0.5,Math.max(heightAt(a,c),topAt(a,c).w)+1.02,c+0.5,yaw);
+    checkLanding();toast(n);return;
+  }
   if(!ISLE&&(q==='mountain'||q==='lake')){const s=findLakeSpawn();if(!s)return;P.fly=false;moveTo(0,s.x,s.y,s.z,s.look);setTimeout(()=>{if(DIM===0&&Math.hypot(P.x-s.x,P.z-s.z)<40)lakeBoat(s);},2500);toast('At the mountain lake');return;}
-  if(p.length===4&&![x,y,z].some(isNaN)){moveTo(DIM,x+0.5,y,z+0.5);toast('Teleported');return;}
-  const r=byName(q);
-  if(!r){toast(q&&isNaN(x)?'Nobody here is called '+rest:'Usage: /tp pier | mountain | <player> | <x> <y> <z>');return;}
+  if(r===false)return toast('More than one player matches. Use a full name');
+  if(!r)return toast('No matching player or place. '+syntax('tp'));
   if(!goTo(r,'With '+r.name,'Aboard with '+r.name))toast('There is no safe ground near '+r.name);
 }
-const byName=q=>{const l=[...REM.values()],n=r=>r.name.toLowerCase().replace(/\s+/g,' ');return l.find(r=>n(r)===q)||(q&&l.find(r=>n(r).startsWith(q)));};
+function checkLanding(){
+  // Wait for the destination worker before checking for a tree or a player build.
+  if(islandPhone&&POOL.length&&!chunks.has(ckey(Math.floor(P.x)>>4,Math.floor(P.z)>>4)))landing={x:P.x,y:P.y,z:P.z};
+  else softly();
+}
+function byName(q){
+  if(!q)return;
+  const name=r=>r.name.toLowerCase().replace(/\s+/g,' '),matches=[...REM.values()].filter(r=>name(r).startsWith(q));
+  const exact=matches.filter(r=>name(r)===q),l=exact.length?exact:matches;
+  return l.length>1?false:l[0];
+}
 function softSpot(X,Y,Z){ // where somebody on foot can stand or swim, as near as possible: below, else beside; null: nowhere
   const at=(x,y,z)=>getBlock(Math.floor(x),Math.floor(y),Math.floor(z)),hit=(x,y,z)=>bodyHits(x,y,z,PW,PH),bad=t=>isLavaAny(t)||t===CACTUS||t===CAMP||t===PORTAL||t===ENDPORTAL||(t>BUSH&&t<BUSH+4);
   const good=(x,y,z)=>(hit(x,y-1,z)||isWaterAny(at(x,y+0.2,z)))&&!hit(x,y,z)&&![y-0.5,y+0.2,y+1.2].some(q=>bad(at(x,q,z)));
@@ -14691,7 +14820,7 @@ async function opEnter(code){
   OP=toHex(k);opWait=0;try{sessionStorage.setItem(OPKEY,JSON.stringify([OPPUB,OP]));}catch(e){}
   toast('You are op now. /tp and /tphere work, and you see the commands of others');opTell('is op now');
 }
-function opEnd(){PAST=PAST.filter(q=>q!==OP_RECALL);opTry++;opWait=0;if(!isOp()){toast('You are not op');return;}OP=null;try{sessionStorage.removeItem(OPKEY);}catch(e){}toast('You are not op any more');opTell('is not op any more');}
+function opEnd(){PAST=PAST.filter(q=>q!==OP_RECALL);opTry++;opWait=0;if(!isOp()){toast('You are not op');return;}OP=null;clearLineup();cmdTabStem='';try{sessionStorage.removeItem(OPKEY);}catch(e){}toast('You are not op any more');opTell('is not op any more');}
 const opSecret=async(mine,theirs)=>crypto.subtle.importKey('raw',await sha256((await secp()).getSharedSecret(mine,theirs)),'AES-GCM',false,['encrypt','decrypt']);
 function opTell(s){opDo(async()=>{ // to all ops: what I typed. My number is sealed in, so nobody can pass it on as their own
   if(!NET)return;
@@ -14707,8 +14836,9 @@ function opHear(id,who,m){
 }
 function bringCommand(p){
   if(!isOp()){toast('Only ops can teleport');return;}
-  const rest=p.slice(1).join(' ').trim(),q=rest.toLowerCase(),one=q==='all'?null:byName(q),l=one?[one]:q==='all'?[...REM.values()]:[];
-  if(!l.length){toast(q?q==='all'?'Nobody else is here':'Nobody here is called '+rest:'Usage: /tphere <player> | all');return;}
+  const q=p.slice(1).join(' ').toLowerCase(),all=q==='all'||q==='@a',one=all?null:byName(q),l=one?[one]:all?[...REM.values()]:[];
+  if(one===false)return toast('More than one player matches. Use a full name');
+  if(!l.length){toast(all?'Nobody else is here':q?'No matching player':'Usage: '+syntax('tphere'));return;}
   const key=unHex(OP),at=opAt=Math.max(Date.now(),opAt+1);bringT=performance.now();
   opDo(async()=>{const S=await secp();for(const r of l)NET.event({t:'bring',to:r.id,at,g:toHex(await S.schnorr.signAsync(await bringText(MYID,r.id,at),key))});});
   toast(one?'Bringing '+one.name:'Bringing everybody');
@@ -14917,6 +15047,65 @@ function spawnCommand(parts){
     return toast((LINEUP_NAMES[k]||k[0].toUpperCase()+k.slice(1))+' spawned '+Math.round(Math.hypot(x-P.x,z-P.z))+' blocks ahead');
   }
 }
+// Use the creative catalogue, including the current room's enabled mod items.
+const itemId=t=>NAMES[t].toLowerCase().replace(/[^a-z0-9]+/g,'_').replace(/^_|_$/g,'');
+const commandItems=()=>bagAll.filter(t=>NAMES[t]&&!OFF.has(t));
+function itemSuggestions(c){
+  const items=c==='clear'?SL.filter(Boolean).map(s=>s.t):commandItems();
+  return [...new Set(items.filter(t=>NAMES[t]).map(itemId))].sort();
+}
+function itemCommand(c,args){
+  if(dead||spec)return toast('Leave spectator mode or respawn first');
+  if(args[0]==='@s')args.shift();
+  if(c==='clear'&&args.length===0)return toast('Use /clear confirm to empty your bag');
+  const all=c==='clear'&&args.length===1&&args[0]==='confirm';
+  if(!args.length||args[0].startsWith('@'))return usage(c);
+  const count=args.length>1&&/^\d+$/.test(args.at(-1))?Number(args.pop()):c==='give'?1:Number.MAX_SAFE_INTEGER;
+  if(!Number.isSafeInteger(count))return toast('Item count is too large');
+  if(c==='give'&&(count<1||count>64))return toast('Use a count from 1 to 64');
+  const id=args.join('_').replaceAll('-','_');
+  const heldItem=c==='clear'?SL.find(s=>s&&NAMES[s.t]&&itemId(s.t)===id):null;
+  const t=all?null:heldItem?.t??commandItems().find(t=>itemId(t)===id);
+  if(!all&&t===undefined)return toast('Unknown item. Try '+syntax(c));
+  if(c==='give'){
+    if(room(t)<count)return toast('Not enough room in your bag');
+    give(t,count);return toast('Added '+count+' × '+NAMES[t]);
+  }
+  let n=0;
+  for(let i=0;i<SL.length;i++){
+    const s=SL[i];if(!s||!all&&s.t!==t)continue;
+    const take=count===0?s.n:Math.min(s.n,count-n);n+=take;
+    if(count!==0){s.n-=take;if(!s.n)SL[i]=null;}
+  }
+  if(count!==0)invChanged();
+  toast((count===0?'Found ':'Removed ')+n+(all?' items':' × '+NAMES[t]));
+}
+function timeCommand(args){
+  const [verb,value]=args,ticks=Math.floor((held??tday)*24000+1e-7)%24000;
+  if(!verb||verb==='query'&&args.length<=2){
+    if(value==='day')return toast('Day '+dayCount);
+    if(!value||value==='daytime')return toast('Time: '+ticks+' ticks');
+    return usage('time');
+  }
+  if(args.length!==2||!['add','set'].includes(verb))return usage('time');
+  if(verb==='set'&&Object.hasOwn(TIMES,value)){setTday(TIMES[value]/24000);return toast('Time set to '+value);}
+  // Old fractional sun positions still work. Integers always mean ticks, including 1.
+  if(verb==='set'&&/^0?\.\d+$/.test(value)&&Number(value)<1){
+    setTday(Number(value));return toast('Time set');
+  }
+  if(!/^\d+$/.test(value)||Number(value)>2147483647)return usage('time');
+  const n=Number(value);
+  if(verb==='set'){setTday(n%24000/24000);return toast('Time set to '+n%24000+' ticks');}
+  // Advance by the requested interval, including whole days. setTday alone
+  // would skip a day on rounding down and lose multiples of 24000.
+  const now=worldDays(),phase=now-Math.floor(now),sun=held??sunAt(phase);
+  const next=sun+n/24000,days=Math.floor(next),v=next-days;
+  if(held!==null)setTday(v);
+  timeOff+=(days+(held===null?clockAt(v)-phase:0))*DAY;
+  tday=v;dayCount=Math.floor(now)+days+1;
+  if(NET)NET.setMeta('time',timeOff);
+  toast('Added '+n+' ticks');
+}
 function execCmd(str){
   if(window.BATTLE){
     if(/^\/?give\s+up$/i.test(str.trim()))voyage.giveUp();else toast('Sub Battle allows only /give up');
@@ -14924,38 +15113,65 @@ function execCmd(str){
   }
   const raw=str.trim().replace(/^[\/\s]+/,'');
   if(!raw)return;
-  const p=raw.split(/\s+/),c=p[0].toLowerCase();
-  if(/^deop/.test(c)){opEnd();return;}if(/^op/.test(c)&&!modOf(c)){opEnter(raw.slice(2).trim());return;}
+  const p=raw.split(/\s+/),word=p[0].toLowerCase(),c=canonicalCmd(word);
+  if(/^op/.test(word)&&!modOf(word))return opEnter(raw.slice(2).trim());
+  const args=p.slice(1).map(s=>s.toLowerCase()),[a,b]=args;
+  // /deop also cancels an in-progress operator sign-in.
+  if(c==='deop'){if(!args.length)opEnd();else usage(c);return;}
+  if(!availableCmd(c,args)){
+    if(!isCmd(c))return toast('There is no such command. /help lists them');
+    if(c==='tp'||c==='tphere')return toast('Only ops can teleport');
+    if(c==='weather'&&b==='all')return toast('Only an op can change the weather of the whole world');
+    if(c==='time'||c==='weather')return usage(c);
+    return toast('Only ops can use that command. Try /help');
+  }
+  if(c==='help')return args.length>1?usage(c):commandHelp(a);
+  if(c==='list'||c==='seed'||c==='coords'){
+    if(args.length)return usage(c);
+    if(c==='seed')return toast('Seed: '+seed);
+    if(c==='coords')return chatLine(null,DIMNAME[DIM]+' · X '+Math.floor(P.x)+'  Y '+Math.floor(P.y)+'  Z '+Math.floor(P.z));
+    const names=[myName,...[...REM.values()].map(r=>r.name)];
+    return chatLine(null,names.length+' online · '+names.join(', '));
+  }
+  if(c==='locate')return locateCommand(p);
+  if(c==='give'||c==='clear')return itemCommand(c,args);
+  if(c==='kill'||c==='spawnpoint'){
+    if(args.length&&!(args.length===1&&a==='@s'))return usage(c);
+    if(c==='kill'){
+      if(!survival)return toast('Only in survival');
+      if(!dead&&!win){hp=0;die();updateHearts();}
+      return;
+    }
+    if(dead||spec||DIM!==0||!P.onGround||P.fly||riding||mount||pass||modHook('inside')||
+       !bodyHits(P.x,P.y-.1,P.z,PW,PH)||bodyHits(P.x,P.y,P.z,PW,PH))return toast('Stand on solid ground in the Overworld first');
+    spawnPt={x:P.x,y:P.y,z:P.z};return toast('Respawn point set');
+  }
   if(c==='spawn')return spawnCommand(p.slice(1));
-  if(c==='animals')return showLineup(p[1]);
-  if(c==='gamemode'||c==='gm'){
-    const a=(p[1]||'').toLowerCase();
+  if(c==='animals')return args.length>1?usage(c):showLineup(a);
+  if(c==='gamemode'){
+    if(!a)return toast('Game mode: '+(spec?'Spectator':survival?'Survival':'Creative'));
+    if(args.length>1)return usage(c);
     if(a==='survival'||a==='s'||a==='0'){setMode(true);keep('mode','survival');toast('Game mode: Survival');}
     else if(a==='creative'||a==='c'||a==='1'){setMode(false);keep('mode','creative');toast('Game mode: Creative');}
     else if(a==='spectator'||a==='sp'||a==='3'){if(dead)return;if(!spec)setMode(false,true);toast('Game mode: Spectator. '+(isTouch?'Nobody sees you':'Nobody sees you, the wheel changes your speed'));}
-    else toast('Usage: /gamemode survival|creative|spectator');
+    else usage(c);
   }else if(c==='time'){
-    if((p[1]||'').toLowerCase()==='set'){
-      const a=(p[2]||'').toLowerCase();
-      const map={day:0.25,noon:0.25,night:0.75,midnight:0.75,sunrise:0.0,sunset:0.5};
-      if(a in map){setTday(map[a]);toast('Time set to '+a);}
-      else{const n=parseFloat(a);
-        if(!isNaN(n)){setTday(((n>1?n/24000:n)%1+1)%1);toast('Time set');}
-        else toast('Usage: /time set day|night|<ticks>');}
-    }else toast('Usage: /time set <day|night|noon|midnight>');
+    timeCommand(args);
   }else if(c==='weather'){
-    const v=SKYOF[(p[1]||'').toLowerCase()];if(v===undefined)toast('Usage: /weather clear | rain | thunder | auto');else orderSky(v,p[2]==='all');
+    if(!a||a==='query'&&!b)return toast(DIM?'There is no weather here':'Weather setting: '+SKIES[zoneKind()]);
+    if(!Object.hasOwn(SKYOF,a)||args.length>2||b&&b!=='all')return usage(c);
+    orderSky(SKYOF[a],b==='all');
   }else if(c==='tp')tpCommand(p);
   else if(c==='tphere')bringCommand(p);
-  else if(c==='difficulty'||c==='peaceful'||c==='normal'){
-    const a=c==='difficulty'?(p[1]||'').toLowerCase():c;if(a==='peaceful'||a==='normal')setCalm(a==='peaceful',true);else toast('Usage: /difficulty peaceful | normal');
+  else if(c==='difficulty'){
+    if(args.length>(word===c?1:0))return usage(c);
+    const mode=word===c?a:word;
+    if(!mode)return toast('Difficulty: '+(calm?'Peaceful':'Normal'));
+    if(mode==='peaceful'||mode==='normal')setCalm(mode==='peaceful',true);else usage(c);
   }
-  else if(c==='seed'){toast('Seed: '+seed);}
-  else if(c==='kill'){if(survival)damagePlayer(999,P.x+1,P.z);else toast('Only in survival');}
-  else if(c==='mod')modCommand(p);
+  else if(c==='mod')return args.length>2?usage(c):modCommand(p);
+  else if(c==='sub'&&modOf(c)&&(args.length>1||a&&!CMD_SPEC.sub[0].includes(a)))usage(c);
   else if(modOf(c))modOf(c).commands[c](p);
-  else if(c==='help'){toast('/animals  /spawn  /gamemode  /difficulty  /time set  /weather  '+(isOp()?'/tp  /tphere  /deop  ':'')+'/seed  /mod  /kill'+MODS.filter(m=>m.on).map(m=>Object.keys(m.commands).map(q=>'  /'+q).join('')).join(''));}
-  else toast('There is no such command. /help lists them'); // without the word: it may be a mistyped /op
 }
 $('cmdinput').readOnly=true;
 
