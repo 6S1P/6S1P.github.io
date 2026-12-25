@@ -7208,6 +7208,7 @@ function burning(m,dt){ // true if it died of it
   return !!m.dead;
 }
 function updateMob(m,dt){
+  if(m.dead)return;
   if(m.ridden){if(m.face)lively(m,NOBODY,dt,false);return;}
   if(m.kind==='hghast')return updateHappy(m,dt);if(m.kind==='blaze')return updateBlaze(m,dt);if(m.kind==='breeze')return updateBreeze(m,dt);
   if(m.kind==='bee')return updateBee(m,dt);if(m.kind==='parrot')return updateParrot(m,dt);
@@ -7450,11 +7451,87 @@ function damageMob(m,dmg,fromPlayer,src,fx){ // src: the remote player who hit i
   }
   if(m.kind==='enderman'&&Math.random()<0.5)m.tpT=0;
 }
+// Damage, loot and ownership end immediately. Only the existing model stays
+// in the scene for the final pose. No collision box, AI or network transform.
+const falls=[],fallenIds=[];
+function startFall(m){
+  const {group:g,x,y,z,kind:k}=m,light=isTouch||saver||LEAN;
+  if(!g.visible||falls.length>=(light?4:10)||Math.hypot(P.x-x,P.y-y,P.z-z)>(light?32:56))return false;
+  const wet=isWaterAny(islandLife.block(x,y+.22,z));
+  const flying=k==='parrot'||k==='bee';
+  const dir=((m.nid||m.n||0)&1)?1:-1;
+  const scale=m.ghost?m.base:g.scale.x;
+  // Find the side and centre of the actual model, including young animals.
+  g.position.set(0,0,0);g.rotation.set(0,0,0);g.scale.setScalar(scale);
+  if(m.face)m.face(1,0);
+  const box=new THREE.Box3().setFromObject(g);
+  const side=Math.max(.07,dir>0?-box.min.x:box.max.x);
+  const mid=(box.min.y+box.max.y)*.5,h=box.max.y-box.min.y;
+  const yaw=m.yaw;
+  g.position.set(x,y,z);g.rotation.set(0,yaw,0,'YXZ');
+  let drop=0;
+  if(flying&&!wet)for(let i=1;i<=16;i++){
+    const b=islandLife.block(x,y-i*.125,z);
+    if(b<0||isSolid(b)||isWaterAny(b))break;
+    drop=i*.125;
+  }
+  falls.push({m,g,x,y,z,dim:DIM,t:0,dir,scale,side,mid,h,wet,drop,
+    neck:m.wild?.neck?.rotation.x,duration:wet?.92:flying?.76:.66+Math.min(.32,.085*h),
+    dx:Math.cos(yaw),dz:-Math.sin(yaw),nod:m.head?.rotation.x||0});
+  return true;
+}
+function fallPuff(a){
+  const n=isTouch||saver||LEAN?8:14,r=Math.max(.18,Math.min(.8,a.h*.33));
+  const {x,y,z}=a.g.position;
+  for(let j=0;j<n;j++){
+    const i=pNext;pNext=(pNext+1)%PMAX;
+    const d=pDat[i],q=j*2.4,u=Math.cos(q),v=Math.sin(q),b=.78+.22*Math.random();
+    d.life=.22+.24*Math.random();d.slow=1;
+    d.vx=u*(a.wet?.32:1.15);d.vy=(a.wet?1.6:.55)+Math.random();d.vz=v*(a.wet?.32:1.15);
+    pPos[i*3]=x+u*r*.65;pPos[i*3+1]=y+r*Math.random();pPos[i*3+2]=z+v*r*.65;
+    pCol[i*3]=b*(a.wet?.38:1);pCol[i*3+1]=b*(a.wet?.85:.97);pCol[i*3+2]=b*(a.wet?1:.89);
+  }
+  pGeo.attributes.color.needsUpdate=true;
+}
+function updateFalls(dt){
+  for(let i=falls.length-1;i>=0;i--){
+    const a=falls[i],{m,g,dir,mid,wet}=a;
+    const t=(a.t+=dt)/a.duration;
+    if(t>=1||DIM!==a.dim||Math.hypot(P.x-a.x,P.y-a.y,P.z-a.z)>64){
+      dropTree(g);falls.splice(i,1);continue;
+    }
+    // Ease into the fall, settle once on the shoulder, then tuck into the puff.
+    const f=sst(.06,wet?.8:.61,t),shrink=sst(.76,1,t),size=1-shrink;
+    const bounce=wet?0:Math.sin(Math.PI*sst(.61,.78,t));
+    const roll=dir*(f*(wet?Math.PI:1.56)-bounce*.105);
+    const s=Math.sin(roll),c=Math.cos(roll);
+    const hop=Math.sin(Math.PI*sst(0,.52,t))*Math.min(.14,.12*a.h);
+    // Roll over the feet first. The outer ear or shoulder only bears weight at the end.
+    const contact=Math.min(a.side,m.w)+(a.side-Math.min(a.side,m.w))*sst(.48,1,f);
+    const side=s*(wet?mid:Math.min(mid*.44,a.side*.72));
+    const shift=side+s*mid*shrink;
+    const lift=wet?mid*(1-c)+.38*f:hop+contact*Math.abs(s)+.055*bounce-a.drop*sst(.1,.68,t);
+    g.rotation.z=roll;g.scale.setScalar(a.scale*size);
+    g.position.set(a.x+a.dx*shift,a.y+lift+c*mid*shrink,a.z+a.dz*shift);
+    if(m.head&&!wet)m.head.rotation.x=a.nod-.32*sst(.03,.5,t);
+    if(m.kind==='giraffe')m.wild.neck.rotation.x=a.neck+(-.88-a.neck)*sst(.1,.69,t);
+    if(m.kind==='elephant')for(const joint of m.wild.trunk){
+      joint.rotation.x+=(.23-joint.rotation.x)*Math.min(1,dt*7);
+      joint.rotation.z+=(-dir*.09*f-joint.rotation.z)*Math.min(1,dt*9);
+    }
+    for(let j=0;j<m.legs.length;j++)m.legs[j].rotation.x+=((j%2?.32:-.32)-m.legs[j].rotation.x)*Math.min(1,dt*9);
+    if(m.flap&&t<.45)m.flap(t*.8,1-t/.45);
+    if(wet&&SEAKIND.has(m.kind)&&t<.55)seaLook(m,t*(1-t*.7));
+    if(t>=.83&&!a.puffed){fallPuff(a);a.puffed=true;}
+  }
+}
 function killMob(m,fromPlayer,src){
+  if(m.dead)return;
   unrope(m,true);
   m.dead=true;
   const col=m.kind==='slime'?SLIMEB:m.kind==='blaze'||m.kind==='magma'?LAVA:m.kind==='breeze'?SNOW:m.kind==='wskel'?COAL:m.kind==='ghast'?SNOW:m.kind==='enderman'?OBSIDIAN:m.kind==='zombie'?MOSSY:m.kind==='creeper'?LEAVES:m.kind==='skeleton'?BONEMEAL:SPIDERS.has(m.kind)||m.kind==='wither'?COAL:DIRT;
-  blockParticles(Math.floor(m.x),Math.floor(m.y+m.h*0.5),Math.floor(m.z),col);
+  const animal=ANIMALS.has(m.kind);
+  if(!animal)blockParticles(Math.floor(m.x),Math.floor(m.y+m.h*0.5),Math.floor(m.z),col);
   if(src)NET.event({t:'loot',to:src.id,k:m.kind,x:m.x,y:m.y,z:m.z,e:m.ex|0,b:m.baby?1:0});
   else mobLoot(m.kind,m.x,m.y,m.z,fromPlayer,m.ex,m.baby);
   if(m.camp&&(m.ex&1||m.kind==='witch')){CAMPT.set(m.camp.k,performance.now()+12e5);NET.event({t:'camp',k:m.camp.k});}
@@ -7463,7 +7540,14 @@ function killMob(m,fromPlayer,src){
   if(m.post){SHDEAD.add(m.post);NET.event({t:'guard',k:m.post});}
   if((m.kind==='villager'||m.kind==='golem')&&HOME)VDEAD.set(vkey(HOME)+(m.kind==='golem'?'g':m.ex&63),performance.now()+9e5);
   const i=MOBS.indexOf(m);
-  if(i>=0){removeMob(m);MOBS.splice(i,1);}
+  if(i>=0){
+    MOBS.splice(i,1);
+    if(animal&&m.nid&&REM.size){
+      if(fallenIds.length>=16)fallenIds.shift();
+      fallenIds.push({id:m.nid,dim:DIM,until:performance.now()+1250});
+    }
+    if(!animal||!startFall(m))removeMob(m);
+  }
   if(isBlob(m.kind)&&(m.ex&3)&&MOBS.length<60)for(let i=0,n=2+(Math.random()*2|0);i<n;i++){const o=spawnMob(m.kind,m.x+(Math.random()-0.5)*m.w,m.y+0.1,m.z+(Math.random()-0.5)*m.w,(m.ex&3)-1,false);o.vy=4;o.vx=(Math.random()-0.5)*5;o.vz=(Math.random()-0.5)*5;o.atk=0.8;}
 }
 const LOOT={duck:[[FEATHER,0,2],[CHICK,1,1]],deer:[[LEATHER,0,2]],goat:[[MUTTON,1,2]],turtle:[[SEAG,0,2]],breeze:[[BRROD,1,2]],panda:[[BAMB,0,2]],warden:[[SCULK,4,9],[SENS,1,2],[ECHO,1,2]],rabbit:[[RABBIT,0,1],[LEATHER,0,1]],cat:[[STRING,0,2]],piglin:[[GOLDI,0,1]],zpig:[[ROTTEN,0,1]],hoglin:[[PORK,2,4],[LEATHER,0,1]],strider:[[STRING,2,5]],witch:[[GLOWSTONE,0,1],[REDST,0,2],[GUNPOW,0,1],[BOTTLE,0,2],[SPEYE,0,1],[STICK,0,2]],pillager:[[ARROW,0,3],[EMERALD,0,1]],vindic:[[EMERALD,0,1]],evoker:[[EMERALD,0,1]],ravager:[[LEATHER,0,3]],guardian:[[PSHARD,0,2],[PCRYST,0,1],[FISH,0,1]],wither:[[STAR,1,1]],cspider:[[STRING,0,2],[SPEYE,0,1]],wskel:[[COAL,0,1],[BONE,0,2]],magma:[[MCREAM,0,1]],ghast:[[GTEAR,1,1],[GUNPOW,0,2]],fish:[[FISH,1,1]],tuna:[[TUNA,1,2]],grouper:[[GROUPF,1,2]],swordf:[[SWORDF,1,3]],shark:[[SHARKM,1,3],[STOOTH,0,2]],squid:[[INK,1,3]],shulker:[[SHELL,0,1],[PEARL,0,1],[ROCKET,1,3]],sheep:[[WOOLW,1,1],[MUTTON,1,2]],pig:[[PORK,1,3]],cow:[[BEEF,1,3],[LEATHER,0,2]],chicken:[[CHICK,1,1],[FEATHER,0,2]],zombie:[[ROTTEN,0,2]],
@@ -13627,6 +13711,7 @@ const LINEUP=[
   ['squid','angler','goat','wolf','pig','sheep','monkey','dolphin','manta','jelly','shoal','tuna'],
   ['strider','hoglin','panda','deer','giraffe','elephant','cow','horse','whale','shark','swordf','grouper']
 ];
+const ANIMALS=new Set(LINEUP.flat().filter(k=>MODEL[k]));
 const LINEUP_NAMES={gull:'Seagull',fish:'Reef fish',shoal:'School fish',goat:'Mountain goat',turtle:'Sea turtle',manta:'Manta ray',jelly:'Jellyfish',angler:'Anglerfish',swordf:'Swordfish'};
 let lineup=null;
 function clearLineup(){
@@ -14430,6 +14515,7 @@ function loop(at){
     updateNet(dt);
     if(survival&&!dead)updateFx(dt);
     updateMobs(dt);
+    if(falls.length)updateFalls(dt);
     updateParticles(dt);
     updateFallers(dt);
     updateTNT(dt);
@@ -14830,7 +14916,12 @@ function onEnts(id,m){
     g.tx=x;g.ty=y;g.tz=z;g.tyaw=yw;g.fl=fl;
     if(g.ex!==ex){g.ex=ex;if(g.look)g.look(ex);sizeMob(g);}
   }
-  for(const [n,g] of r.ents)if(!keep.has(n)){dropTree(g.group);r.ents.delete(n);}
+  // Missing entities can also be out of range. Animate only confirmed deaths.
+  const ended=Array.isArray(m.fall)&&m.fall.length<=16?m.fall:null;
+  for(const [n,g] of r.ents)if(!keep.has(n)){
+    r.ents.delete(n);
+    if(!(ended&&ended.includes(n)&&g.mob&&ANIMALS.has(g.kind)&&startFall(g)))dropTree(g.group);
+  }
   r.entT=performance.now();
   if(m.dr)onDragon(id,m.dr);
 }
@@ -14953,6 +15044,12 @@ function netSendEnts(){
   }
   const m={d:DIM,l};
   if(seen)islandLife.write(m);
+  // Keep just the IDs through one slow relay interval. No extra packets.
+  if(fallenIds.length){
+    const now=performance.now();
+    while(fallenIds.length&&fallenIds[0].until<=now)fallenIds.shift();
+    for(const f of fallenIds)if(f.dim===DIM)(m.fall??=[]).push(f.id);
+  }
   if(DRAGON&&DIM===2&&endLeader()===MYID){
     const D=DRAGON;let c=0;for(const k of CRYSTALS)c|=1<<k.i;
     m.dr={x:q(D.x),y:q(D.y),z:q(D.z),w:q(D.yaw),h:D.hp,p:D.phase,t:q(D.t),a:q(D.ang),c};
