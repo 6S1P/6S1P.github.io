@@ -4250,7 +4250,7 @@ const profileStore=()=>ACCOUNT?.store||localStorage;
 const kept=k=>{try{return profileStore().getItem('blockcraft.'+k);}catch(e){return null;}},keep=(k,v)=>{try{profileStore().setItem('blockcraft.'+k,v);}catch(e){}};
 const isTouch='ontouchstart' in window&&matchMedia('(pointer:coarse)').matches; // a laptop with a touchscreen is not a phone
 const TOUCHSAY=[[/W flies where you look, Space goes up, /,'The stick flies where you look, '+PX.c.fly+' goes up, '],[/W A S D ride, Space jumps, C gets off/,'The stick rides, '+PX.c.up+' jumps, '+PX.c.out+' gets off'],[/W \/ S (row|push)(, A \/ D turn)?, SPACE gets out/,'The stick: $1. '+PX.c.out+' gets out'],
-  [/SPACE gets out/,PX.c.out+' gets out'],[/^press E, /,'open your bag, '],[/(Space: up, C: down)/,PX.c.fly+' '+PX.c.dive+' up, down'],[/by clicking/,'by tapping'],[/[Rr]ight-click/g,m=>m[0]==='R'?'Tap':'tap'],[/\bclick\b/g,'tap'],[/L or a tap closes/,'A tap closes']];
+  [/SPACE gets out/,PX.c.out+' gets out'],[/^press E, /,'open your bag, '],[/(Space: up, Shift: down)/,PX.c.fly+' '+PX.c.dive+' up, down'],[/by clicking/,'by tapping'],[/[Rr]ight-click/g,m=>m[0]==='R'?'Tap':'tap'],[/\bclick\b/g,'tap'],[/L or a tap closes/,'A tap closes']];
 const touchSay=s=>{if(isTouch)for(const [a,b] of TOUCHSAY)s=s.replace(a,b);return s;}; // the same words for somebody without keys
 window.addEventListener('error',e=>{$('err').textContent=e.message;});
 
@@ -6278,7 +6278,7 @@ function updatePlayer(dt){
   if(inWater&&!P.fly)sp*=0.55;
   if(sneak||eatT>0||bowT>0)sp*=sneak?0.3:0.4;
   const web=!P.fly&&(fb1===WEB||fb2===WEB||getBlock(wx,Math.floor(P.y+0.05),wzz)===WEB);
-  // under water one swims lying flat, where one looks; Shift or W twice: faster. Between low rocks one stays down
+  // under water one swims lying flat, where one looks; sprint or W twice: faster. Between low rocks one stays down
   if(P.swim){if(mz>0.3&&inWater)P.swimT=0.3;else P.swimT-=dt;if(P.fly||web||P.swimT<=0)standUp();}
   else if(mz>0.3&&!P.fly&&!web&&!onLad&&!dead&&!P.rip&&isWaterAny(wetBlock(P.x,P.y+P.eye,P.z))&&wetBlock(P.x,P.y+P.eye+0.25,P.z)!==AIR)lieDown();
   const swimming=P.swim&&inWater,fast=swimming&&(shift||sprintLatch)&&(food>6||!survival);
@@ -6316,7 +6316,7 @@ function updatePlayer(dt){
   }else if(P.lev>0&&!P.fly){
     P.lev-=dt;P.vy+=(1.8-P.vy)*(1-Math.exp(-6*dt));
   }else if(P.fly){
-    const up=spec?specV*0.86:isOp()?flyV*(island?0.774:0.86):island?9.72:12,ty=(keys.Space?up:0)+(shift?-up:0);
+    const up=spec?specV*0.86:isOp()?flyV*(island?0.774:0.86):island?9.72:12,ty=(keys.Space?up:0)-(keys.KeyC?up:0);
     P.vy+=(ty-P.vy)*(1-Math.exp(-10*dt));
     if(island&&!spec&&!isOp()&&dt>0){
       const room=FLYTOP-P.y;
@@ -6350,7 +6350,7 @@ function updatePlayer(dt){
   if(P.rip){const r=P.rip;r.t-=dt;P.vx=r.x*r.v;P.vy=r.y*r.v;P.vz=r.z*r.v;half=0;if(r.t<=0||dead||(P.hitWall&&r.t<0.3))P.rip=null;}
   if(web||onLad)half=0;
   if(web){P.glide=false;P.vy=Math.max(-1.3,Math.min(3,P.vy));}
-  if(onLad&&!inWater){ // climb by walking against it or with Space, C holds on
+  if(onLad&&!inWater){ // climb by walking against it or with Space, sneak holds on
     if(P.vy<-2.6)P.vy=-2.6;
     if(keys.Space||(P.hitWall&&mz>0))P.vy=2.6;
     else if(sneak&&P.vy<0)P.vy=inScaf?-2.6:0;
@@ -8616,7 +8616,7 @@ function flyHappy(dt){ // the one who climbed on first steers: W where you look,
   if(keys.KeyC&&stepOff(m)){mount=null;m.ridden=false;m.vx=m.vz=m.vy=0;}
   return true;
 }
-const offB=()=>isTouch?PX.c.out:'C';
+const offB=()=>isTouch?PX.c.out:keyName(KEYOF.KeyC);
 let pass=null; // I sit behind somebody who flies: whose it is, which one, where
 function boardPass(m){
   const r=REM.get(m.owner);if(!r||!r.sit||r.dim!==DIM||Math.hypot(r.x-m.x,r.z-m.z)>4||Math.abs(r.y-m.y-SEATY)>3)return false;
@@ -9388,7 +9388,7 @@ function mountHorse(m){
   if(mount||riding)return;
   mount=m;m.dry=[P.x,P.y,P.z];m.ridden=true;m.keep=true;m.flee=0;m.love=0;mountT=0;buckT=1.5+Math.random()*2;third=third||0;
   keys={};mineHeld=placeHeld=false;
-  toast(m.kind==='hghast'?'W flies where you look, Space goes up, '+offB()+' gets off. Friends can climb on too':m.ex&16?'W A S D ride, Space jumps, C gets off':m.ex&8?'It needs a saddle before you can steer. C gets off':'Hold on! Keep trying until it likes you');
+  toast(m.kind==='hghast'?'W flies where you look, Space goes up, '+offB()+' gets off. Friends can climb on too':m.ex&16?(isTouch?'W A S D ride, Space jumps, C gets off':'W A S D ride, '+keyName(KEYOF.Space)+' jumps, '+offB()+' gets off'):m.ex&8?'It needs a saddle before you can steer. '+offB()+' gets off':'Hold on! Keep trying until it likes you');
   SND.tone({f:340,dur:0.12,vol:0.2,type:'triangle',slide:1.3});
 }
 function offSpot(m){ // where to step down beside it: dry ground, one block higher if need be
@@ -13954,7 +13954,7 @@ const GSHOW=[['FIRST STEPS',GOALS.map(g=>[g[0],{wood:LOG,table:CRAFT,pick:TOOL0,
   ['FARM AND ANIMALS',[['breed',WHEATI,'feed two animals of a kind their favourite food'],['dog',BONE,'tame a wolf with bones'],['horse',SADDLE,'tame a horse and put a saddle on it'],['dye',DYE+4,'dye a sheep'],['fish',FROD,'catch a fish with a rod']]],
   ['UP IN THE AIR',[['hghast',DGHA,'put a dried ghast on water (four ghast tears round soul sand) and let it grow up'],['sky4',HARN,'fly on a happy ghast with a friend (harness: leather, glass, wool)']]],
   ['TRIAL CHAMBERS',[['trial',TUFB,'find the trial chambers: a small ruin of tuff and copper, and a ladder down'],['vault',TKEY,'win a fight at a trial spawner and open a vault with the key'],['wind',WINDC,'throw a wind charge at your feet and fly (breeze rods)'],['mace',MACE,'fall on a monster with the mace (heavy core from the vault behind the Breeze, breeze rod)']]],
-  ['TOGETHER',[['lect',LECT,'write something for the others in the book on a lectern'],['banner',BANN+1,'put a pattern on a banner with a dye; a click changes the pattern'],['lead',LEADI,'lead an animal to a fence and tie it there'],['scaf',SCAF,'build a tower of scaffolding by clicking its foot (Space: up, C: down)']]],
+  ['TOGETHER',[['lect',LECT,'write something for the others in the book on a lectern'],['banner',BANN+1,'put a pattern on a banner with a dye; a click changes the pattern'],['lead',LEADI,'lead an animal to a fence and tie it there'],['scaf',SCAF,'build a tower of scaffolding by clicking its foot (Space: up, Shift: down)']]],
   ['A PLACE TO LIVE',[['paint',PAINT,'hang up a painting and click it to choose the picture'],['stand',ASTAND,'dress an armour stand from head to toe'],['name',NTAG,'give an animal a name (paper, string, iron)']]],
   ['WILD WOODS',[['jungle',JSAP,'find a jungle among the forests'],['cherry',PETAL,'find a cherry grove in the meadows'],['bamboo',BAMB,'cut some bamboo'],['parrot',MSEEDS,'win a parrot over with seeds'],['shoulder',CHLEAF,'stand still until your parrot sits on your shoulder'],['jtemple',MOSSY,'open a chest in the jungle temple']]],
   ['THE DEEP',[['geode',SHARD,'find a hollow ball of amethyst inside the rock'],['spy',SPYGL,'look at an animal or a friend far away through a spyglass (copper, amethyst)'],['lrod',LROD,'see lightning strike a copper lightning rod'],['scrape',COPB+3,'scrape green copper clean with an axe'],['sculk',SENS,'let a sculk sensor hear you'],['ancient',DSBR,'find the ancient city: a ladder in a ring of dark bricks up in the hills'],['deep',ECHO,'open a chest in the ancient city'],['warden',SCULK,'meet the Warden. Then run']]],
@@ -14145,50 +14145,64 @@ window.addEventListener('wheel',e=>{
   if(mapOpen){if(Math.abs(wheelSum)>=40){mapWheel(wheelSum);wheelSum=0;}return;}
   if(Math.abs(wheelSum)>=50&&modHook('wheel',wheelSum>0?1:-1)){wheelSum=0;return;}
   if(spec||P.fly&&isOp()){ // the wheel sets how fast one flies: spectators, and ops also while they build. The keys 1 to 9 still choose what is held
-    if(Math.abs(wheelSum)>=50){const v=Math.max(3,Math.min(isOp()?FLYMAX:80,(spec?specV:flyV)*(wheelSum>0?0.8:1.25)));if(spec)specV=v;else flyV=v;wheelSum=0;toast('Flying speed '+Math.round(v)+(v===FLYMAX?', the fastest':''));}return;}
+    if(Math.abs(wheelSum)>=50){const max=isOp()?FLYMAX:80,v=Math.max(3,Math.min(max,(spec?specV:flyV)*(wheelSum>0?0.8:1.25)));if(spec)specV=v;else flyV=v;wheelSum=0;UI.toast('Flying speed '+Math.round(v)+(v===max?' (max)':''),null,null,'flightSpeed');}return;}
   if(Math.abs(wheelSum)>=50){select(sel+(wheelSum>0?1:-1));wheelSum=0;}
 },{passive:false});
 let wheelT=0,wheelSum=0;
 
 // ---- which key does what. The rest of the game only knows the usual keys: a changed one is turned into the usual one before anybody else hears of it ----
 // Dig, pick and place are M0, M1 and M2 (the buttons of a mouse); what they do can also lie on a key, and the other way round.
-const ACTS=[['MOVE',[['KeyW','Forward'],['KeyS','Back'],['KeyA','Left'],['KeyD','Right'],['Space','Jump, up'],['ShiftLeft','Run, get off'],['KeyC','Sneak, down'],['KeyF','Fly']]],
-  ['HANDS',[['M0','Dig, hit'],['M2','Place, use'],['M1','Pick block'],['KeyQ','Dig, second key'],['KeyR','Place, second key'],['KeyG','Throw item'],['KeyE','Your things']]],
+const ACTS=[['MOVE',[['KeyW','Forward'],['KeyS','Back'],['KeyA','Left'],['KeyD','Right'],['Space','Jump / Fly Up'],['KeyC','Sneak / Fly Down'],['ShiftLeft','Sprint'],['KeyF','Toggle Flight']]],
+  ['HANDS',[['M0','Dig, hit'],['M2','Place, use'],['M1','Pick block'],['KeyQ','Dig, second key'],['KeyR','Place, second key'],['KeyG','Throw item'],['KeyE','Inventory']]],
   ['LOOK',[['KeyV','See yourself'],['KeyM','Map'],['KeyL','Goals'],['KeyT','Chat'],['Slash','Command'],['KeyO','Settings'],['KeyN','Sound on, off'],['F2','Screenshot']]],
-  ['ITEM BAR',range(1,9).map(i=>['Digit'+i,'Place '+i])]],USUAL=ACTS.flatMap(q=>q[1].map(a=>a[0])),FIRST={KeyV:'F3'}; // FIRST: actions that lie on another key from the start
+  ['ITEM BAR',range(1,9).map(i=>['Digit'+i,'Place '+i])]],USUAL=ACTS.flatMap(q=>q[1].map(a=>a[0])),FIRST={KeyV:'F3',KeyC:'ShiftLeft',ShiftLeft:'KeyC'}; // FIRST: actions that lie on another key from the start
 const KEYOF={},ACTOF={},HELD=new Map();let waitKey=null; // action -> key, key -> action, key that is down -> what it did when it went down
 function bindKeys(o){for(const a of USUAL)KEYOF[a]=FIRST[a]||a;if(o)for(const a of USUAL)if(typeof o[a]==='string'&&/^\w{2,20}$/.test(o[a]))KEYOF[a]=o[a];
   if(new Set(Object.values(KEYOF)).size<USUAL.length)for(const a of USUAL)KEYOF[a]=FIRST[a]||a; // two on one key: start again
   for(const k in ACTOF)delete ACTOF[k];for(const a of USUAL)ACTOF[KEYOF[a]]=a;}
-{let o=null;try{o=JSON.parse(kept('keys'));}catch(e){}bindKeys(o&&typeof o==='object'?o:null);}
+{let o=null;try{o=JSON.parse(kept('keys'));}catch(e){}
+  // Older saves included the defaults even when only an unrelated key was changed.
+  if(o?.KeyC==='KeyC'&&o.ShiftLeft==='ShiftLeft'&&!o.version){delete o.KeyC;delete o.ShiftLeft;}
+  bindKeys(o&&typeof o==='object'?o:null);
+}
 const actOf=k=>ACTOF[k]||(k==='ShiftRight'?actOf('ShiftLeft'):USUAL.includes(k)?'None':k),asKey=a=>a==='M0'?'KeyQ':a==='M2'?'KeyR':a;
-const keyName=k=>({M0:'Left click',M1:'Middle click',M2:'Right click',M3:'Mouse 4',M4:'Mouse 5',ShiftLeft:'Shift',ShiftRight:'Right Shift',Slash:'/',Backslash:'\\',Comma:',',Period:'.',Semicolon:';',Quote:"'",BracketLeft:'[',BracketRight:']',Minus:'-',Equal:'=',Backquote:'`',ArrowUp:'Up',ArrowDown:'Down',ArrowLeft:'Left',ArrowRight:'Right',CapsLock:'Caps Lock'})[k]||k.replace(/^Key|^Digit/,'').replace(/^Numpad/,'Num ');
+const keyName=k=>({M0:'Left click',M1:'Middle click',M2:'Right click',M3:'Mouse 4',M4:'Mouse 5',ShiftLeft:'Shift',ShiftRight:'Right Shift',ControlLeft:'Ctrl',ControlRight:'Right Ctrl',Slash:'/',Backslash:'\\',Comma:',',Period:'.',Semicolon:';',Quote:"'",BracketLeft:'[',BracketRight:']',Minus:'-',Equal:'=',Backquote:'`',ArrowUp:'Up',ArrowDown:'Down',ArrowLeft:'Left',ArrowRight:'Right',CapsLock:'Caps Lock'})[k]||k.replace(/^Key|^Digit/,'').replace(/^Numpad/,'Num ');
 const keysP=$('keysP');
 function showKeys(say){
   const l=$('keyList'),top=l.scrollTop;l.textContent='';
   for(const [name,q] of ACTS){const c=document.createElement('div'),h=document.createElement('b');h.textContent=name[0]+name.slice(1).toLowerCase();c.appendChild(h);
-    for(const [a,text] of q){const r=document.createElement('div'),s=document.createElement('span'),k=document.createElement('div');r.className='krow';s.textContent=text;k.className='btn key'+(waitKey===a?' wait':KEYOF[a]!==(FIRST[a]||a)?' own':'');k.dataset.act=a;k.textContent=waitKey===a?'> '+keyName(KEYOF[a])+' <':keyName(KEYOF[a]);r.append(s,k);c.appendChild(r);}
+    for(const [a,text] of q){const r=document.createElement('div'),s=document.createElement('span'),k=document.createElement('div');r.className='krow';s.textContent=text;k.className='btn key'+(waitKey===a?' wait':KEYOF[a]!==(FIRST[a]||a)?' changed':'');k.dataset.act=a;k.textContent=waitKey===a?'> '+keyName(KEYOF[a])+' <':keyName(KEYOF[a]);r.append(s,k);c.appendChild(r);}
     l.appendChild(c);}
   UI.keys(keysP);l.scrollTop=top;
-  $('keySay').textContent=say||(waitKey?'press a key or a mouse button, Esc leaves it as it is':'click a key to change it');
+  $('keySay').textContent=say||(waitKey?'Press a key or mouse button. Esc cancels.':'Select a binding to change it.');
 }
 function takeKey(k){ // the key for the action that waits; whoever had it gets the old one
+  if(!/^\w{2,20}$/.test(k)||/^(Alt|Meta|OS)|^(F5|F11|F12|ContextMenu|Unidentified)$/.test(k)){
+    showKeys('Unavailable key. Try another or press Esc.');return;
+  }
   const a=waitKey;waitKey=null;
-  if(/^(Control|Alt|Meta|OS)|^(F5|F11|F12|ContextMenu|Unidentified|)$/.test(k)){showKeys('the browser needs that key itself, take another one');return;}
-  const b=actOf(k)==='None'?null:ACTOF[k],old=KEYOF[a];KEYOF[a]=k;if(b&&b!==a)KEYOF[b]=old;
-  bindKeys({...KEYOF});keep('keys',JSON.stringify(KEYOF));HELD.clear();keys={};
-  showKeys(b&&b!==a?'changed places with: '+ACTS.flatMap(q=>q[1]).find(q=>q[0]===b)[1]:'');
+  const b=ACTOF[k],old=KEYOF[a];KEYOF[a]=k;if(b&&b!==a)KEYOF[b]=old;
+  bindKeys({...KEYOF});keep('keys',JSON.stringify({...KEYOF,version:2}));HELD.clear();keys={};
+  showKeys(b&&b!==a?'Swapped with '+ACTS.flatMap(q=>q[1]).find(q=>q[0]===b)[1]:'');
 }
 function openKeys(){waitKey=null;keysP.style.display='flex';showKeys();$('keyList').scrollTop=0;}
 function closeKeys(){waitKey=null;keysP.style.display='none';}
 $('keyBtn').addEventListener('click',openKeys);$('keyOk').addEventListener('click',closeKeys);
-$('keyAll').addEventListener('click',()=>{waitKey=null;bindKeys(null);keep('keys','');HELD.clear();showKeys('all keys are as usual');});
+$('keyAll').addEventListener('click',()=>{waitKey=null;bindKeys(null);keep('keys','');HELD.clear();keys={};showKeys('Default bindings restored.');});
 keysP.addEventListener('mousedown',e=>{
-  if(waitKey){e.preventDefault();e.stopPropagation();if(e.target.closest('.lbtn'))return;takeKey('M'+e.button);return;}
-  const k=e.target.closest('.key');if(k&&e.button===0){waitKey=k.dataset.act;showKeys();}
+  const k=e.target.closest('.key');
+  if(e.button===0&&k&&k.dataset.act!==waitKey){
+    e.preventDefault();waitKey=k.dataset.act;showKeys();return;
+  }
+  if(waitKey&&!e.target.closest('.lbtn')){
+    e.preventDefault();e.stopPropagation();takeKey('M'+e.button);
+  }
 });
 keysP.addEventListener('contextmenu',e=>e.preventDefault());
-keysP.addEventListener('wheel',e=>{$('keyList').scrollTop+=e.deltaY/UI.Z.menu.g;},{passive:true});
+keysP.addEventListener('wheel',e=>{
+  e.preventDefault();const list=$('keyList');
+  list.scrollTop+=e.deltaY*(e.deltaMode===1?22:e.deltaMode===2?list.clientHeight:1/UI.Z.menu.g);
+},{passive:false});
 window.addEventListener('keydown',e=>{
   if(!e.isTrusted)return; // made by the game itself: already the usual key
   if(keysP.style.display==='flex'){
@@ -14198,7 +14212,7 @@ window.addEventListener('keydown',e=>{
     else if(['Tab','ArrowDown','ArrowUp'].includes(e.code)){const l=[...keysP.querySelectorAll('.btn')],d=e.code==='ArrowUp'||e.shiftKey?-1:1;l[((mine?l.indexOf(on):d<0?0:-1)+d+l.length)%l.length].focus();}
     else if((e.code==='Enter'||e.code==='Space')&&mine&&!e.repeat){if(on.dataset.act){waitKey=on.dataset.act;showKeys();}else on.click();}
     return;}
-  if(cmdOpen||e.target&&/^(INPUT|TEXTAREA)$/.test(e.target.tagName)&&e.target.type!=='range')return; // somebody writes
+  if(!playing&&!invOpen&&settingsEl.style.display!=='flex'||cmdOpen||e.target&&/^(INPUT|TEXTAREA)$/.test(e.target.tagName)&&e.target.type!=='range')return; // somebody writes
   const a=asKey(actOf(e.code));HELD.set(e.code,a);if(a===e.code)return;
   if(a==='M1'&&playing&&!e.repeat)pickBlock();
   if(!e.ctrlKey&&!e.metaKey&&!e.altKey)e.preventDefault();
@@ -14277,6 +14291,7 @@ window.addEventListener('keydown',e=>{
   }
   if(playing&&!locked&&!fallback&&!isTouch&&!e.repeat&&e.code!=='KeyO')grabMouse();
   if(e.code==='KeyE'&&(playing||invOpen)){
+    if(e.repeat)return;
     invOpen?closeInventory():openInventory();
     return;
   }
@@ -14290,6 +14305,7 @@ window.addEventListener('keydown',e=>{
     else if(ui.kind==='inv'&&!survival&&!e.repeat&&!e.ctrlKey&&!e.metaKey&&!e.altKey&&(e.key==='Process'||/^\p{L}$/u.test(e.key))){if(bagTab!==-1)setBag(-1);bagQ.focus();} // typing searches at once
     return;
   }
+  if(!playing)return;
   if(!(e.repeat&&(riding||pass)&&e.code.startsWith('Shift')))keys[e.code]=true; // Shift held down while getting in does not get out again
   if(e.code==='Space'&&!e.repeat)tapSpace=true;
   if(playing&&!e.repeat){ // for trackpads: everything can be done from the keyboard
@@ -14313,7 +14329,7 @@ window.addEventListener('keydown',e=>{
     const n=+e.code.slice(5);
     if(n>=1)select(n-1);
   }
-  if(e.code==='KeyF'){if(survival)toast('No flying in Survival');else{P.fly=!P.fly;P.vy=0;}}
+  if(e.code==='KeyF'&&playing&&!e.repeat){if(survival)toast('No flying in Survival');else{P.fly=!P.fly;P.vy=0;}}
   if(e.code==='KeyL'&&playing&&!invOpen){if(!e.repeat)openGoals();return;}
   if(e.code==='KeyM'&&playing){if(!e.repeat)openMap();return;}
   if(e.code==='KeyN'){SND.toggleMute();toast(SND.muted?'Sound off':'Sound on');updateHud();}
@@ -14463,8 +14479,8 @@ if(isTouch){
     keys.Space=tapSpace=true;
   },()=>{delete keys.Space;},true);
   // one button for everything downwards: hold it to go down, a short tap keeps you sneaking until the next tap
-  bind('bGuard',()=>{downAt=performance.now();latched=!!keys.KeyC;keys[P.fly?'ShiftLeft':'KeyC']=true;},()=>{
-    delete keys.ShiftLeft;if(!keys.KeyC||latched||performance.now()-downAt>250||P.fly||P.swim||mount||pass)delete keys.KeyC;
+  bind('bGuard',()=>{downAt=performance.now();latched=!!keys.KeyC;keys.KeyC=true;},()=>{
+    if(!keys.KeyC||latched||performance.now()-downAt>250||P.fly||P.swim||mount||pass)delete keys.KeyC;
   },true);
   bind('bMine',()=>{if(invOpen)return;mineHeld=tapMine=true;},()=>{mineHeld=false;},true);
   bind('bPlace',()=>{if(invOpen)return;placeHeld=tapPlace=true;tP=0;},()=>{placeHeld=false;},true);
@@ -14738,7 +14754,7 @@ const musBtn=$('musBtn'),musLook=()=>{musBtn.innerHTML='Music: <b>'+(MUSIC.on?'O
 musBtn.addEventListener('click',()=>{MUSIC.toggle();musLook();});musLook();
 $('setBtn').addEventListener('click',e=>{e.stopPropagation();openSettings();});
 $('setBtn2').addEventListener('click',backSettings);
-$('goalBtn').addEventListener('click',()=>{goOn();openGoals();});$('mapBtn').addEventListener('click',()=>{goOn();openMap();});$('modBtn').addEventListener('click',()=>openMods());$('lookBtn2').addEventListener('click',()=>openLook());
+$('goalBtn').addEventListener('click',()=>{goOn();openGoals();});$('mapBtn').addEventListener('click',()=>{goOn();openMap();});$('pauseKeys').addEventListener('click',openKeys);$('lookBtn2').addEventListener('click',()=>openLook());
 let info=kept('info')!=='0'; // the lines at the upper left
 if(!isTouch){UI.option({page:'video',text:()=>'GUI Scale: <b>'+(UI.size||'Auto')+'</b>',click(){UI.size=UI.size>=UI.Z.most?0:UI.size+1;}});
   UI.option({page:'video',text:()=>'Full Screen: <b>'+(document.fullscreenElement?'ON':'OFF')+'</b>',click(){const r=document.fullscreenElement?document.exitFullscreen():document.documentElement.requestFullscreen&&document.documentElement.requestFullscreen();if(r&&r.catch)r.catch(()=>{});}});}

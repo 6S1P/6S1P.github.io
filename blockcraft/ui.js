@@ -213,12 +213,15 @@ function desk(u,z,book){
 }
 function figure(x,y,w,h){const c=pos(make('canvas','fig',win),x,y,w,h);lab.push(c);c.width=w*Z.menu.s;c.height=h*Z.menu.s;G.fig={c,key:''};}
 function creative(){
-  const tabs=[...G.bag.map((b,i)=>[i,G.icon(b.icon,16*Z.menu.s),i<5?i*27:(i-5)*27,i>4]),[-1,'eye',168,false],[-2,G.icon(G.T.CHEST,16*Z.menu.s),168,true]];
-  for(const [i,c,x,low] of tabs){
-    const on=G.tab===i,d=pos(make('div','icell btab'+(low?' low':'')+(on?' cur':''),box),x,low?q.h-4:-28,26,32);d.dataset.tab=i;
+  // Keep search and the player's inventory at the right edge of their rows.
+  const split=Math.ceil(G.bag.length/2),width=Math.min(26,Math.floor(q.w/(split+1))-1);
+  for(const i of [...G.bag.keys(),-1,-2]){
+    const low=i===-2||i>=split,x=i<0?q.w-width:(i%split)*(width+1);
+    const c=i===-1?'eye':G.icon(i===-2?G.T.CHEST:G.bag[i].icon,16*Z.menu.s);
+    const on=G.tab===i,d=pos(make('div','icell btab'+(low?' low':'')+(on?' cur':''),box),x,low?q.h-4:-22,width,26);d.dataset.tab=i;
     if(c==='eye')d.innerHTML=PX.of('eye');else{const p=make('canvas','',d);p.width=p.height=c.width;p.getContext('2d').drawImage(c,0,0);}
   }
-  if(q.list){pos(plist(9),8,17,162,90);const s=pos(make('div','scr',box),175,18,12,15);s.dataset.sc=1;q.scr=s;}
+  if(q.list){pos(plist(9),8,17,162,90);q.scr=pos(make('div','scrollThumb',box),175,18,12,15);}
 }
 function plist(cols){ // everything there is; pictures only where one looks
   const l=G.found(),d=make('div','plist',box);d.style.gridTemplateColumns='repeat('+cols+',18px)';d.cols=cols;q.pl=d;
@@ -314,7 +317,7 @@ function press(x,y,e){
   const b=e.closest('.bookb,.hbtn');if(b&&b.act){b.act();return true;}
   const t=e.closest('[data-bt]');if(t){bookTab=+t.dataset.bt;G.click();bookLook();return true;}
   const f=e.closest('[data-bb]');if(f){const k=f.dataset.bb;if(k==='only'){only=!only;G.click();f.classList.toggle('on',only);bookList(true);}else if(k!=='n')page(+k);return true;}
-  if(q&&q.scr&&(e.closest('.scr')||inBar(x,y))){pull=true;drag(x,y);return true;}
+  if(q&&q.scr&&inBar(x,y)){pull=true;drag(x,y);return true;}
   return false;
 }
 const inBar=(x,y)=>{const r=win.getBoundingClientRect(),g=Z.menu.g;x=(x-r.left)/g;y=(y-r.top)/g;return x>=174&&x<188&&y>=17&&y<129;};
@@ -356,10 +359,20 @@ function bubbles(c,n){ // of ten; the last one bursts
 css('--xp0',pic(182,5,g=>{fillR(g,'#000',[1,0,180,5],[0,1,182,3]);fillR(g,'#2b3a1c',[1,1,180,3]);for(let i=1;i<18;i++)fillR(g,'#000',[i*10+1,1,1,3]);}));
 css('--xp1',pic(182,5,g=>{fillR(g,'#000',[1,0,180,5],[0,1,182,3]);fillR(g,'#7fe02c',[1,1,180,3]);fillR(g,'#c8ff8a',[1,1,180,1]);for(let i=1;i<18;i++)fillR(g,'#3f7d14',[i*10+1,1,1,3]);}));
 // small windows in the corner that tell something: at most five at a time
-function toast(text,icon,head){
-  const l=$('toasts'),d=make('div','toast'+(head?' big':''),l);if(icon){const c=make('canvas','',d),i=G.icon(icon,16*Z.menu.s);c.width=c.height=i.width;c.getContext('2d').drawImage(i,0,0);}
-  const t=make('div','',d);if(head)make('b','',t,head);PX.text(make('span','',t),text);
-  while(l.children.length>5)l.firstChild.remove();setTimeout(()=>d.classList.add('gone'),4600);setTimeout(()=>d.remove(),5000);
+function toast(text,icon,head,key){
+  const l=$('toasts');
+  let d=key&&[...l.children].find(e=>e.noticeKey===key);
+  if(!d){
+    d=make('div','toast'+(head?' big':''),l);d.noticeKey=key;
+    if(icon){const c=make('canvas','',d),i=G.icon(icon,16*Z.menu.s);c.width=c.height=i.width;c.getContext('2d').drawImage(i,0,0);}
+    const t=make('div','',d);if(head)make('b','',t,head);make('span','',t);
+    while(l.children.length>5)l.firstChild.remove();
+  }
+  PX.text(d.querySelector('span'),text);
+  clearTimeout(d.hideTimer);clearTimeout(d.removeTimer);d.classList.remove('gone');
+  const delay=key?1400:4600;
+  d.hideTimer=setTimeout(()=>d.classList.add('gone'),delay);
+  d.removeTimer=setTimeout(()=>d.remove(),delay+400);
 }
 function face(c,l){ // a head of 8 x 8, seen from the front
   const h=n=>'#'+n.toString(16).padStart(6,'0'),g=c.getContext('2d'),[skin,hair,cut,shirt,,extra]=l;c.width=c.height=8;

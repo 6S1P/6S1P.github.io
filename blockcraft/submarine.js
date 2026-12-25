@@ -888,7 +888,7 @@ const SPEED=9,SINK=3.4,TURN=0.2;
 function sail(s,dt){
   const pilot=me.st===1&&G.playing&&!G.busy,k=G.keys,helm=aboard(s).some(q=>q.st===1);let turn=0,up=0;
   if(pilot){
-    const f=clamp((k.KeyW?1:0)-(k.KeyS?1:0)-G.joyY,-1,1);const r=clamp((k.KeyA?1:0)-(k.KeyD?1:0)-G.joyX,-1,1);up=(k.Space||touch.up?1:0)-(k.KeyC||touch.down?1:0);
+    const f=clamp((k.KeyW?1:0)-(k.KeyS?1:0)-G.joyY,-1,1);const r=clamp((k.KeyA?1:0)-(k.KeyD?1:0)-G.joyX,-1,1);up=(k.Space||touch.up?1:0)-(k.ShiftLeft||k.ShiftRight||touch.down?1:0);
     if(Math.abs(r)>0.35&&(k.KeyA||k.KeyD||Math.abs(G.joyX)>0.6*Math.abs(G.joyY))){const o=s.rud;if(s.rhold>0)s.rhold-=dt;else{s.rud=clamp(o+r*dt*0.7,-1,1);if(o*s.rud<0){s.rud=0;s.rhold=0.35;SND.tone({f:760,dur:0.05,vol:0.12,type:'square',filter:2000});}else if(Math.floor(o*7)!==Math.floor(s.rud*7))SND.tone({f:1050,dur:0.02,vol:0.06,type:'square',filter:2600});}}else s.rhold=0; // the wheel stays where it is left, and stops once in the middle
     if(Math.abs(f)>0.3){const o=s.thr;if(s.hold>0)s.hold-=dt;else{s.thr=clamp(s.thr+f*dt*0.45,-0.5,1);if(o*s.thr<0){s.thr=0;s.hold=0.35;SND.tone({f:900,dur:0.05,vol:0.12,type:'square',filter:2000});}else if(Math.floor(o*10)!==Math.floor(s.thr*10))SND.tone({f:1300,dur:0.02,vol:0.06,type:'square',filter:2600});}}else s.hold=0;
   }
@@ -1014,8 +1014,8 @@ function crawl(s,dt){ // while in a tube, instead of walking
   if(!me.back&&u.to===1&&me.x<=TIN+0.05)tellTube(s,i,2);
   if(me.back&&u.to===2&&me.x>=TOUT-0.05)tellTube(s,i,1);
   me.push=stop?(me.push||0)+dt:0; // against the wrong door for a moment, or Shift: turn round
-  if((k.ShiftLeft||k.ShiftRight||touch.back)&&!wet&&me.t>0.5&&!me.back||me.push>0.6&&(stop>0)!==me.back&&me.x<=TIN+0.1&&me.x>=TOUT-0.1){me.back=!me.back;touch.back=false;me.push=0;tellTube(s,i,me.back?1:2);}
-  else if((k.ShiftLeft||k.ShiftRight||touch.back)&&wet&&u.out>0&&!me.back&&!mz){me.back=true;touch.back=false;tellTube(s,i,1);}
+  if((k.KeyC||touch.back)&&!wet&&me.t>0.5&&!me.back||me.push>0.6&&(stop>0)!==me.back&&me.x<=TIN+0.1&&me.x>=TOUT-0.1){me.back=!me.back;touch.back=false;me.push=0;tellTube(s,i,me.back?1:2);}
+  else if((k.KeyC||touch.back)&&wet&&u.out>0&&!me.back&&!mz){me.back=true;touch.back=false;tellTube(s,i,1);}
   me.crawled=(me.crawled||0)+Math.abs(me.vx)*dt;if(me.crawled>(wet?1.4:0.7)){me.crawled=0;if(wet)SND.noise({f:420,q:0.6,dur:0.5,vol:0.08,type:'lowpass',sweep:0.5});else{SND.noise({f:700+Math.random()*300,q:2.5,dur:0.08,vol:0.12});SND.tone({f:150+Math.random()*30,dur:0.12,vol:0.05,type:'triangle'});}}
   if(me.x>-0.5&&inn){glide(()=>{me.st=0;me.x=-0.15;me.y=FLOOR+0.001;me.eh=EYE;});me.back=false;me.tube=undefined;me.vx=me.vy=me.vz=0;G.sendPos(true);}
   else if(me.x<-3.9&&out){
@@ -1420,7 +1420,7 @@ function walk(dt){ // instead of the usual walking, true if it is done
   if(me.tube!==undefined){const u=s.tubes[me.tube];if(Math.hypot(me.x+0.3,me.z-TUBES[me.tube])>2.6||u.to!==1)me.tube=undefined;}
   if(me.st){
     const o=crew(s).find(r=>r.j.st===me.st&&r.id<G.MYID);if(o){standUp();G.toast(o.name+' was quicker');}
-    else if((k.ShiftLeft||k.ShiftRight)&&seatT<=0){standUp();}
+    else if(k.KeyC&&seatT<=0){standUp();}
     else{seatT-=dt;[me.x,me.y,me.z]=SEATS[me.st].p;if(me.st===16){const a=G.yaw-s.yaw;me.x=SCOPE[0]+Math.sin(a)*0.42;me.z=SCOPE[1]+Math.cos(a)*0.42;}else if(isBed(me.st)&&!G.dayOnly&&k.Space&&!G.busy&&seatT<=0){seatT=2;G.sleep();}if(me.st===7)chartKeys(s,dt);if(me.st===17)weaponKeys(s,dt);P.vx=P.vy=P.vz=0;P.onGround=true;put(s);camera(s,dt,0);return true;}
   }
   let mx=0,mz=0;if(!G.busy){mz=(k.KeyW?1:0)-(k.KeyS?1:0)-G.joyY;mx=(k.KeyD?1:0)-(k.KeyA?1:0)+G.joyX;}const ml=Math.hypot(mx,mz);if(ml>1){mx/=ml;mz/=ml;}
@@ -1449,7 +1449,7 @@ function walk(dt){ // instead of the usual walking, true if it is done
 function standUp(){const q=SEATS[me.st];if(!q)return;if(me.st===7)G.setYaw(G.yaw,-0.6);if(me.st===1){const s=SUBS.get(me.n),e=Math.round(s.thr*20)*5;if(e)G.toast('It sails on: engine '+e+'%, '+(Math.abs(s.rud)<0.015?'straight ahead':s.rud>0?'turning left':'turning right'));}glide(()=>{me.st=0;[me.x,me.y,me.z]=q.out;});me.vx=me.vy=me.vz=0;touchShow(false);const s=SUBS.get(me.n);if(s)put(s);SND.tone({f:300,dur:0.1,vol:0.14,type:'triangle',slide:0.6});G.sendPos(true);}
 function sit(s,st=1){
   if(crew(s).some(r=>r.j.st===st)){G.toast(st===1?'Somebody else steers':st===7?'Somebody is at the chart':st===16?'Somebody is at the periscope':isBed(st)?'Somebody lies there':st===17?'Somebody is at the weapons':'Somebody sits there');return;}
-  const q=SEATS[st];if(st===7){me.cur={x:CW/2,y:CH/2};me.kind=me.kind||1;readMarks();}glide(()=>{me.st=st;[me.x,me.y,me.z]=q.p;});me.tube=undefined;seatT=0.4;G.setYaw(st===16?G.yaw:s.yaw+q.yaw,q.pitch);me.zm=0;if(st===17)s.wv=Object.assign(s.wv||{l:2},{f:0,sx:undefined});delete G.keys.ShiftLeft;delete G.keys.ShiftRight;touchShow(true,st===1||st===7);SND.tone({f:340,dur:0.12,vol:0.2,type:'triangle',slide:1.3});
+  const q=SEATS[st];if(st===7){me.cur={x:CW/2,y:CH/2};me.kind=me.kind||1;readMarks();}glide(()=>{me.st=st;[me.x,me.y,me.z]=q.p;});me.tube=undefined;seatT=0.4;G.setYaw(st===16?G.yaw:s.yaw+q.yaw,q.pitch);me.zm=0;if(st===17)s.wv=Object.assign(s.wv||{l:2},{f:0,sx:undefined});delete G.keys.KeyC;touchShow(true,st===1||st===7);SND.tone({f:340,dur:0.12,vol:0.2,type:'triangle',slide:1.3});
   if(st===17)G.toast(G.touch?'The stick steers the torpedo while it runs':'SPACE fires. W A S D steer the torpedo while it runs');else if(st!==7&&st!==16)G.toast(st!==1?(G.touch?isBed(st)&&!G.dayOnly?PX.c.up+' sleeps until morning, '+PX.c.x+' stands up':PX.c.x+' stands up':isBed(st)&&!G.dayOnly?'SHIFT stands up, SPACE sleeps until morning':'SHIFT stands up'):G.touch?'Stick: engine and turning   '+PX.c.fly+' '+PX.c.dive+' up, down   '+PX.c.x+' stands up':'W / S engine, A / D turn, SPACE up, C down, SHIFT stands up');G.sendPos(true);
 }
 
