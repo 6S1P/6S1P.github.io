@@ -5789,8 +5789,16 @@ function zoneW(q,x,z,t){
   const delay=ISLE?1.8*smooth(-350,350,x-q[0]):0;
   return shape*smooth(q[3]+delay,q[3]+ZFADE,t)*(1-smooth(q[4]-ZFADE+delay,q[4],t));
 }
-function coverAt(X,Z,t=skyClock(),set=skySet){
-  let c=skyCover(X,Z,t,set);for(const q of ZONES){const w=zoneW(q,X,Z,t);if(w>0)c+=((q[2]===1?0:skyCover(X,Z,t,q[2]))-c)*w;}return c;
+// High, wind-stretched patches follow the same weather orders but never produce rain.
+const HIGH_CLOUDY=CLOUDY+200,HIGH_WIND=WIND*1.8;
+function highCover(x,z,t,set){
+  if(set===1)return 0;
+  const u=x-HIGH_WIND*t,v=z+0.1*t;
+  const bands=0.68*vnoise3(u/315+71,v/105,t/560)+0.32*vnoise3(u/130,v/65+33,t/310);
+  return 0.4*smooth(0.51,0.74,bands+(set?0.09:0));
+}
+function coverAt(X,Z,t=skyClock(),set=skySet,cover=skyCover){
+  let c=cover(X,Z,t,set);for(const q of ZONES){const w=zoneW(q,X,Z,t);if(w>0)c+=((q[2]===1?0:cover(X,Z,t,q[2]))-c)*w;}return c;
 }
 const sameZone=(p,q)=>p[0]===q[0]&&p[1]===q[1]&&p[2]===q[2]&&p[3]===q[3],zonesHere=()=>{const t=skyClock();return ZONES.filter(q=>t<q[4]-ZFADE&&zoneShape(q,P.x,P.z,t)>0);};
 const zoneKind=()=>{const l=zonesHere();return l.length?l[l.length-1][2]:skySet;}; // for the buttons
@@ -5823,11 +5831,13 @@ const rainNow=()=>rainAt(P.x,P.z,P.y),stormNow=()=>stormAt(P.x,P.z,P.y); // wher
 let SUNL=1;const dayAt=(x,z,y=0)=>DIM!==0?AMB.value:SUNL*(rainAt(x,z,y)?0.72:1)*(stormAt(x,z,y)?0.7:1); // the daylight there, for what must not depend on where I am
 
 // ---- clouds ----
-// Boxes of 16 blocks, all in one draw call; a second one shows far rain as grey curtains. Now and then the cover of every square in reach is worked out for a moment
+// One draw call per layer, plus the distant rain below the lower layer. Now and then the cover of every square in reach is worked out for a moment
 // a few seconds ahead, a little in every picture, and the graphics card grows the boxes from the old state to the new one.
 let cloudR=smallPhone?22:isTouch?30:60; // how many squares the clouds reach. The one number for how much of them there is (up to 120)
-const CLDS=(()=>{
-  const CELL=16,PER=8,mk=(f,n)=>{const g=new THREE.InstancedBufferGeometry(),v=[],ix=[];
+function cloudLayer(high){
+  const CELL=high?40:16,wind=high?HIGH_WIND:WIND,base=high?HIGH_CLOUDY:CLOUDY,cover=high?highCover:skyCover;
+  const radius=()=>high?Math.min(44,Math.ceil(cloudR*0.7)):Math.min(120,cloudR);
+  const PER=8,mk=(f,n)=>{const g=new THREE.InstancedBufferGeometry(),v=[],ix=[];
     for(const q of f){const o=v.length/4;v.push(...q);ix.push(o,o+1,o+2,o,o+2,o+3);}
     g.setAttribute('position',new THREE.BufferAttribute(new Float32Array(v),4));g.setIndex(ix);
     const a=new THREE.InstancedBufferAttribute(new Uint8Array(n*4),4);a.setUsage(THREE.DynamicDrawUsage);g.setAttribute('c',a);g.instanceCount=0;return g;};
@@ -5837,18 +5847,20 @@ const CLDS=(()=>{
 uniform mat4 viewMatrix,projectionMatrix;uniform vec3 uO;uniform float uF,uR;uniform vec2 uB;attribute vec4 position;attribute vec4 c;varying vec4 vC;varying vec3 vP;varying float vF;
 `,mat=(vertexShader,fragmentShader,o)=>new THREE.RawShaderMaterial({uniforms:U,vertexShader:head+vertexShader,fragmentShader:'precision highp float;uniform vec3 uL;varying vec4 vC;varying vec3 vP;\n'+fragmentShader,transparent:true,depthWrite:false,...o});
   // a cloud: grows out of the middle of its square; light ones are thin and see-through, thick ones tall with a grey belly. The nearest box is drawn first and the stencil keeps the others off that point. Close to the eye it falls apart into dots instead of standing there as a wall
-  const cm=mat(`void main(){
+  const cm=mat(`const float cell=${CELL.toFixed(1)};
+void main(){
   float v=mix(c.z,c.w,uF)/255.0,k=smoothstep(0.42,0.72,v),s=smoothstep(0.07,0.24,v),w=smoothstep(0.6,0.8,v);vec2 q=mod(c.xy+uB,64.0);float n=mod(q.x*34.0+q.y*7.0+mod(q.x*q.y,13.0)*11.0,17.0)/17.0,m=0.5+0.28*sin(q.x*0.785398+1.7*sin(q.y*0.392699))+0.22*sin(q.y*0.981748+q.x*0.294524),low=k*(1.0+4.0*n)+w*(15.0*m*m+4.0*n); // low: how far the belly hangs down, in soft bulges
-  vec3 p=uO+vec3((c.x+0.5+(position.x-0.5)*s)*16.0,mix(-low,mix(3.0+2.0*n,18.0+30.0*n,k),position.y)*(0.4+0.6*s),(c.y+0.5+(position.z-0.5)*s)*16.0);
-  float d=length(uO.xz+(c.xy+0.5)*16.0),e=position.w,g=e<0.5?mix(0.84,0.56-0.0095*low,k):e<1.5?1.0:mix(e<2.5?0.88:0.94,mix(0.58-0.009*low,0.86,position.y)-(e<2.5?0.05:0.0),k);
+  vec3 p=uO+vec3((c.x+0.5+(position.x-0.5)*s)*cell,mix(-low,mix(3.0+2.0*n,18.0+30.0*n,k),position.y)*(0.4+0.6*s),(c.y+0.5+(position.z-0.5)*s)*cell);
+  float d=length(uO.xz+(c.xy+0.5)*cell),e=position.w,g=e<0.5?mix(0.84,0.56-0.0095*low,k):e<1.5?1.0:mix(e<2.5?0.88:0.94,mix(0.58-0.009*low,0.86,position.y)-(e<2.5?0.05:0.0),k);
   vC=vec4(vec3(g)*mix(vec3(1.0),vec3(0.96,0.98,1.03),k),s*mix(0.5,0.93,k)*(1.0-smoothstep(0.6,1.0,d/uR)));vP=p;
+  ${high?'vC.rgb=mix(vC.rgb,vec3(1.0),0.65);vC.a*=0.8;':''}
   gl_Position=v<0.07||d>uR?vec4(2.0,2.0,2.0,1.0):projectionMatrix*vec4(mat3(viewMatrix)*p,1.0);
 }`,`float b2(vec2 a){a=floor(a);return fract(a.x*0.5+a.y*a.y*0.75);}
-varying float vF;void main(){float n=smoothstep(6.0,26.0,length(vP));if(vC.a<0.012||n<1.0&&n<=b2(gl_FragCoord.xy*0.5)*0.25+b2(gl_FragCoord.xy))discard;gl_FragColor=vec4(vC.rgb*uL,vC.a);}`,{stencilWrite:true,stencilRef:1,stencilFunc:THREE.NotEqualStencilFunc,stencilZPass:THREE.ReplaceStencilOp});
+varying float vF;void main(){float n=smoothstep(6.0,26.0,length(vP));if(vC.a<0.012||n<1.0&&n<=b2(gl_FragCoord.xy*0.5)*0.25+b2(gl_FragCoord.xy))discard;gl_FragColor=vec4(vC.rgb*uL,vC.a);}`,{stencilWrite:true,stencilRef:high?2:1,stencilFunc:THREE.NotEqualStencilFunc,stencilZPass:THREE.ReplaceStencilOp});
   // On the island, each wet patch contributes a soft plume. The plumes
   // overlap in depth and lean with the same wind as the nearby drops.
   const rainFaces=ISLE?[sides[2]]:sides; // one quad per wet patch
-  const rm=ISLE?mat(`varying vec2 vField;
+  const rm=high?null:ISLE?mat(`varying vec2 vField;
 void main(){
   float side=position.x*2.-1., fall=1.-position.y;
   vec2 center=uO.xz+(c.xy+2.)*16.;
@@ -5885,48 +5897,57 @@ void main(){
 }`,`varying float vF;float h1(float x){return fract(sin(mod(x,512.0)*12.9898)*43758.5453);}float n1(float x){float i=floor(x),f=x-i;return mix(h1(i),h1(i+1.0),f*f*(3.0-2.0*f));}
 void main(){float u=vP.x+vP.y*34.0,big=n1(u/23.0+3.0*n1(vP.y*2.0+u/90.0)),fine=n1(u/3.1+7.0)*0.6+n1(u/1.3)*0.4;fine=mix(0.5,fine,1.0-smoothstep(500.0,1100.0,vP.z)); // broad sheaves, and thin threads in them that melt together far off
   float a=vC.a*smoothstep(0.12,0.75,big)*(0.45+0.9*fine)*smoothstep(0.0,0.07,vP.y)*(1.0-0.55*smoothstep(0.35,1.0,vP.y))*smoothstep(0.05,0.5,vF)*smoothstep(60.0,170.0,vP.z);if(a<0.004)discard;gl_FragColor=vec4(vC.rgb*uL,a);}`,{side:THREE.DoubleSide});
-  if(ISLE){U.uGrain={value:rippleTex};U.uClock={value:0};}
-  const mesh=new THREE.Mesh(mk(box,1),cm),veil=new THREE.Mesh(mk(rainFaces,1),rm);let win={x:0,z:0,t:0},job=null,t0=0,t1=0,setWas=-1,setNow=0,reach=0,R=0,N=0,ord,A,B,KX,KZ;
-  for(const m of [mesh,veil]){m.frustumCulled=false;m.matrixAutoUpdate=false;m.visible=false;scene.add(m);}
-  const place=(r,s,cam)=>{ // relative to the eye, or far away from the middle of the world the boxes would tremble
-    const t=skyClock();U.uO.value.set((win.x-R)*CELL+WIND*t-cam.position.x,CLOUDY-cam.position.y,(win.z-R)*CELL-cam.position.z);U.uB.value.set(((win.x-R)%256+256)%256,((win.z-R)%256+256)%256);
-    if(ISLE)U.uClock.value=(t%512)/512;
-    U.uF.value=cl01((t-t0)/(t1-t0||1));U.uR.value=Math.max(1,Math.min(reach,R*CELL-Math.hypot(U.uO.value.x+(R+0.5)*CELL,U.uO.value.z+(R+0.5)*CELL)-CELL)*(1-0.6*mistLvl));cm.uniformsNeedUpdate=rm.uniformsNeedUpdate=true;};
-  mesh.onBeforeRender=veil.onBeforeRender=place;
-  function size(){R=Math.min(120,cloudR);N=2*R+1;const l=[];for(let a=-R;a<=R;a++)for(let b=-R;b<=R;b++)if(a*a+b*b<=R*R)l.push([a,b,a*a+b*b]);l.sort((a,b)=>a[2]-b[2]);
+  if(rm&&ISLE){U.uGrain={value:rippleTex};U.uClock={value:0};}
+  const mesh=new THREE.Mesh(mk(box,1),cm),veil=rm&&new THREE.Mesh(mk(rainFaces,1),rm);
+  let win={x:0,z:0,t:0},job=null,t0=0,t1=0,setWas=-1,setNow=0,reach=0,R=0,N=0,ord,A,B,KX,KZ;
+  function place(r,s,cam){ // relative to the eye, or far away from the middle of the world the boxes would tremble
+    const t=skyClock();U.uO.value.set((win.x-R)*CELL+wind*t-cam.position.x,base-cam.position.y,(win.z-R)*CELL-cam.position.z);U.uB.value.set(((win.x-R)%256+256)%256,((win.z-R)%256+256)%256);
+    if(U.uClock)U.uClock.value=(t%512)/512;
+    U.uF.value=cl01((t-t0)/(t1-t0||1));U.uR.value=Math.max(1,Math.min(reach,R*CELL-Math.hypot(U.uO.value.x+(R+0.5)*CELL,U.uO.value.z+(R+0.5)*CELL)-CELL)*(1-0.6*mistLvl));
+    this.material.uniformsNeedUpdate=true;
+  }
+  for(const m of [mesh,veil])if(m){m.frustumCulled=false;m.matrixAutoUpdate=false;m.visible=false;m.onBeforeRender=place;scene.add(m);}
+  function size(){R=radius();N=2*R+1;const l=[];for(let a=-R;a<=R;a++)for(let b=-R;b<=R;b++)if(a*a+b*b<=R*R)l.push([a,b,a*a+b*b]);l.sort((a,b)=>a[2]-b[2]);
     ord=new Int8Array(l.length*2);l.forEach((q,i)=>{ord[i*2]=q[0];ord[i*2+1]=q[1];});A=new Uint8Array(N*N);B=new Uint8Array(N*N);KX=new Int32Array(N*N).fill(1e9);KZ=new Int32Array(N*N);job=null;reach=0;setWas=-1;
-    for(const [m,f,n] of [[mesh,box,l.length],[veil,rainFaces,((R>>1)+2)**2]]){m.geometry.dispose();m.geometry=mk(f,n);m.visible=false;}}
+    for(const [m,f,n] of [[mesh,box,l.length],[veil,rainFaces,((R>>1)+2)**2]])if(m){m.geometry.dispose();m.geometry=mk(f,n);m.visible=false;}}
   const at=(x,z)=>((x%N)+N)%N+((z%N)+N)%N*N;
   function take(){ // the finished map becomes the state to grow to; what is on the screen now is where it starts
-    const t=skyClock(),f=cl01((t-t0)/(t1-t0||1)),{x,z,v}=job,c=mesh.geometry.attributes.c,o=c.array,w=veil.geometry.attributes.c,q=w.array,RN=new Map();let n=0;
+    const t=skyClock(),f=cl01((t-t0)/(t1-t0||1)),{x,z,v}=job,c=mesh.geometry.attributes.c,o=c.array,RN=veil&&new Map();let n=0;
     for(let i=0,j=0;i<v.length;i++,j+=2){
       const a=x+ord[j],b=z+ord[j+1],k=at(a,b),old=KX[k]===a&&KZ[k]===b,from=old?A[k]+(B[k]-A[k])*f:v[i];A[k]=from;B[k]=v[i];KX[k]=a;KZ[k]=b;
       if(from>17||v[i]>17){o[n++]=ord[j]+R;o[n++]=ord[j+1]+R;o[n++]=from;o[n++]=v[i];}
-      if(from>=RAIN*255||v[i]>=RAIN*255){const g=(a>>2)*67108864+(b>>2);let r=RN.get(g);if(!r)RN.set(g,r=[(a>>2)*4-x+R,(b>>2)*4-z+R,0,0]);if(from>=RAIN*255)r[2]++;if(v[i]>=RAIN*255)r[3]++;}
+      if(RN&&(from>=RAIN*255||v[i]>=RAIN*255)){const g=(a>>2)*67108864+(b>>2);let r=RN.get(g);if(!r)RN.set(g,r=[(a>>2)*4-x+R,(b>>2)*4-z+R,0,0]);if(from>=RAIN*255)r[2]++;if(v[i]>=RAIN*255)r[3]++;}
     }
-    mesh.geometry.instanceCount=n>>2;c.updateRange.count=n;c.needsUpdate=true;let m=0;
-    for(const r of RN.values())if(r[0]>=0&&r[1]>=0&&m<q.length){q[m++]=r[0];q[m++]=r[1];q[m++]=Math.min(255,r[2]*16);q[m++]=Math.min(255,r[3]*16);}
-    veil.geometry.instanceCount=m>>2;w.updateRange.count=m;w.needsUpdate=true;
+    mesh.geometry.instanceCount=n>>2;c.updateRange.count=n;c.needsUpdate=true;
+    if(veil){
+      const w=veil.geometry.attributes.c,q=w.array;let m=0;
+      for(const r of RN.values())if(r[0]>=0&&r[1]>=0&&m<q.length){q[m++]=r[0];q[m++]=r[1];q[m++]=Math.min(255,r[2]*16);q[m++]=Math.min(255,r[3]*16);}
+      veil.geometry.instanceCount=m>>2;w.updateRange.count=m;w.needsUpdate=true;
+    }
     win={x,z,t:job.t};t0=t;t1=Math.max(job.t,t+2.5);job=null;
   }
   function update(dt,show,light){
-    if(R!==Math.min(120,cloudR))size();setNow=skySet+zoneN*4;
-    const c=camera.position,t=skyClock(),x=Math.floor((c.x-WIND*t)/CELL),z=Math.floor(c.z/CELL),off=Math.max(Math.abs(x-win.x),Math.abs(z-win.z)),lost=setWas<0||off>R/2;
+    if(R!==radius())size();setNow=skySet+zoneN*4;
+    const c=camera.position,t=skyClock(),x=Math.floor((c.x-wind*t)/CELL),z=Math.floor(c.z/CELL),off=Math.max(Math.abs(x-win.x),Math.abs(z-win.z)),lost=setWas<0||off>R/2;
     if(DIM!==0){setWas=-1;reach=0;}
     else{
       if(job&&(Math.max(Math.abs(x-job.x),Math.abs(z-job.z))>R/2||job.key!==setNow))job=null; // went somewhere else meanwhile
       if(!job&&(lost||setWas!==setNow||t>t1-2||t<t0-60||off>=Math.max(3,R>>3))){job={x,z,t:t+PER-2,v:new Uint8Array(ord.length/2),i:0,key:setNow};if(setWas!==setNow)job.t=t+4;setWas=setNow;}
-      if(job){const e=performance.now()+(lost?1.2:0.25),v=job.v,X=job.x+0.5,Z=job.z+0.5,W=WIND*job.t;
-        do{for(let k=0;k<24&&job.i<v.length;k++,job.i++)v[job.i]=coverAt((X+ord[job.i*2])*CELL+W,(Z+ord[job.i*2+1])*CELL,job.t)*255;}while(job.i<v.length&&performance.now()<e);
+      if(job){const e=performance.now()+(lost?1.2:0.25),v=job.v,X=job.x+0.5,Z=job.z+0.5,W=wind*job.t;
+        do{for(let k=0;k<24&&job.i<v.length;k++,job.i++)v[job.i]=coverAt((X+ord[job.i*2])*CELL+W,(Z+ord[job.i*2+1])*CELL,job.t,skySet,cover)*255;}while(job.i<v.length&&performance.now()<e);
         if(job.i>=v.length)take();}
-      reach=lost?0:Math.min(R*CELL,reach+dt*R*8);
+      reach=lost?0:Math.min(R*CELL,reach+dt*R*CELL/2);
     }
-    mesh.visible=show&&reach>1&&mesh.geometry.instanceCount>0;veil.visible=show&&reach>1&&veil.geometry.instanceCount>0;
-    const up=c.y>CLOUDY;mesh.renderOrder=up?4:-2;veil.renderOrder=up?3.5:-1; // between the eye and the water, or behind it
+    const visible=show&&reach>1,up=c.y>base;
+    mesh.visible=visible&&mesh.geometry.instanceCount>0;
+    // Draw the far bank first, reversing the order when looking down from above.
+    mesh.renderOrder=high?(up?5:-3):(up?4:-2);
+    if(veil){veil.visible=visible&&veil.geometry.instanceCount>0;veil.renderOrder=up?3.5:-1;}
     {const k=1-0.32*greyLvl,l=U.uL.value;l.setScalar((0.1+0.9*light)*k);l.b=(0.14+0.86*light)*k;} // out of the rain also the light clouds look duller
   }
-  return {update,mesh,veil,U,get count(){return mesh.geometry.instanceCount;},get rains(){return veil.geometry.instanceCount;},get busy(){return !!job;}};
-})();
+  return {update,mesh,veil,U,get count(){return mesh.geometry.instanceCount;},get rains(){return veil?veil.geometry.instanceCount:0;},get busy(){return !!job;}};
+}
+const CLDS=cloudLayer(false),HIGH_CLDS=cloudLayer(true);
 
 // --- block highlight ---------------------------------------------------------
 const hl=new THREE.LineSegments(
@@ -6252,7 +6273,8 @@ function updatePlayer(dt){
   P.down=sneak;const fb0=getBlock(wx,Math.floor(P.y+0.05),wzz),inScaf=fb1===SCAF||fb0===SCAF,onLad=!P.fly&&(isLadder(fb1)||isLadder(fb0)||inScaf);
   const island=ISLE&&DIM===0;
   const flight=island?12.6:14,run=island?7.48:6.8;
-  let sp=spec?specV:P.fly?(isOp()?flyV:flight):(sprint?run:4.3);
+  const walk=inWater||onLad||sneak||eatT>0||bowT>0?4.3:4.7;
+  let sp=spec?specV:P.fly?(isOp()?flyV:flight):(sprint?run:walk);
   if(inWater&&!P.fly)sp*=0.55;
   if(sneak||eatT>0||bowT>0)sp*=sneak?0.3:0.4;
   const web=!P.fly&&(fb1===WEB||fb2===WEB||getBlock(wx,Math.floor(P.y+0.05),wzz)===WEB);
@@ -15906,7 +15928,10 @@ function updateWeather(dt){
   const want=(raining&&DIM===0)?0.6+0.4*smooth(RAIN,RAIN+0.08,here.c):0;
   rainLvl+=(want-rainLvl)*Math.min(1,dt*1.2);
   greyLvl+=((DIM===0&&P.y<CLOUDY?Math.max(want,smooth(0.4,0.75,here.c)*0.8):0)-greyLvl)*Math.min(1,dt*0.7);if(greyLvl<0.005)greyLvl=0;
-  const fat=smooth(0.42,0.72,here.c),h=c.y-CLOUDY,m=DIM===0&&h>-8-8*fat&&here.c>0.08?smooth(0.05,0.2,here.c)*(0.55+0.45*fat)*smooth(-8-8*fat,1-6*fat,h)*(1-smooth(4+20*fat,10+40*fat,h)):0;
+  const high=DIM===0&&c.y>HIGH_CLOUDY-8&&c.y<HIGH_CLOUDY+10;
+  const density=high?coverAt(c.x,c.z,skyClock(),skySet,highCover):here.c;
+  const fat=smooth(0.42,0.72,density),h=c.y-(high?HIGH_CLOUDY:CLOUDY);
+  const m=DIM===0&&h>-8-8*fat&&density>0.08?smooth(0.05,0.2,density)*(0.55+0.45*fat)*smooth(-8-8*fat,1-6*fat,h)*(1-smooth(4+20*fat,10+40*fat,h)):0;
   mistLvl+=(m-mistLvl)*Math.min(1,dt*1.5);if(mistLvl<0.005&&!m)mistLvl=0;
   updateRipples(dt);updateSplash(dt);
   if(rainLvl<0.02){rainPts.visible=false;return;}
@@ -16076,7 +16101,9 @@ function updateEnv(dt){
   const sdx=Math.sin(th),sdy=Math.cos(th);
   sun.position.set(camera.position.x+sdx*430,camera.position.y+sdy*430,camera.position.z-130);
   moon.position.set(camera.position.x-sdx*430,camera.position.y-sdy*430,camera.position.z+130);
-  seaFrame(dt);const ef=eyeFluid();SWAYT.value=furnNow()%7200;CLDS.update(dt,lit_&&!ef,Math.max(SUNL,flash*0.8));
+  seaFrame(dt);const ef=eyeFluid();SWAYT.value=furnNow()%7200;
+  const cloudLight=Math.max(SUNL,flash*0.8);
+  CLDS.update(dt,lit_&&!ef,cloudLight);HIGH_CLDS.update(dt,lit_&&!ef,cloudLight);
   if(ef!==WATER){DEEPC.value.set(1,1,1);CAUS.value=0;SEAV.hide();}
   if(ef===WATER){
     const rv=riverInfo(Math.floor(P.x),Math.floor(P.z)),dp=DIM!==0?0:Math.max(0,(rv&&rv.rel<1?Math.max(SEA,rv.surf):SEA)-P.y-P.eye),k=Math.exp(-dp/26),c=Math.exp(-Math.max(0,dp-8)/48),see=Math.min(RD*16-6,48+102*c); // clear near the top; the sun does not reach the deep sea
