@@ -6803,7 +6803,8 @@ function wildLand(x,z,g,bio,r){
 // Scenery, like the little fish. Walk one small patch of already visible terrain at a time.
 // The positions and animation phases come from the map and the shared clock.
 const islandLife=(()=>{
-  const live=[],pool=[],cap={gull:3,frog:3,crab:3,manta:2,whale:1};
+  const live=[],pool=[],cap={gull:3,frog:3,crab:3,manta:2,whale:1,angler:2,jelly:2,shoal:3};
+  const budget=()=>DIM!==0?0:saver||LEAN?3:isTouch?6:10;
   const block=(x,y,z)=>{
     x=Math.floor(x);y=Math.floor(y);z=Math.floor(z);
     const c=chunks.get(ckey(x>>4,z>>4));
@@ -6818,15 +6819,38 @@ const islandLife=(()=>{
   function place(kind,x,y,z,seed,support,dx=0,dz=0){
     if(Math.hypot(x-camera.position.x,y-camera.position.y,z-camera.position.z)> (kind==='whale'?58:kind==='gull'?49:32)||live.length>=limit||live.filter(a=>a.kind===kind).length>=cap[kind]||
        live.some(a=>a.kind===kind&&Math.hypot(a.x-x,a.z-z)<(kind==='gull'?5:kind==='manta'?16:4)))return;
+    acquire(kind,x,y,z,seed,support,dx,dz);
+  }
+  function acquire(kind,x,y,z,seed,support,dx,dz){
     const i=pool.findIndex(a=>a.kind===kind);
     let a;
     if(i>=0)a=pool.splice(i,1)[0];
     else{
       if(pool.length>=12)dropTree(pool.shift().group);
-      a={...wildModel(kind),kind};scene.add(a.group);
+      a=['angler','jelly','shoal'].includes(kind)?{group:SEAV.sample(kind),wild:{},kind}:{...wildModel(kind),kind};
+      scene.add(a.group);
     }
-    Object.assign(a,{x,y,z,seed,support,dx,dz,hide:0});
-    a.group.visible=false;live.push(a);
+    Object.assign(a,{x,y,z,seed,support,dx,dz,hide:0,called:false,age:0,angle:0,swayX:0,swayZ:0});
+    a.group.visible=false;live.push(a);return a;
+  }
+  // Prefer a requested animal to automatic scenery, within the same mobile budget.
+  function summon(kind,x,y,z,angle){
+    const max=budget();
+    if(!max||!cap[kind])return false;
+    const full=live.filter(a=>a.kind===kind).length>=cap[kind];
+    if(full||live.length>=max){
+      const i=live.findIndex(a=>!a.called&&(!full||a.kind===kind));
+      if(i<0)return false;
+      retire(i);
+    }
+    // Start at the near edge of the swim loop, with the whale surfacing.
+    const radius=kind==='whale'?12:kind==='manta'?4:0;
+    const support=commandSwimmer(kind)?null:block(x,y-1,z);
+    const a=acquire(kind,x-radius*Math.cos(angle),y,z-radius*Math.sin(angle),0,support,1,0);
+    a.called=true;a.angle=angle;
+    pose(a,0,0,P.x,P.y,P.z);
+    if(!a.group.visible){retire(live.indexOf(a));return false;}
+    return true;
   }
   function survey(X,Y,Z){
     const n=cursor++%49,x=(Math.floor(X/8)+n%7-3)*8,z=(Math.floor(Z/8)+Math.floor(n/7)-3)*8;
@@ -6874,7 +6898,7 @@ const islandLife=(()=>{
     }
   }
   function pose(a,time,dt,X,Y,Z){
-    const {kind:k,x,y,z,dx,dz,seed,group:g,wild:j}=a,t=time+seed*93,s=Math.sin,c=Math.cos,pi=Math.PI;
+    const {kind:k,x,y,z,dx,dz,seed,angle,group:g,wild:j}=a,t=a.called?(a.age+=dt):time+seed*93,s=Math.sin,c=Math.cos,pi=Math.PI;
     let u=x,v=y,w=z,yaw=seed*6.28,flap=0,roll=0,pitch=0;
     if(k==='crab'){
       a.hide+=((Math.hypot(X-x,Y-y,Z-z)<2.6?1:0)-a.hide)*Math.min(1,dt*5);
@@ -6898,41 +6922,46 @@ const islandLife=(()=>{
       roll=.21*lift;flap=lift*(.14+.51*s(t*9)*Math.max(0,c(t*1.2)));
       j.wings[0].rotation.y=fold*1.43;j.wings[1].rotation.y=-fold*1.43;
     }else if(k==='manta'){
-      const a=t*.33;
+      const a=t*.33+angle;
       u+=4*c(a);w+=4*s(a);v+=.72*s(t*.8);
       yaw=pi-a;roll=.14;flap=.46*s(t*2.6);
     }else if(k==='whale'){
-      const a=t*.156,q=t%40,depth=10.5*(1-c(q*pi/20));
+      const a=t*.156+angle,q=t%40,depth=10.5*(1-c(q*pi/20));
       u+=12*c(a);w+=12*s(a);v-=depth;
       yaw=pi-a;pitch=-.58*s(q*pi/20);
       j.tail.rotation.x=.2*s(t*1.6);j.fluke.rotation.x=.47*s(t*1.6-.8);
       flap=-.23+.105*s(t*.91);
       j.spout.visible=q<1.55;
       if(j.spout.visible)j.spout.scale.setScalar(s(q*pi/1.55));
+    }else if(k==='jelly'){
+      const pulse=s(t*1.5);v+=.18*pulse;g.scale.set(1-.13*pulse,1+.16*pulse,1-.13*pulse);
+    }else if(k==='angler'||k==='shoal'){
+      const turn=t*(k==='angler'?.4:1.2);
+      u+=1.3*s(turn);w+=1.3*(1-c(turn));v+=.2*s(t);yaw=-pi/2-turn;
     }
     if(j.wings){j.wings[0].rotation.z=-flap;j.wings[1].rotation.z=flap;}
     const b=block(u,v,w);
     const wasVisible=g.visible;
-    g.visible=k==='manta'||k==='whale'?isWaterAny(b):b>=0&&(!isSolid(b)||b===LILY||k==='crab'&&b===SAND||k==='gull'&&b===a.support&&v===y);
+    g.visible=a.support===null?isWaterAny(b):b>=0&&(!isSolid(b)||b===LILY||k==='crab'&&b===SAND||k==='gull'&&b===a.support&&v===y);
     // A gull or whale may be many blocks away from its anchor on the first frame.
     if(g.visible&&!wasVisible&&!spawnClear(u,v,w,k==='whale'?22:16))g.visible=false;
     g.position.set(u,v,w);g.rotation.set(pitch,yaw,roll,'YXZ');
   }
   function update(dt){
     const {x,y,z}=camera.position;
-    limit=DIM!==0?0:saver||LEAN?3:isTouch?6:10;
+    limit=budget();
     for(let i=live.length-1;i>=0;i--){
       const a=live[i],r=a.kind==='whale'?58:a.kind==='gull'?49:32;
       if(i>=limit||Math.hypot(a.x-x,a.y-y,a.z-z)>r||
          a.support!==null&&block(a.x,Math.ceil(a.y)-1,a.z)!==a.support||
-         a.kind==='frog'&&block(a.x+a.dx,Math.floor(a.y),a.z+a.dz)!==LILY)retire(i);
+         a.kind==='frog'&&!a.called&&block(a.x+a.dx,Math.floor(a.y),a.z+a.dz)!==LILY)retire(i);
     }
     if(!limit)return;
     if(live.length<limit&&y>=SEA-38&&(wait-=dt)<=0){wait=saver?.16:.068;survey(x,y,z);}
     const t=furnNow()%86400;
     for(const a of live)pose(a,t,dt,x,y,z);
   }
-  return {update,live};
+  return {update,live,block,summon};
 })();
 const ISLAND_MOBS=['duck','deer','goat','monkey','elephant','giraffe'];
 const MOBHP={duck:5,deer:12,goat:12,monkey:9,elephant:48,giraffe:28,hghast:20,breeze:30,parrot:6,panda:20,warden:250,bee:10,cat:10,fox:10,rabbit:3,piglin:16,zpig:20,hoglin:40,strider:20,slime:4,witch:26,pillager:24,vindic:24,evoker:24,ravager:90,wskel:20,magma:4,ghast:10,fish:3,tuna:10,grouper:16,swordf:20,shark:36,dolphin:10,turtle:20,squid:10,guardian:30,shulker:30,sheep:8,pig:10,cow:10,chicken:4,enderman:40,blaze:20,zombie:20,creeper:20,skeleton:20,spider:16,cspider:12,wither:150,wolf:8,horse:22,villager:20,golem:100};
@@ -13389,8 +13418,8 @@ function pastGo(d){ // -1 older, 1 newer; past the newest comes back what was be
 let cmdBuf='',cmdTabIdx=-1,cmdTabList=[],cmdTabStem='';
 let skySet=0; // /weather for everybody: 0 comes and goes by itself, 1 clear, 2 rain, 3 thunderstorm
 const SKIES=['auto','clear','rain','thunder'],SKYOF={auto:0,normal:0,reset:0,clear:1,sun:1,sunny:1,rain:2,rainy:2,thunder:3,storm:3,thunderstorm:3};
-const CMD_LIST=['animals','gamemode','time','weather','tp','difficulty','seed','mod','help','kill'];
-const CMD_SPEC={animals:[['off']],difficulty:[['peaceful','normal']],gamemode:[['survival','creative','spectator']],weather:[SKIES],sub:[['summon','spawn','reset']],
+const CMD_LIST=['animals','spawn','gamemode','time','weather','tp','difficulty','seed','mod','help','kill'];
+const CMD_SPEC={get spawn(){return [spawnNames];},animals:[['off']],difficulty:[['peaceful','normal']],gamemode:[['survival','creative','spectator']],weather:[SKIES],sub:[['summon','spawn','reset']],
   time:[['set'],['day','night','noon','midnight','sunrise','sunset']],get tp(){return [['pier','mountain',...[...REM.values()].map(r=>r.name)]];}};
 function cmdCandidates(buf){
   const parts=buf.replace(/^\//,'').split(' ');
@@ -13405,7 +13434,7 @@ function cmdHint(){
     if(isTouch&&(cmdBuf[0]!=='/'||!cmdBuf)){$('cmdhint').textContent='';return;}
   if(cmdBuf[0]!=='/'){PX.text($('cmdhint'),'chat \u00b7 Enter sends \u00b7 '+PX.c.a0+' what you typed before');return;}
   const c=cmdCandidates(cmdBuf);
-  $('cmdhint').textContent=c.matches.length?c.matches.join('   '):'';
+  $('cmdhint').textContent=c.matches.length>10&&c.parts[0]==='spawn'?c.matches.slice(0,7).join('   ')+'   ...':c.matches.join('   ');
 }
 function renderCmd(){$('cmdinput').value=cmdBuf;cmdHint();}
 function cmdAutocomplete(){
@@ -13584,10 +13613,99 @@ function showLineup(arg){
   lineup=gallery;
   toast('Frozen animals · Look around · /animals off to clear');
 }
+// Use the animal names from the display. Only registered animals can be requested.
+const spawnNames=LINEUP.flat().map(k=>LINEUP_NAMES[k]?.toLowerCase().replaceAll(' ','_')||k).sort();
+const commandSwimmer=k=>SEAKIND.has(k)&&k!=='turtle'||['whale','manta','angler','jelly','shoal'].includes(k);
+function spawnCommand(parts){
+  const name=parts.join('').toLowerCase().replace(/[_-]/g,'');
+  const k=LINEUP.flat().find(k=>name===k||name===LINEUP_NAMES[k]?.toLowerCase().replaceAll(' ',''));
+  if(!k)return toast('Use /spawn elephant, /spawn giraffe or /spawn whale. See /animals');
+  if(dead||spec)return toast('Leave spectator mode or respawn first');
+  if(calm&&HOSTILE.has(k))return toast('That animal needs normal difficulty');
+  const swimming=commandSwimmer(k),ambient=!MODEL[k];
+  if(DIM!==0&&(swimming||ambient))return toast('Try that animal in the Overworld');
+  const others=[...MOBS,...ghostMobs()].filter(m=>!m.dead&&Math.hypot(m.x-P.x,m.z-P.z)<70);
+  if(!ambient&&(others.filter(m=>m.summoned).length>=(isTouch||saver||LEAN?6:12)||others.length>=48))
+    return toast('Too many animals nearby. Move farther away');
+  const whale=k==='whale',large=k==='elephant'||k==='giraffe',min=whale?22:16;
+  const width=whale?6:large||k==='manta'||k==='shark'?1.4:.75;
+  const height=k==='giraffe'?5:large?3.2:2.25;
+  // Never generate terrain for a command. Search loaded columns in a fan ahead.
+  const at=islandLife.block;
+  const visible=(x,y,z)=>{
+    const steps=Math.ceil(Math.hypot(x-P.x,y-P.y,z-P.z)*2);
+    for(let i=1;i<steps;i++){
+      const f=i/steps,b=at(P.x+(x-P.x)*f,P.y+1.6+(y-P.y-1.6)*f,P.z+(z-P.z)*f);
+      if(b<0||isSolid(b))return false;
+    }
+    return true;
+  };
+  function room(x,y,z){
+    for(let i=Math.floor(x-width);i<=x+width;i++)for(let j=Math.floor(z-width);j<=z+width;j++){
+      if(swimming){
+        if(!isWaterAny(at(i,y,j))||!isWaterAny(at(i,y-1,j))||inBoat(i,y,j))return false;
+        if(whale&&(!isWaterAny(at(i,y-5,j))||at(i,y+1,j)!==AIR))return false;
+      }else{
+        const floor=at(i,y-1,j);
+        if(floor<0||Math.abs(i+.5-x)<=Math.floor(width)&&Math.abs(j+.5-z)<=Math.floor(width)&&!isSolid(floor))return false;
+        for(let h=0;h<height;h++){
+          const b=at(i,y+h,j);
+          if(b!==AIR&&!CROSS(b))return false;
+        }
+      }
+    }
+    return true;
+  }
+  let fallback=null;
+  for(let d=min+1;d<=min+9;d+=2)for(const offset of [0,-.16,.16,-.32,.32,-.5,.5,-.08,.08]){
+    const a=yaw+offset,x=Math.floor(P.x-d*Math.sin(a))+.5,z=Math.floor(P.z-d*Math.cos(a))+.5;
+    let y;
+    if(swimming){
+      y=whale?SEA:Math.min(SEA-1,Math.floor(P.y));
+      while(y>Math.floor(P.y)-18&&!isWaterAny(at(x,y,z))&&!isSolid(at(x,y,z)))y--;
+      if(!isWaterAny(at(x,y,z))||Math.abs(y-P.y)>24)continue;
+      if(whale){
+        // Check deep water around the full diving route as well as the surface.
+        let deep=true;
+        for(let i=0;i<12;i++){
+          const f=i*Math.PI/6,u=x+12*(Math.sin(a+f)-Math.sin(a)),v=z+12*(Math.cos(a+f)-Math.cos(a));
+          if(!isWaterAny(at(u,SEA-24,v))||!isWaterAny(at(u,SEA-2,v))){deep=false;break;}
+        }
+        if(!deep)continue;
+      }
+    }else{
+      y=Math.min(WH-6,Math.floor(P.y)+5);
+      while(y>Math.floor(P.y)-16&&!isSolid(at(x,y-1,z)))y--;
+      if(at(x,y-1,z)<0||!isSolid(at(x,y-1,z)))continue;
+    }
+    // Fish under a dock and birds above it do not occupy the walking surface.
+    const overlaps=p=>p.y>y-2&&p.y<y+height&&Math.hypot(p.x-x,p.z-z)<width+2;
+    if(others.some(overlaps)||islandLife.live.some(m=>m.group.visible&&overlaps(m.group.position)))continue;
+    if(!spawnClear(x,y,z,min)||!room(x,y,z)||!visible(x,y+(swimming?0:height*.6),z))continue;
+    // Prefer side-by-side animals to placing one behind another in the same view.
+    const obscured=others.some(m=>m.summoned&&
+      Math.abs((m.x-P.x)*Math.cos(a)-(m.z-P.z)*Math.sin(a))<width+1.1);
+    if(obscured){fallback??={x,y,z,a};continue;}
+    return place(x,y,z,a);
+  }
+  if(fallback)return place(fallback.x,fallback.y,fallback.z,fallback.a);
+  toast(whale?'Face open deep ocean for a whale':swimming?'Face clear water to spawn this animal':'Face open ground with more space ahead');
+  function place(x,y,z,a){
+    if(ambient){
+      if(!islandLife.summon(k,x,y,z,Math.PI/2-a))return toast('No more room for this wildlife nearby');
+    }else{
+      const m=spawnMob(k,x,y+.02,z,k==='fish'?2:undefined,false);
+      m.summoned=true;m.yaw=m.tyaw=a+Math.PI;m.group.rotation.y=m.yaw;
+    }
+    clearLineup();
+    return toast((LINEUP_NAMES[k]||k[0].toUpperCase()+k.slice(1))+' spawned '+Math.round(Math.hypot(x-P.x,z-P.z))+' blocks ahead');
+  }
+}
 function execCmd(str){
   const raw=str.trim().replace(/^\//,'');
   if(!raw)return;
   const p=raw.split(/\s+/),c=p[0].toLowerCase();
+  if(c==='spawn')return spawnCommand(p.slice(1));
   if(c==='animals')return showLineup(p[1]);
   if(c==='gamemode'||c==='gm'){
     const a=(p[1]||'').toLowerCase();
@@ -13614,7 +13732,7 @@ function execCmd(str){
   else if(c==='kill'){if(survival)damagePlayer(999,P.x+1,P.z);else toast('Only in survival');}
   else if(c==='mod')modCommand(p);
   else if(modOf(c))modOf(c).commands[c](p);
-  else if(c==='help'){toast('/animals  /gamemode  /difficulty  /time set  /weather  /tp  /seed  /mod  /kill'+MODS.filter(m=>m.on).map(m=>Object.keys(m.commands).map(q=>'  /'+q).join('')).join(''));}
+  else if(c==='help'){toast('/animals  /spawn  /gamemode  /difficulty  /time set  /weather  /tp  /seed  /mod  /kill'+MODS.filter(m=>m.on).map(m=>Object.keys(m.commands).map(q=>'  /'+q).join('')).join(''));}
   else toast('Unknown command: /'+c);
 }
 $('cmdinput').readOnly=true;
