@@ -5425,29 +5425,99 @@ function makeLegs(group,pts,w,h,pivotY,hex){
   });
   return legs;
 }
-function buildPig(){
-  const g=new THREE.Group();
-  g.add(mbox(0.8,0.62,1.15,0xeba6a6,0,0.62,0));
-  const legs=makeLegs(g,[[-0.24,0.38],[0.24,0.38],[-0.24,-0.38],[0.24,-0.38]],0.2,0.36,0.36,0xdf9d9d);
-  const hp=new THREE.Group();
-  hp.position.set(0,0.72,-0.6);
-  hp.add(mbox(0.52,0.5,0.5,0xeba6a6,0,0,-0.2));
-  hp.add(mbox(0.26,0.18,0.1,0xd98b8b,0,-0.06,-0.48));
-  g.add(hp);
-  return {group:g,legs:legs,head:hp,w:0.42,h:1.0,speed:1.0};
+// --- animals with painted skins ---
+// Every side of a box is a small picture, its points as big as those of the blocks. All of them share one picture and one material, all
+// animals of a kind the same boxes. Eyes shut, an ear or the tail moved: the same mesh shows other boxes, so none of it costs a draw call.
+const skinCv=document.createElement('canvas'),skinTex=new THREE.CanvasTexture(skinCv),skinMat=new THREE.MeshBasicMaterial({map:skinTex,vertexColors:true});
+skinCv.width=skinCv.height=256;skinTex.magFilter=THREE.NearestFilter;skinTex.minFilter=THREE.LinearFilter;skinTex.generateMipmaps=false;skinMat.color=mobMat.color; // one and the same colour: day and night count for both
+const SKINP=new Map(),SKING=new Map();let skX=0,skY=0,skH=0;
+const spk=(a,b)=>{let h=Math.imul(a|0,374761393)+Math.imul(b|0,668265263)|0;h=Math.imul(h^(h>>>13),1274126177);h^=h>>>16;return (h>>>0)/4294967296;};
+function skinPic(key,w,h,at){ // the place of a picture; painted the first time, with a rim of one point
+  let r=SKINP.get(key);if(r)return r;
+  if(skX+w+2>256){skX=0;skY+=skH;skH=0;}
+  const g=skinCv.getContext('2d'),d=g.createImageData(w+2,h+2),p=d.data;
+  for(let j=0;j<h+2;j++)for(let i=0;i<w+2;i++){const c=at(Math.max(0,Math.min(w-1,i-1)),Math.max(0,Math.min(h-1,j-1))),o=(j*(w+2)+i)*4;p[o]=c>>16;p[o+1]=c>>8&255;p[o+2]=c&255;p[o+3]=255;}
+  g.putImageData(d,skX,skY);r=[(skX+1)/256,1-(skY+1+h)/256,w/256,h/256];
+  skX+=w+2;skH=Math.max(skH,h+2);skinTex.needsUpdate=true;SKINP.set(key,r);return r;
 }
-function buildChicken(){
-  const g=new THREE.Group();
-  g.add(mbox(0.42,0.44,0.6,0xf2f0ea,0,0.55,0));
-  const legs=makeLegs(g,[[-0.1,0.02],[0.1,0.02]],0.07,0.32,0.32,0xd8a03c);
-  const hp=new THREE.Group();
-  hp.position.set(0,0.8,-0.24);
-  hp.add(mbox(0.28,0.36,0.26,0xf2f0ea,0,0.1,-0.02));
-  hp.add(mbox(0.12,0.08,0.16,0xe08a28,0,0.06,-0.22));
-  hp.add(mbox(0.08,0.11,0.06,0xc03028,0,-0.05,-0.16));
-  g.add(hp);
-  return {group:g,legs:legs,head:hp,w:0.25,h:1.05,speed:1.35};
+// A box: n its name, s size and p middle in points, c colour (or a function of the place), a how speckled. r l t u b f: rows of letters for
+// right left top under back front, P what they mean ('.' stays); l is r seen in a mirror. e grows it, q=[x,y,z,ax,ay,az] turns it about a point, m tints it.
+const SIDEN='rltubf';
+function skinGeo(key,k,list){
+  let g=SKING.get(key);if(g)return g;
+  const pos=[],uv=[],col=[],idx=[];
+  for(const b of list()){
+    const [w,h,d]=b.s.map(Math.ceil),e=(b.e||0)*2,q=new THREE.BoxGeometry(b.s[0]+e,b.s[1]+e,b.s[2]+e),t=new THREE.Color(b.m===undefined?0xffffff:b.m),n=pos.length/3;
+    q.translate(...b.p);if(b.q){const v=b.q;q.translate(-v[0],-v[1],-v[2]);q.rotateX(v[3]);q.rotateY(v[4]);q.rotateZ(v[5]);q.translate(v[0],v[1],v[2]);}
+    pos.push(...q.attributes.position.array);for(const i of q.index.array)idx.push(n+i);
+    for(let s=0;s<6;s++){
+      const W=s<2?d:w,H=s===2||s===3?d:h,own=b[SIDEN[s]],rows=own||(s===1&&b.r)||null,back=s===1&&!own;
+      const r=skinPic(b.n+s+(rows?rows.join():''),W,H,(i,j)=>{
+        const L=rows&&rows[j]&&rows[j][back?W-1-i:i],x=(s===0?w/2:s===1?-w/2:s===5?w/2-i-.5:i+.5-w/2)+b.p[0],y=(s===2?h/2:s===3?-h/2:h/2-j-.5)+b.p[1],z=(s===0?d/2-i-.5:s===1?i+.5-d/2:s===2?j+.5-d/2:s===3?d/2-j-.5:s===4?d/2:-d/2)+b.p[2];
+        const own=L&&L!=='.'&&b.P[L]!==undefined,c=own?b.P[L]:typeof b.c==='function'?b.c(x,y,z,s):b.c,f=1+(spk(x*2+y*131,z*2+s*17+b.n.length)-0.6)*(own?0.05:b.a===undefined?0.14:b.a);
+        return Math.min(255,(c>>16)*f)<<16|Math.min(255,(c>>8&255)*f)<<8|Math.min(255,(c&255)*f);
+      });
+      for(let i=0;i<4;i++){uv.push(r[0]+(i&1)*r[2],r[1]+(i<2?1:0)*r[3]);col.push(t.r*SIDES[s],t.g*SIDES[s],t.b*SIDES[s]);}
+    }
+    q.dispose();
+  }
+  g=new THREE.BufferGeometry();for(const [a,v,n] of [['position',pos.map(v=>v*k/16),3],['uv',uv,2],['color',col,3]])g.setAttribute(a,new THREE.Float32BufferAttribute(v,n));g.setIndex(idx);
+  g.dispose=()=>{}; // it belongs to all animals of its kind and stays
+  g.name=key;SKING.set(key,g);return g;
 }
+// D: k size of a point, legs [height, [x,z]...], neck [height,z], eat [how far the head goes down, how low, how often], B(tail,ex) H(face,ex) L(ex) the boxes
+function skinned(kind,D){
+  const g=new THREE.Group(),hp=new THREE.Group(),k=D.k/16,body=new THREE.Mesh(undefined,skinMat),head=new THREE.Mesh(undefined,skinMat);let ex=-1,F=0,B=0;
+  const legs=D.legs.slice(1).map(p=>{const l=new THREE.Group();l.position.set(p[0]*k,D.legs[0]*k,p[1]*k);l.add(new THREE.Mesh(undefined,skinMat));g.add(l);return l;});
+  hp.position.set(0,D.neck[0]*k,D.neck[1]*k);hp.add(head);g.add(body);g.add(hp);
+  const show=()=>{const v=kind+ex;head.geometry=skinGeo(v+'h'+F,D.k,()=>D.H(F,ex));body.geometry=skinGeo(v+'b'+B,D.k,()=>D.B(B,ex));};
+  const look=e=>{e=D.ex?D.ex(e):0;if(e===ex)return;ex=e;show();for(const l of legs)l.children[0].geometry=skinGeo(kind+ex+'l',D.k,()=>D.L(ex));};look(0);
+  return {group:g,legs,head:hp,w:D.w,h:D.h,speed:D.speed,look,eat:[D.eat[0],D.eat[1]*k,D.eat[2],D.neck[0]*k],face(f,b){if(f!==F||b!==B){F=f;B=b;show();}}}; // f: 1 eyes shut, 2 ears moved; b: 1 and 2 tail to one side and the other, or wings
+}
+const NOBODY={x:0,y:0,z:0,ok:false};let mobLife=true; // one switch for slow devices: without it nobody blinks, looks about, eats, or moves ears and tail
+function lively(m,T,dt,still){ // the small things of life. They follow the clock and the number of the animal, so everybody sees the same and nobody has to send it
+  const c=(m.n||m.nid||(m.nid=++netEntId))*7.13,t=Date.now()%1e8/1000+c,at=(p,q)=>spk(Math.floor(t/p),q+c*100),part=p=>t/p%1,dx=T.x-m.x,dz=T.z-m.z,d=Math.hypot(dx,dz);
+  // Keep the full animation near the camera, even on a phone. Distant animals use the resting meshes.
+  const range=isTouch?(saver||LEAN?16:32):40;
+  const on=mobLife&&(P.x-m.x)**2+(P.y-m.y)**2+(P.z-m.z)**2<range*range;let hy=0,f=0,b=0;m.wx=0;
+  // looks at who is near; the copy of a horse not back at its own rider
+  if(T.ok&&d<6&&(!m.ghost||d>(still?0.6:1.8))){hy=Math.max(-0.9,Math.min(0.9,angDiff(Math.atan2(-dx,-dz),m.yaw)));if(on)m.wx=Math.max(-0.35,Math.min(0.5,Math.atan2(T.y+1.5-m.y-m.eat[3]*(m.baby?0.55:1),Math.max(1,d))));}
+  else if(on&&still){if(at(9,1)<m.eat[2]&&(m.kind==='chicken'||getBlock(Math.floor(m.x),Math.floor(m.y-0.5),Math.floor(m.z))===GRASS))m.wx=m.eat[0]*(m.kind==='chicken'?0.6+0.4*Math.sin(t*9):1);else if(at(5,2)<0.55)hy=(at(5,3)-0.5)*1.5;}
+  if(on){
+    if(part(3.7)<0.04||(at(3.7,4)<0.25&&part(3.7)>0.08&&part(3.7)<0.12))f=1;else if(at(4.3,5)<0.45&&part(4.3)<0.12&&part(4.3)*50%2<1)f=2;
+    if(m.kind==='chicken'){if(m.ghost?m.ty-m.y<-0.03:!m.onGround&&m.vy<-1)b=1+(t*14&1);else if(at(6,6)<0.2&&part(6)<0.12)b=1+(t*12&1);}
+    else if(at(4.9,6)<0.5&&part(4.9)<0.4){const s=Math.sin(part(4.9)*31.4);b=s>0.35?1:s<-0.35?2:0;}
+  }
+  m.face(f,b);m.head.scale.setScalar(m.baby?1.45:1);
+  m.head.rotation.y+=(hy-m.head.rotation.y)*Math.min(1,dt*6);if(m.ghost||m.ridden)m.head.rotation.x+=(m.wx-m.head.rotation.x)*Math.min(1,dt*6);
+  m.head.position.y=m.eat[3]-m.eat[1]*Math.max(0,Math.min(1,m.head.rotation.x/m.eat[0])); // who eats lowers the neck too
+}
+const EYES={w:0xfafafa,k:0x17120f};
+const legsAt=(h,x,b,f)=>[h,[-x,b],[x,b],[x,f],[-x,f]]; // crosswise, as animals walk
+function buildPig(){return skinned('pig',{k:1.06,w:0.42,h:1.0,speed:1.0,legs:legsAt(6,3,5.5,-5),neck:[11.5,-6.5],eat:[-0.6,4,0.3],
+  L:()=>[{n:'pigl',s:[4,6,4],p:[0,-3,0],c:(x,y)=>y<-5?0x8a5a55:0xe59a98}],
+  B:t=>[{n:'pigb',s:[10,8,16],p:[0,10,0],c:(x,y)=>y<7?0xe08f8e:0xeda6a3},
+    {n:'pigt',s:[1,1,2],p:[0,12.5,9],c:0xd98583,q:[0,12.5,8,0,[0,0.6,-0.6][t],0]},{n:'pigt2',s:[1,2,1],p:[0,13.5,10.2],c:0xd98583,q:[0,12.5,8,0,[0,0.6,-0.6][t],0]}],
+  H:f=>[{n:'pigh',s:[8,8,8],p:[0,0,-4],c:0xeda6a3,P:{...EYES,d:0xa8605f,m:0xc27c7a,c:0xe58f90},f:['........','........','........',f===1?'dd....dd':'kw....wk','c......c','........','........','..mmmm..'],r:['','','','.......'+(f===1?'d':'k')]},
+    {n:'pigs',s:[4,3,1.5],p:[0,-0.5,-8.7],c:0xdc8482,P:{n:0x7a3d3a},f:['....','n..n','....']},
+    ...[-1,1].map(s=>({n:'pige',s:[3,3,1],p:[s*3.4,3.6,-5.6],c:0xd98583,P:{i:0xc26c6c},f:['...','.i.','.i.'],q:[s*3.4,5,-5.6,f===2?0.75:0.3,0,s*-0.25]}))]});}
+const COWP=[[5.5,20,4,5],[-6,20,-3,4.6],[-5.5,21,8,4],[6,15,-7,3.8],[2,22,-6,3],[-6,13,5,3],[0,12,0,3.4]]; // the white patches: middle and size
+function buildCow(){return skinned('cow',{k:1.08,w:0.5,h:1.55,speed:0.95,legs:legsAt(12,4,7,-6.5),neck:[19.5,-9],eat:[-0.85,8,0.45],
+  L:()=>[{n:'cowl',s:[4,12,4],p:[0,-6,0],c:(x,y)=>y<-10?0x2c2320:y<-6.5+spk(x*2,7)*2?0xe4ddd2:0x553a2c}],
+  B:t=>[{n:'cowb',s:[12,10,18],p:[0,17,0],c:(x,y,z)=>COWP.some(q=>Math.hypot(x-q[0],y-q[1],z-q[2])+spk(x*2+y*26,z*2)*1.1<q[3])?0xece6dc:0x5f4232},
+    {n:'cowu',s:[5,2,5],p:[0,11.4,4.5],c:0xe8a7a2,P:{t:0xc97f7c},u:['.....','.t.t.','.....','.t.t.','.....']},
+    ...[['cowt',[1,8,1],[0,17.5,9.6],0x553a2c],['cowt2',[2,3,1.5],[0,12.5,9.6],0x2c2320]].map(a=>({n:a[0],s:a[1],p:a[2],c:a[3],q:[0,21.5,9.6,-0.14,0,[0,0.5,-0.5][t]]}))],
+  H:f=>[{n:'cowh',s:[8,8,6],p:[0,0,-3],c:0x5f4232,P:{...EYES,d:0x2f1f17,b:0xece6dc},f:['...bb...','...bb...','...bb...',f===1?'dd.bb.dd':'kw.bb.wk','...bb...','........','........','........'],r:['','','','.....'+(f===1?'d':'k')]},
+    {n:'cowm',s:[6,4,2],p:[0,-2.2,-6.6],c:0xd9b9a6,P:{n:0x4a302a,m:0x9a7466},f:['......','.n..n.','......','.mmmm.'],r:['..','..','..','.m']},
+    ...[-1,1].flatMap(s=>[{n:'cowo',s:[1.5,3,1.5],p:[s*4.3,5,-3],c:(x,y)=>y>6?0x8a8074:0xe2dccd,q:[s*4.3,3.6,-3,0,0,s*-0.35]},
+      {n:'cowe',s:[3,2,1],p:[s*5.3,2,-2.2],c:0x4c3325,P:{i:0xc99a8c},f:['...','.i.'],q:[s*4,2.4,-2.2,0,f===2?s*0.5:0,s*(f===2?0.25:-0.3)]}])]});}
+function buildChicken(){return skinned('chicken',{k:1.15,w:0.25,h:1.05,speed:1.35,legs:[5,[-1.5,0.5],[1.5,0.5]],neck:[9.5,-3],eat:[-1.1,3,0.4],
+  L:()=>[{n:'chil',s:[1,5,1],p:[0,-2.5,0],c:0xd8a03c},{n:'chif',s:[3,0.5,3],p:[0,-4.75,-1],c:0xc88e2c}],
+  B:t=>[{n:'chib',s:[6,6,8],p:[0,8,0],c:(x,y)=>y<6?0xdcd8cc:0xf6f4ee},{n:'chit',s:[4,4,2],p:[0,11,4.4],c:(x,y)=>y>11?0xd6d2c6:0xeeebe2,q:[0,10,4,0.5,0,0]},
+    ...[-1,1].map(s=>({n:'chiw',s:[1,4,6],p:[s*3.5,9,0.2],c:(x,y,z)=>y<8||z>2?0xd2cec2:0xefece4,q:[s*3,11,0,0,0,s*[0,0.7,1.5][t]]}))],
+  H:f=>[{n:'chih',s:[4,6,3],p:[0,2.5,-0.5],c:0xf6f4ee,P:{...EYES,d:0xb9b2a4},f:['....',f===1?'d..d':'k..k','....','....','....','....'],r:['...',f===1?'..d':'.wk','...','...','...','...']},
+    {n:'chik',s:[2,2,2],p:[0,2.4,-2.9],c:(x,y)=>y>2.4?0xeaa02c:0xc47a1c},{n:'chig',s:[2,2,1],p:[0,0.6,-2.4],c:0xcc2f28},
+    {n:'chic',s:[1,1,3],p:[0,6,-0.6],c:0xd63a30},{n:'chic2',s:[1,1,1],p:[0,6.6,-0.4],c:0xd63a30}]});}
 const glowMatCache=new Map();
 function glowMat(hex){
   let m2=glowMatCache.get(hex);
@@ -5533,19 +5603,6 @@ function buildCreeper(){
   g.add(hp);
   const shell=new THREE.Mesh(new THREE.BoxGeometry(0.74,1.86,0.74),shellMat);shell.position.y=0.92;shell.visible=false;g.add(shell); // struck by lightning
   return {group:g,legs:legs,head:hp,w:0.3,h:1.76,speed:1.05,look(ex){shell.visible=!!(ex&1);}};
-}
-function buildCow(){
-  const g=new THREE.Group();
-  g.add(mbox(0.95,0.75,1.4,0x6b4a33,0,0.95,0));
-  const legs=makeLegs(g,[[-0.3,0.5],[0.3,0.5],[-0.3,-0.5],[0.3,-0.5]],0.22,0.62,0.62,0x584031);
-  const hp=new THREE.Group();
-  hp.position.set(0,1.18,-0.72);
-  hp.add(mbox(0.5,0.5,0.45,0x7a5a42,0,0,-0.16));
-  hp.add(mbox(0.3,0.2,0.1,0xcfc0b0,0,-0.12,-0.42));
-  hp.add(mbox(0.09,0.18,0.09,0xd8d2c4,0.24,0.28,-0.02));
-  hp.add(mbox(0.09,0.18,0.09,0xd8d2c4,-0.24,0.28,-0.02));
-  g.add(hp);
-  return {group:g,legs:legs,head:hp,w:0.5,h:1.55,speed:0.95};
 }
 function buildSkeleton(dark){ // dark: the taller kind that guards Nether fortresses
   const g=new THREE.Group(),b=dark?0x34343a:0xd6d6d0;
@@ -6670,7 +6727,7 @@ function spawnMob(kind,x,y,z,ex,young){
     baby:baby,pitch:baby?1.6:1,graze:0,grazed:false,
     w:baby?b.w*0.6:b.w,h:baby?b.h*0.58:b.h,
     speed:baby?b.speed*1.1:b.speed,slowFall:kind==='chicken',
-    group:b.group,wild:b.wild,legs:b.legs,head:b.head,rods:b.rods,tail:b.tail,glow:b.glow,tent:b.tent,bend:b.bend,look:b.look,arms:b.arms,body:b.body,sp:b.sp,flap:b.flap,sway:b.sway,open:b.open,ex,dim:DIM};
+    group:b.group,wild:b.wild,legs:b.legs,head:b.head,rods:b.rods,tail:b.tail,glow:b.glow,tent:b.tent,bend:b.bend,look:b.look,arms:b.arms,body:b.body,sp:b.sp,flap:b.flap,sway:b.sway,open:b.open,face:b.face,eat:b.eat,ex,dim:DIM};
   if(kind==='guardian'){sizeMob(m);if(ex&1)m.hp=80;}
   if(isBlob(kind)){sizeMob(m);m.hp=[1,4,16][ex&3]||4;}
   m.tyaw=m.yaw;
@@ -6769,7 +6826,7 @@ function burning(m,dt){ // true if it died of it
   return !!m.dead;
 }
 function updateMob(m,dt){
-  if(m.ridden)return;
+  if(m.ridden){if(m.face)lively(m,NOBODY,dt,false);return;}
   if(m.kind==='hghast')return updateHappy(m,dt);if(m.kind==='blaze')return updateBlaze(m,dt);if(m.kind==='breeze')return updateBreeze(m,dt);
   if(m.kind==='bee')return updateBee(m,dt);if(m.kind==='parrot')return updateParrot(m,dt);
   if(m.kind==='slime'&&burning(m,dt))return;
@@ -6934,8 +6991,11 @@ function updateMob(m,dt){
   // head watches nearby player
   const dx=P.x-m.x,dz=P.z-m.z,d2=dx*dx+dz*dz;
   let hy=0;
-  if(d2<36)hy=Math.max(-0.9,Math.min(0.9,angDiff(Math.atan2(-dx,-dz),m.yaw)));
-  m.head.rotation.y+=(hy-m.head.rotation.y)*Math.min(1,dt*6);
+  if(m.face)lively(m,P,dt,!walking);
+  else{
+    if(d2<36)hy=Math.max(-0.9,Math.min(0.9,angDiff(Math.atan2(-dx,-dz),m.yaw)));
+    m.head.rotation.y+=(hy-m.head.rotation.y)*Math.min(1,dt*6);
+  }
   // sheep graze: head down, grass becomes dirt
   if(m.graze>0){
     m.graze-=dt;
@@ -6951,7 +7011,7 @@ function updateMob(m,dt){
     }
     if(m.graze<=0)m.grazed=false;
   }else{
-    m.head.rotation.x+=(0-m.head.rotation.x)*Math.min(1,dt*6);
+    m.head.rotation.x+=((m.wx||0)-m.head.rotation.x)*Math.min(1,dt*6);
     if(m.kind==='sheep'&&m.state==='idle'&&m.onGround&&m.flee<=0&&Math.random()<dt*0.04){
       const gx=Math.floor(m.x),gy=Math.floor(m.y-0.5),gz=Math.floor(m.z);
       if(getBlock(gx,gy,gz)===GRASS)m.graze=1.8;
@@ -7367,17 +7427,14 @@ function doEnchant(k){
 
 // --- new creatures ------------------------------------------------------------------------
 const WOOLC16=[0xe8e8e8,0xb83430,0xe07a28,0xe6c230,0x5a9a34,0x2a9a9a,0x3a50b4,0x8a3ab0,0xf0a0b8,0x2a2a2e];
-function buildSheep(){ // ex: colour | 16 = shorn
-  const g=new THREE.Group(),legs=makeLegs(g,[[-0.26,0.42],[0.26,0.42],[-0.26,-0.42],[0.26,-0.42]],0.2,0.55,0.55,0x9a9184);
-  const skin=mbox(0.6,0.52,1.05,0xd6b8a4,0,0.8,0);g.add(skin);let wool=null;
-  const hp=new THREE.Group();hp.position.set(0,1.05,-0.62);hp.add(mbox(0.42,0.42,0.45,0xd6cec2,0,0,-0.18));g.add(hp);
-  const o={group:g,legs,head:hp,w:0.45,h:1.3,speed:1.1,look(ex){
-    if(wool)for(const m of wool){m.parent.remove(m);m.geometry.dispose();}
-    const c=WOOLC16[ex&15]||WOOLC16[0];wool=null;
-    if(!(ex&16)){wool=[mbox(0.85,0.7,1.25,c,0,0.82,0),mbox(0.5,0.3,0.3,c,0,0.16,-0.04)];g.add(wool[0]);hp.add(wool[1]);}
-  }};
-  o.look(0);return o;
-}
+const fleece=ex=>({c:(x,y,z,s)=>spk(Math.floor(x+y*0.5)*3+s,Math.floor(y+z)*5)<0.35?0xe9e9e9:0xffffff,a:0.12,m:WOOLC16[ex&15]||WOOLC16[0]}); // white in the picture, the colour comes on top
+function buildSheep(){return skinned('sheep',{k:1,w:0.45,h:1.3,speed:1.1,legs:legsAt(12,3,6,-5.5),neck:[18.5,-8],eat:[-0.85,8,0.35],ex:e=>e&31, // ex: colour | 16 = shorn
+  L:ex=>[{n:'shel',s:[4,12,4],p:[0,-6,0],c:(x,y)=>y<-11?0x4a4038:0xd9c4b2},...(ex&16?[]:[{n:'shew',s:[4,6,4],e:0.5,p:[0,-3,0],...fleece(ex)}])],
+  B:(t,ex)=>[ex&16?{n:'sheb',s:[8,6,16],e:0.3,p:[0,15,0],c:0xe2c3b0}:{n:'shef',s:[8,6,16],e:1.75,p:[0,15,0],...fleece(ex)},
+    {n:ex&16?'shes':'shet',s:[2,3,1],e:ex&16?0:0.4,p:[0,16,ex&16?8.8:10.2],...(ex&16?{c:0xd9b7a4}:fleece(ex)),q:[0,17.5,9,-0.2,0,[0,0.45,-0.45][t]]}],
+  H:(f,ex)=>[{n:'sheh',s:[6,6,8],p:[0,1,-2],c:0xe0cdbd,P:{...EYES,d:0x8f7768,n:0xc98a86,m:0x9a7a6c},f:['......','......','......',f===1?'dd..dd':'kw..wk','..nn..','..mm..'],r:['','','','.......'+(f===1?'d':'k')]},
+    ...(ex&16?[]:[{n:'shec',s:[6,6,6],e:0.6,p:[0,1.2,-0.6],...fleece(ex)},{n:'shen',s:[4,1,1],p:[0,4.1,-5.6],...fleece(ex)}]),
+    ...[-1,1].map(s=>({n:'shee',s:[3,2,1],p:[s*5,2,-2.6],c:0xcdb3a2,P:{i:0xc99a90},f:['...','.i.'],q:[s*3.6,2.5,-2.6,0,f===2?s*0.5:0,s*(f===2?0.2:-0.35)]}))]});}
 function buildWolf(){ // ex: 1 tame, 2 sits
   const g=new THREE.Group(),c=0xc9c5c0;
   const body=new THREE.Group();g.add(body);
@@ -7396,21 +7453,18 @@ function buildWolf(){ // ex: 1 tame, 2 sits
   }};
 }
 const COATS=[[0x8a5a34,0x3a2414],[0x5a3a24,0x20140c],[0xd8d2c8,0xf4f0e8],[0x3a3634,0x18161a],[0xb88a50,0xf0e6d0],[0x9a9690,0x5a5650]];
-function buildHorse(){ // ex: coat | 8 = tame | 16 = saddle
-  const g=new THREE.Group(),own=[];let legs=[];
-  const hp=new THREE.Group();hp.position.set(0,1.42,-0.72);
-  const o={group:g,legs,head:hp,w:0.6,h:1.6,speed:1.4,look(ex){
-    for(const m of own){m.parent.remove(m);m.traverse(q=>{if(q.isMesh)q.geometry.dispose();});}own.length=0;
-    const [c,d]=COATS[(ex&7)%6],put=(p,m)=>{p.add(m);own.push(m);};
-    put(g,mbox(0.62,0.62,1.5,c,0,1.1,0));put(g,mbox(0.12,0.7,0.12,d,0,0.95,0.82));
-    legs.length=0;for(const [x,z] of [[-0.2,0.6],[0.2,0.6],[-0.2,-0.6],[0.2,-0.6]]){const l=new THREE.Group();l.position.set(x,0.84,z);l.add(mbox(0.19,0.66,0.2,c,0,-0.33,0));l.add(mbox(0.21,0.18,0.22,d,0,-0.75,0));put(g,l);legs.push(l);}
-    put(hp,mbox(0.26,0.72,0.34,c,0,0.1,-0.06));put(hp,mbox(0.1,0.74,0.12,d,0,0.16,0.14));
-    put(hp,mbox(0.28,0.3,0.36,c,0,0.5,-0.16));put(hp,mbox(0.24,0.24,0.28,c,0,0.46,-0.44));put(hp,mbox(0.25,0.08,0.06,0x2a2420,0,0.42,-0.58));
-    for(const s of [-1,1]){put(hp,mbox(0.07,0.14,0.06,c,s*0.09,0.71,-0.04));put(hp,mbox(0.03,0.07,0.07,0x14100e,s*0.145,0.54,-0.24));}
-    if(ex&16){put(g,mbox(0.68,0.1,0.56,0x9a5228,0,1.44,0));put(g,mbox(0.4,0.1,0.1,0x6a3414,0,1.52,0.24));put(g,mbox(0.16,0.12,0.1,0x6a3414,0,1.53,-0.25));for(const s of [-1,1])put(g,mbox(0.04,0.36,0.1,0x6a3414,s*0.34,1.22,-0.02));put(hp,mbox(0.3,0.05,0.4,0x6a3414,0,0.52,-0.3));}
-  }};
-  g.add(hp);o.look(0);return o;
-}
+const HORSEN=[0,1,2,3,4,5].map(i=>'hor'+i),hx=(a,b,f)=>[16,8,0].reduce((o,s)=>o|Math.round((a>>s&255)*(1-f)+(b>>s&255)*f)<<s,0); // f of the way from colour a to b
+function buildHorse(){return skinned('horse',{k:1,w:0.6,h:1.6,speed:1.4,legs:[13.5,[-3,9],[3,9],[-3,-8.8],[3,-8.8]],neck:[21.5,-9.5],eat:[-1.35,3,0.4],ex:e=>e&16|(e&7)%6, // ex: coat | 8 = tame | 16 = saddle
+  L:ex=>{const [c,d]=COATS[ex&7];return [{n:HORSEN[ex&7]+'l',s:[4,13.5,4],p:[0,-6.75,0],c:(x,y)=>y<-11.5?0x2a221e:y<-8?d:c}];},
+  B:(t,ex)=>{const [c,d]=COATS[ex&7],n=HORSEN[ex&7],S=0x9a5228,R=0x6a3414;return [{n:'horb',s:[10,10,22],p:[0,17.5,0],c:(x,y)=>y<14?0xdedede:0xf6f6f6,m:c},
+    {n:'hort',s:[3,12,3],p:[0,16,12],c:0xf6f6f6,m:d,q:[0,21.5,11.5,-0.22,0,[0,0.35,-0.35][t]]},
+    ...(ex&16?[{n:'sadd',s:[11,1.5,9],p:[0,22.8,0],c:S},{n:'sadf',s:[11,5,8],e:0.15,p:[0,20.4,0],c:0xa8342c,P:{y:0xe0b040},r:['........','........','........','........','yyyyyyyy']},{n:'sadb',s:[7,2,1.5],p:[0,24,4],c:R},{n:'sadp',s:[3,2,1.5],p:[0,24,-4],c:R},...[-1,1].map(s=>({n:'sads',s:[1,6,2],p:[s*5.6,17.5,-0.5],c:R}))]:[])];},
+  H:(f,ex)=>{const [c,d]=COATS[ex&7],n=HORSEN[ex&7],T=[0,9.5,-5,-0.3,0,0],N=[0,0,0,-0.45,0,0],w=ex&1?c:0xf2ece2,m=hx(c,d,0.5);return [
+    {n:'horn',s:[4,13,7],p:[0,4,-0.5],c:0xf6f6f6,m:c,q:N},{n:'horm',s:[2,14,2],p:[0,5.5,3.6],c:0xf6f6f6,m:d,q:N},{n:'horo',s:[2,3,2],p:[0,13,-7],c:0xf6f6f6,m:d,q:T},
+    {n:n+'h',s:[6,5,7],p:[0,9.5,-6.5],c,P:{...EYES,d:hx(c,0,0.5),b:w},f:['..bb..',f===1?'d.bb.d':'k.bb.k','..bb..','..bb..','..bb..'],r:['.......',f===1?'....ddd':'....wkk',f===1?'.......':'.....k.','.......','.......'],q:T},
+    {n:n+'z',s:[4,4,5],p:[0,9,-12],c:m,P:{n:0x17120f,m:hx(m,0,0.55),b:w},t:['....','.bb.','.bb.','.bb.','.bb.'],f:['....','n..n','....','mmmm'],r:['.....','.....','.....','...mm'],q:T},
+    ...[-1,1].map(s=>({n:n+'e',s:[2,3,1],p:[s*2,13.2,-3.8],c,P:{i:hx(c,0,0.45)},f:['..','.i','.i'],q:[s*2,12,-3.8,f===2&&s>0?0.5:-0.1,0,s*-0.12]})),
+    ...(ex&16?[{n:'brid',s:[6,1,7],e:0.2,p:[0,8,-6.5],c:0x6a3414,q:T},{n:'brid2',s:[4,1,1],e:0.25,p:[0,9,-10.5],c:0x6a3414,q:T}]:[])];}});}
 const ROBES=[[0x9a7a4a,0xd8c06a],[0x4a4a50,0x2a2a2e],[0xe8e4da,0xb03a30],[0xb04a3a,0xf0ece4],[0x7a5a34,0x4a7a3a],[0x3a3a40,0x8a8a90]];
 function buildVillager(){ // ex: house | trade<<6
   const g=new THREE.Group(),skin=0xc99a7a,own=[];
@@ -7769,7 +7823,7 @@ function takeMob(r){
 }
 function growUp(m){
   m.baby=false;const b=pack(MODEL[m.kind]());
-  m.w=b.w;m.h=b.h;m.speed=b.speed;m.pitch=1;m.group.scale.setScalar(1);
+  m.w=b.w;m.h=b.h;m.speed=b.speed;m.pitch=1;m.group.scale.setScalar(1);if(m.face)m.head.scale.setScalar(1);
   b.group.traverse(o=>{if(o.isMesh)o.geometry.dispose();});
 }
 function animalThink(m,T,dt){ // true: it is going somewhere on purpose
@@ -14106,6 +14160,7 @@ function updateGhosts(dt){
       g.phase+=sp*dt*5;
       const amp=sp>0.15?(g.wild&&g.h>2?.26:.55):0;
       g.legs.forEach((l,i)=>{l.rotation.x+=(Math.sin(g.phase+(i%2)*Math.PI)*amp-l.rotation.x)*Math.min(1,dt*10);});
+      if(g.face)lively(g,target(g),dt,sp<=0.15);
       if(g.spin)g.group.children[0].rotation.x=g.age*5;
       if(g.sway)ghastLook(g,g.age,g.fl&2);
       if(isBlob(g.kind))g.body.scale.y=(MAGSIZE[g.ex&3]||1)*(1+Math.max(-0.3,Math.min(0.3,(g.ty-g.y)*0.25)));
