@@ -3431,7 +3431,9 @@ function computeLight(c){
   // ---- sky: open columns are fully lit, from there it spreads into overhangs and caves ----
   for(const n of B9){let i=n.b.length-1;while(i>0&&n.b[i]===AIR)i--;hi=Math.max(hi,(i+n.o)>>8);base=Math.min(base,n.o>>8);}
   if(lamp+15>=topOf(c))growTo(c,lamp+15);
-  hi=Math.min(WH-1,hi+16); // light of the top blocks reaches this far
+  // Above both the highest block and the reach of every lamp, every cell is
+  // already full skylight. The fill below handles that air in one pass.
+  hi=Math.min(WH-1,Math.max(hi,lamp+16));
   const H=hi-base+1;lightRoom(H+1); // layer 0 of the tables is the height base
   _TOP.fill(-1);_DEEP.fill(0);_LS.fill(15,H*LC,(H+1)*LC);
   const wat=B9.map(waterOf),rok=B9.map(rockOf),sat=new Uint8Array(9),shut=new Uint8Array(9);
@@ -4020,8 +4022,13 @@ function farSkin(j){
   // walls that hang down at the edges, so that no gap opens to land in other steps
   const skirt=(a,b,c,d)=>{const p=at(a,b),r=at(c,d),h=s*2+2+Math.abs(P[p*4+1]-P[r*4+1])/8,low=v=>{const o=v*4;return vert(P[o]/8,P[o+1]/8-h,P[o+2]/8,C.slice(o,o+3),S.slice(o,o+3),C[o+3]);},x=low(p),y=low(r);four(x,y,r,p);four(y,x,p,r);};
   for(let i=0;i<n;i++)for(const q of [0,n]){skirt(q,i,q,i+1);skirt(i,q,i+1,q);}
+  const boxStart=ni;
   // --- boxes: eight corners, no floor
-  const box=(x0,y0,z0,x1,y1,z1,c,d)=>{const v=nv;for(let i=0;i<8;i++)vert(i&1?x1:x0,i&2?y1:y0,i&4?z1:z0,c,d,200);
+  // Include canopies and buildings that extend past the edge of the tile.
+  let west=0,north=0,east=FARN+1,south=FARN+1;
+  const box=(x0,y0,z0,x1,y1,z1,c,d)=>{
+    if(j.trim){west=Math.min(west,x0);north=Math.min(north,z0);east=Math.max(east,x1);south=Math.max(south,z1);}
+    const v=nv;for(let i=0;i<8;i++)vert(i&1?x1:x0,i&2?y1:y0,i&4?z1:z0,c,d,200);
     four(v+6,v+7,v+3,v+2);four(v+5,v+1,v+3,v+7);four(v,v+4,v+6,v+2);four(v+4,v+5,v+7,v+6);four(v+1,v,v+2,v+3);};
   // --- trees: treeOn, the same rule as near by, so every one stands where it really does. Beyond 8 blocks a step only the largest of every 16 blocks, a little wider
   const lv=s<=2?0:s<=4?1:s<=8?2:3,big=new Map();
@@ -4062,7 +4069,27 @@ function farSkin(j){
       if(b>floorAt(k))F([x,b,z],[X,b,z],[X,b,Z],[x,b,Z]);
     }
   }
-  return {pos:P.slice(0,nv*4),col:C.slice(0,nv*4),sid:S.slice(0,nv*4),idx:nv<65536?new Uint16Array(I.subarray(0,ni)):I.slice(0,ni),lo,hi};
+  // Bound consecutive runs of faces once in the worker. Preserve triangle order and
+  // keep the original vertex and index buffers intact as the camera moves.
+  let spans;
+  if(j.trim&&ni-boxStart>12000){
+    const runs=[];
+    for(let start=boxStart;start<ni;){
+      const end=Math.min(ni,start+3072);
+      let x=Infinity,y=Infinity,z=Infinity,X=-Infinity,Y=-Infinity,Z=-Infinity;
+      for(let i=start;i<end;i++){
+        const v=I[i]*4;
+        x=Math.min(x,P[v]);X=Math.max(X,P[v]);
+        y=Math.min(y,P[v+1]);Y=Math.max(Y,P[v+1]);
+        z=Math.min(z,P[v+2]);Z=Math.max(Z,P[v+2]);
+      }
+      runs.push(start,x/8+X0,y/8,z/8+Z0,X/8+X0,Y/8,Z/8+Z0);
+      start=end;
+    }
+    spans=new Float32Array(runs);
+  }
+  const bounds=j.trim?[west+X0,lo,north+Z0,east+X0,hi,south+Z0]:undefined;
+  return {bounds,spans,pos:P.slice(0,nv*4),col:C.slice(0,nv*4),sid:S.slice(0,nv*4),idx:nv<65536?new Uint16Array(I.subarray(0,ni)):I.slice(0,ni),lo,hi};
 }
 function fluidSeeds(c){ // water and lava of a chunk that has somewhere to flow
   const o=[],bx=c.cx*CH,bz=c.cz*CH,b=c.b,dull=dullOf(c);
@@ -4160,7 +4187,7 @@ function workerMain(){
     try{
       if(j.k==='c')chunkJob(j,(r,t)=>self.postMessage(r,t));
       else if(j.k==='w'){const d=seaTile(j.tx,j.tz);self.postMessage({k:'w',id:j.id,d},[d.buffer]);}
-      else{DIM=0;chunks=DIMCHUNKS[0];const r=j.skin?farSkin(j):farTile(j);self.postMessage({k:'f',id:j.id,...r},[r.pos.buffer,r.col.buffer,r.idx.buffer,...(r.sid?[r.sid.buffer]:[])]);}
+      else{DIM=0;chunks=DIMCHUNKS[0];const r=j.skin?farSkin(j):farTile(j);self.postMessage({k:'f',id:j.id,...r},[r.pos.buffer,r.col.buffer,r.idx.buffer,...(r.sid?[r.sid.buffer]:[]),...(r.spans?[r.spans.buffer]:[])]);}
     }catch(e){self.postMessage({k:'bad',id:j.id,why:String(e&&e.stack||e).slice(0,400)});}
   };
 }
@@ -4210,6 +4237,8 @@ document.body.insertBefore(renderer.domElement,document.getElementById('ui'));
 const canvas=renderer.domElement;
 
 const scene=new THREE.Scene();
+// Static roots need no transform update. Moving children still update normally.
+if(isTouch)scene.matrixAutoUpdate=false;
 const atm=new THREE.Color(0.53,0.8,0.92);
 scene.background=atm;
 scene.fog=new THREE.Fog(atm.getHex(),34,80);
@@ -4953,19 +4982,19 @@ const AMB={value:1},MINL={value:0.05},skyLight={value:1};
 // What stands in the water moves with it: alight.x says 2 for the foot of a plant and 4 for the rest, on top of its light.
 // uHull: up to four boats (x, y of the keel, z, 1 if there), uHullT: which way they point (cos, sin). Plants bend round them.
 const WHITE1=new THREE.Vector3(1,1,1),CAUS={value:0};
-const LIDU={value:[0,1,2,3].map(()=>new THREE.Vector4())}; // chests that are open: their place (middle, foot), 1 if there
+const LIDU={value:[0,1,2,3].map(()=>new THREE.Vector4(0,0,0,0))}; // chests that are open: their place (middle, foot), 1 if there
 const SWAYT={value:0},DEEPC={value:new THREE.Vector3(1,1,1)},HULLS={value:[0,1,2,3].map(()=>new THREE.Vector4())},HULLT={value:[0,1,2,3].map(()=>new THREE.Vector2(1,0))};
 const SWAY=`
  if(alight.x>1.5){
   float fl=floor(alight.x*0.5+0.001);vLght.x=alight.x-fl*2.0;
   vec2 cc=floor(position.xz)+0.5,cm=mod(cc,197.0);float ph=uSway*0.8+cm.x*0.31+cm.y*0.23+position.y*0.21;
   if(fl>1.5){transformed.x+=sin(ph)*0.15;transformed.z+=cos(ph*0.83+1.7)*0.12;}
-  for(int i=0;i<4;i++){vec4 b=uHull[i];if(b.w<0.5)continue;vec2 d=cc-b.xz;if(dot(d,d)>700.0)continue;vec2 t=uHullT[i];
+  for(int i=0;i<4;i++){vec4 b=uHull[i];if(b.w<0.5)break;vec2 d=cc-b.xz;if(dot(d,d)>700.0)continue;vec2 t=uHullT[i];
    vec2 l=vec2(d.x*t.x-d.y*t.y,d.x*t.y+d.y*t.x);float y=position.y-b.y;
    float w=(y<5.6?3.9:2.1)*(1.0-smoothstep(12.0,17.5,abs(l.y-1.0)*0.92))*smoothstep(-3.6,-0.4,y)*(1.0-smoothstep(5.6,9.5,y));
    if(abs(l.x)<w){float s=(l.x<0.0?-1.0:1.0)*w-l.x*0.8;transformed.xz+=vec2(s*t.x,-s*t.y);}}
  }
- for(int i=0;i<4;i++){vec4 b=uLid[i];if(b.w>0.5){vec3 d=position-b.xyz;vec2 e=b.w>2.5?vec2(0.47,0.97):b.w>1.5?vec2(0.97,0.47):vec2(0.47);if(abs(d.x)<e.x&&abs(d.z)<e.y&&d.y>-0.002&&d.y<0.99)transformed=vec3(0.0,-9999.0,0.0);}}`;
+ if(uLid[0].w>0.5)for(int i=0;i<4;i++){vec4 b=uLid[i];if(b.w>0.5){vec3 d=position-b.xyz;vec2 e=b.w>2.5?vec2(0.47,0.97):b.w>1.5?vec2(0.97,0.47):vec2(0.47);if(abs(d.x)<e.x&&abs(d.z)<e.y&&d.y>-0.002&&d.y<0.99)transformed=vec3(0.0,-9999.0,0.0);}}`;
 function lightShader(sh){
   sh.uniforms.uSway=SWAYT;sh.uniforms.uCaus=CAUS;sh.uniforms.uDeep=DEEPC;sh.uniforms.uHull=HULLS;sh.uniforms.uHullT=HULLT;sh.uniforms.uLid=LIDU;
   sh.uniforms.uAmb=skyLight;
@@ -4996,7 +5025,10 @@ const rippleTex=(()=>{
   t.magFilter=t.minFilter=THREE.LinearFilter;t.wrapS=t.wrapT=THREE.RepeatWrapping;t.needsUpdate=true;return t;
 })();
 const SEAU={uRipple:{value:rippleTex},uSeaLite:{value:false},uSeaMap:{value:seaTex},uSeaW:{value:SEAW.map(()=>new THREE.Vector4())},uSeaO:{value:new THREE.Vector4(0,0,64,0)},uSeaG:{value:new THREE.Vector4()},uSeaL:{value:new THREE.Vector3(0,1,0)},uSeaC:{value:new THREE.Color()}};
-const SEAGL=`uniform bool uSeaLite;uniform sampler2D uSeaMap;uniform vec3 uSeaC;uniform vec4 uSeaW[5],uSeaO,uSeaG;varying vec4 vSea;varying vec2 vSeaP;varying float vSeaF;
+// The phone always uses this same wave path. Make that constant visible to the
+// shader compiler so unused desktop reflections and wave samples can be removed.
+const seaFlag=isTouch?'const bool uSeaLite=true;':'uniform bool uSeaLite;';
+const SEAGL=seaFlag+`uniform sampler2D uSeaMap;uniform vec3 uSeaC;uniform vec4 uSeaW[5],uSeaO,uSeaG;varying vec4 vSea;varying vec2 vSeaP;varying float vSeaF;
 vec4 seaMap(vec2 p){return texture2D(uSeaMap,(mod(uSeaO.xy,512.0)+p)/512.0);}
 float seaAt(vec2 p,vec4 m,out float foam){float h=0.0,d=m.x*64.0;foam=0.0;
  if(m.y>0.004){for(int i=0;i<5;i++){float s=sin(dot(uSeaW[i].xy,p)+uSeaW[i].w)*0.5+0.5;h+=uSeaW[i].z*(s*s*sqrt(s)-0.38);}foam=smoothstep(0.85,1.9,h*m.y)*0.55;h*=m.y;}
@@ -5146,7 +5178,7 @@ function seaFrame(dt){ // every frame
 matWater.onBeforeCompile=sh=>{
   lightShader(sh);Object.assign(sh.uniforms,SEAU);
   sh.vertexShader=SEAGL+'varying float vWay;varying vec3 vRun;\nvarying vec3 vHat;\n'+sh.vertexShader.replace(SWAY,'').replace('vLght=alight;','float dep=floor(alight.x*0.5+0.001);vLght=vec2(alight.x-dep*2.0,alight.y);float run=floor(dep/100.0+0.001);dep-=run*100.0;vRun=vec3(run,0.0,0.0);if(run>1.5){float a=mod(run-2.0,18.0)*0.3926991;vRun.yz=vec2(cos(a),sin(a));}float pinned=step(1.5,vLght.y);vLght.y-=pinned*2.0;vWay=0.0;vSea=vec4(0.0);vSeaF=0.0;vSeaP=position.xz-uSeaO.xy;\n if(uSeaO.w>0.0&&abs(position.y-'+(SEA+0.875)+')<0.004){float f=(1.0-smoothstep(uSeaO.z*0.6,uSeaO.z*0.92,length(vSeaP-uSeaC.xz)));if(f>0.0){float fo;vec4 mp=seaMap(vSeaP);vSeaF=f*min(1.0,(mp.y+mp.z)*3.0);if(mp.y+mp.z>0.004){float h=seaAt(vSeaP,mp,fo);vSea.w=max(0.001,fo*f);if(!uSeaLite){float e;vec2 q=vSeaP+vec2(0.6,0.0);vSea.x=(seaAt(q,seaMap(q),e)-h)/0.6*f;q=vSeaP+vec2(0.0,0.6);vSea.y=(seaAt(q,seaMap(q),e)-h)/0.6*f;}h*=f*(1.0-pinned);transformed.y+=h;vSea.z=h;}}}{vec2 d=position.xz-uHull[0].xz;vec2 t=uHullT[0];vHat=vec3(d.x*t.x-d.y*t.y,d.x*t.y+d.y*t.x-1.5,uHull[0].w*step(abs(transformed.y-uHull[0].y-4.5),0.6));}').replace('#include <project_vertex>','#include <project_vertex>\n if(dep>0.0){float up=dot(mvPosition.xyz,(viewMatrix*vec4(0.0,1.0,0.0,0.0)).xyz);vWay=up<0.0?dep*min(4.0,length(mvPosition.xyz)/max(0.01,-up)):0.0;}');
-  sh.fragmentShader='uniform bool uSeaLite;uniform sampler2D uRipple;varying float vWay;varying vec3 vRun;\nvarying vec3 vHat;\nvarying vec4 vSea;\nvarying vec2 vSeaP;\nvarying float vSeaF;\nfloat seaR(vec2 p){return fract(sin(dot(mod(p,1024.0),vec2(12.9898,78.233)))*43758.5453);}\nfloat seaN(vec2 p){vec2 i=floor(p),f=p-i;f=f*f*(3.0-2.0*f);return mix(mix(seaR(i),seaR(i+vec2(1.0,0.0)),f.x),mix(seaR(i+vec2(0.0,1.0)),seaR(i+1.0),f.x),f.y);}\nuniform vec4 uSeaO,uSeaG;\nuniform vec3 uSeaL,uSeaC;\n'+sh.fragmentShader.replace('#include <color_fragment>','#include <color_fragment>\n diffuseColor.a=1.0-(1.0-diffuseColor.a)*exp(-vWay/14.0);diffuseColor.rgb*=0.55+0.45*exp(-vWay/45.0);if(vHat.z>0.5&&abs(vHat.x)<0.53&&abs(vHat.y)<0.53)diffuseColor.a=0.0;'+SEAFR+RUNFR);
+  sh.fragmentShader=seaFlag+'uniform sampler2D uRipple;varying float vWay;varying vec3 vRun;\nvarying vec3 vHat;\nvarying vec4 vSea;\nvarying vec2 vSeaP;\nvarying float vSeaF;\nfloat seaR(vec2 p){return fract(sin(dot(mod(p,1024.0),vec2(12.9898,78.233)))*43758.5453);}\nfloat seaN(vec2 p){vec2 i=floor(p),f=p-i;f=f*f*(3.0-2.0*f);return mix(mix(seaR(i),seaR(i+vec2(1.0,0.0)),f.x),mix(seaR(i+vec2(0.0,1.0)),seaR(i+1.0),f.x),f.y);}\nuniform vec4 uSeaO,uSeaG;\nuniform vec3 uSeaL,uSeaC;\n'+sh.fragmentShader.replace('#include <color_fragment>','#include <color_fragment>\n diffuseColor.a=1.0-(1.0-diffuseColor.a)*exp(-vWay/14.0);diffuseColor.rgb*=0.55+0.45*exp(-vWay/45.0);if(vHat.z>0.5&&abs(vHat.x)<0.53&&abs(vHat.y)<0.53)diffuseColor.a=0.0;'+SEAFR+RUNFR);
   blendCoast(sh);
 };
 
@@ -5220,11 +5252,11 @@ const LISTS=['signs','hoppers','beacons','jukes','fires','cmps','sens','buds','r
 // with room for blocks that stick out of their cell. Keep extra bedrock walls intact.
 const landView=new THREE.Frustum(),landProjection=new THREE.Matrix4();
 let landFrame=-1;
-function trimLayers(c){
-  const g=c.mesh.geometry,rows=c.ly[0],top=rows.length-1;
+function trimLayers(c,water=false){
+  const mesh=water?c.wmesh:c.mesh,g=mesh.geometry,rows=c.ly[water?1:0],top=rows.length-1,pad=water?5:2;
   if(rows[top]!==g.index.count)return;
   const x=c.cx*16+8,z=c.cz*16+8,y=c.o>>8;
-  c.mesh.onBeforeRender=(rd,sc,cam)=>{
+  mesh.onBeforeRender=(rd,sc,cam)=>{
     if(landFrame!==rd.info.render.frame){
       landFrame=rd.info.render.frame;
       landView.setFromProjectionMatrix(landProjection.multiplyMatrices(cam.projectionMatrix,cam.matrixWorldInverse));
@@ -5232,8 +5264,8 @@ function trimLayers(c){
     let lo=0,hi=top;
     for(const plane of landView.planes){
       const n=plane.normal,d=n.x*x+n.z*z+plane.constant+10*(Math.abs(n.x)+Math.abs(n.z));
-      if(n.y>0)lo=Math.max(lo,Math.floor(-d/n.y)-y-2);
-      else if(n.y<0)hi=Math.min(hi,Math.ceil(-d/n.y)-y+2);
+      if(n.y>0)lo=Math.max(lo,Math.floor(-d/n.y)-y-pad);
+      else if(n.y<0)hi=Math.min(hi,Math.ceil(-d/n.y)-y+pad);
       else if(d<0){hi=0;break;}
     }
     if(lo>=hi)g.setDrawRange(0,0);
@@ -5244,7 +5276,7 @@ function showChunk(c,S,W,L,typed){
   dropMesh(c);c.ly=[S&&S.y,W&&W.y];
   for(const k of LISTS)c[k]=L[k];
   if(S&&S.p.length){c.mesh=new THREE.Mesh(partGeo(S,typed),matSolid);c.mesh.matrixAutoUpdate=false;if(islandPhone)trimLayers(c);scene.add(c.mesh);}
-  if(W&&W.p.length){c.wmesh=new THREE.Mesh(partGeo(W,typed),matWater);c.wmesh.geometry.boundingSphere.radius+=3;c.wmesh.renderOrder=2;c.wmesh.matrixAutoUpdate=false;scene.add(c.wmesh);}
+  if(W&&W.p.length){c.wmesh=new THREE.Mesh(partGeo(W,typed),matWater);c.wmesh.geometry.boundingSphere.radius+=3;c.wmesh.renderOrder=2;c.wmesh.matrixAutoUpdate=false;if(islandPhone)trimLayers(c,true);scene.add(c.wmesh);}
   c.made=(c.made||0)+1;if(!c.built)farHole(c,true);c.built=true;
 }
 function buildChunkMesh(cx,cz){ // right now, on the page itself
@@ -5534,8 +5566,46 @@ const matSkin=NEWFAR?slopeMat(FARU):null,matSkinOut=NEWFAR?slopeMat(FARU,{OUT:1}
 // When a square comes in other steps, the old and the new one share the pixels for half a second, so that nothing jumps
 const FADES=[],FADET=0.5;
 function fadeFar(dt){for(let i=FADES.length;i--;){const f=FADES[i];f.t+=dt/FADET;if(f.t<1&&!f.q.dead){f.a.uniforms.uFade.value=Math.max(0.001,f.t);if(f.b)f.b.uniforms.uFade.value=-Math.max(0.001,f.t);continue;}endFade(f);}}
-function endFade(f){const i=FADES.indexOf(f);if(i<0)return;FADES.splice(i,1);f.mesh.material=matSkin;if(f.old){farG.remove(f.old);BIN.push(f.old.geometry);}f.a.dispose();if(f.b)f.b.dispose();}
-const farG=new THREE.Group();scene.add(farG);
+function tileMaterial(mesh,mat){
+  if(mesh.geometry.spans)mesh.material[0]=mat;else mesh.material=mat;
+}
+function endFade(f){const i=FADES.indexOf(f);if(i<0)return;FADES.splice(i,1);tileMaterial(f.mesh,matSkin);if(f.old){farG.remove(f.old);BIN.push(f.old.geometry);}f.a.dispose();if(f.b)f.b.dispose();}
+const farG=new THREE.Group();if(isTouch)farG.matrixAutoUpdate=false;scene.add(farG);
+// Far trees and buildings can overlap the detailed land. Only skip a run if
+// the camera cannot see its box or the shader would discard every fragment.
+// The terrain, water and skirts preceding the boxes are always drawn.
+function coveredBox(x,z,X,Z){
+  const a=Math.floor((x-.1)/16),b=Math.floor((z-.1)/16),c=Math.floor((X+.1)/16),d=Math.floor((Z+.1)/16);
+  for(let i=a;i<=c;i++)for(let j=b;j<=d;j++)if(!FARMASK[(i&127)+((j&127)<<7)])return false;
+  return true;
+}
+const tileBox=new THREE.Box3();
+function clipFar(rd,sc,cam){
+  if(!farG.visible)return;
+  landView.setFromProjectionMatrix(landProjection.multiplyMatrices(cam.projectionMatrix,cam.matrixWorldInverse));
+  for(const mesh of farG.children){
+    const g=mesh.geometry,s=g.spans;
+    if(!mesh.visible||!g.tileBounds||!landView.intersectsObject(mesh))continue;
+    // A flat shore has a large bounding sphere. From the air its entire surface
+    // can be out of view even with the sphere still inside the camera frustum.
+    if(!landView.intersectsBox(g.tileBounds)){g.setDrawRange(0,0);continue;}
+    g.setDrawRange(0,Infinity);
+    if(!s)continue;
+    const masked=mesh.material[0]!==matSkinOut;
+    let start=0,end=s[0];
+    g.clearGroups();
+    for(let i=0;i<s.length;i+=7){
+      tileBox.min.fromArray(s,i+1);tileBox.max.fromArray(s,i+4);
+      if(!landView.intersectsBox(tileBox.expandByScalar(.1))||
+        masked&&coveredBox(s[i+1],s[i+3],s[i+4],s[i+6]))continue;
+      // Limit extra draw calls on fragmented views.
+      if(s[i]-end>=6144&&g.groups.length<6){g.addGroup(start,end-start,0);start=s[i];}
+      end=i+7<s.length?s[i+7]:g.index.count;
+    }
+    if(end>start)g.addGroup(start,end-start,0);
+  }
+}
+if(islandPhone&&NEWFAR)scene.onBeforeRender=clipFar;
 const FT=new Map();let farT=0,viewR=64,farWant=[]; // squares of far land; how far everything is complete
 const farStale=(cx,cz)=>{const q=FT.get((cx>>3)+','+(cz>>3));if(q)q.old=true;};
 const farDist=(tx,tz)=>Math.hypot(Math.max(0,tx*FARN-P.x,P.x-(tx+1)*FARN),Math.max(0,tz*FARN-P.z,P.z-(tz+1)*FARN));
@@ -5543,7 +5613,7 @@ const farDrop=(k,q)=>{if(q.mesh){farG.remove(q.mesh);BIN.push(q.mesh.geometry);}
 function askFar(o,q){
   const tops=[];for(let a=0;a<8;a++)for(let b=0;b<8;b++){const l=NET&&mapTops(q.tx*8+a,q.tz*8+b);if(l)for(const [i,[y,t]] of l)tops.push(a*16+(i&15)+(b*16+(i>>4))*FARN,y,t);}
   const s=NEWFAR&&!q.mesh?Math.max(8,q.want):q.want; // the first time roughly, so that the whole horizon is soon there
-  JOBS.set(++jobN,{o,far:q,s});if(!o.near&&!o.far)o.t=performance.now();o.far++;q.job=jobN;q.old=false;q.at=performance.now();o.w.postMessage({k:'f',skin:NEWFAR,id:jobN,tx:q.tx,tz:q.tz,s,tops});
+  JOBS.set(++jobN,{o,far:q,s});if(!o.near&&!o.far)o.t=performance.now();o.far++;q.job=jobN;q.old=false;q.at=performance.now();o.w.postMessage({k:'f',skin:NEWFAR,trim:islandPhone,id:jobN,tx:q.tx,tz:q.tz,s,tops});
 }
 function takeFar(j,r){
   const q=j.far;q.job=0;if(q.dead)return;
@@ -5553,8 +5623,10 @@ function takeFar(j,r){
   // Let fog hide a new tile outside the current horizon without drawing two meshes.
   const fade=NEWFAR&&(!islandPhone||q.d<viewR+32);
   if(old&&!fade){farG.remove(old);old.geometry.dispose();}
-  q.mesh=new THREE.Mesh(g,NEWFAR?matSkin:matFar);
-  if(fade){const mk=v=>slopeMat({...FARU,uFade:{value:v}},{FADE:1}),f={q,old,mesh:q.mesh,t:0,a:mk(0.001),b:old?mk(-0.001):null};q.mesh.material=f.a;if(old)old.material=f.b;FADES.push(f);}
+  if(r.bounds)g.tileBounds=new THREE.Box3(new THREE.Vector3().fromArray(r.bounds),new THREE.Vector3().fromArray(r.bounds,3)).expandByScalar(1);
+  if(r.spans){g.spans=r.spans;g.addGroup(0,g.index.count,0);}
+  q.mesh=new THREE.Mesh(g,r.spans?[matSkin]:NEWFAR?matSkin:matFar);
+  if(fade){const mk=v=>slopeMat({...FARU,uFade:{value:v}},{FADE:1}),f={q,old,mesh:q.mesh,t:0,a:mk(0.001),b:old?mk(-0.001):null};tileMaterial(q.mesh,f.a);if(old)tileMaterial(old,f.b);FADES.push(f);}
  q.mesh.position.set(q.tx*FARN,0,q.tz*FARN);q.mesh.matrixAutoUpdate=false;q.mesh.updateMatrix();farG.add(q.mesh);q.s=j.s;
 }
 function updateFar(dt){
@@ -5571,7 +5643,7 @@ function updateFar(dt){
         const k=tx+','+tz;let q=FT.get(k);if(!q)FT.set(k,q={tx,tz,s:0,job:0});
         const e=QUAL[lv].fine,h=q.s&&q.s<=(NEWFAR?2:4)?40:0,h2=q.s&&q.s<=(NEWFAR?4:8)?60:0;q.want=NEWFAR?d<Math.max(150,RD*16)+h&&!isTouch?2:d<(620+h2)*e?4:d<(1500+(q.s&&q.s<=8?100:0))*e?8:16:d<(280+h)*e?4:d<(700+h2)*e?8:16;q.d=d;
         if(!q.mesh&&!q.bad)all=Math.min(all,d);
-        if(NEWFAR&&q.mesh){let v=d>RD*16;for(let i=0;i<64&&!v;i++)if(!FARMASK[(tx*8+(i&7)&127)+((tz*8+(i>>3)&127)<<7)])v=true;q.mesh.visible=v;if(q.mesh.material===matSkin||q.mesh.material===matSkinOut)q.mesh.material=d>RD*16+40?matSkinOut:matSkin;} // quite hidden under the land that is drawn block by block
+        if(NEWFAR&&q.mesh){let v=d>RD*16;for(let i=0;i<64&&!v;i++)if(!FARMASK[(tx*8+(i&7)&127)+((tz*8+(i>>3)&127)<<7)])v=true;q.mesh.visible=v;const mat=q.mesh.geometry.spans?q.mesh.material[0]:q.mesh.material;if(mat===matSkin||mat===matSkinOut)tileMaterial(q.mesh,d>RD*16+40?matSkinOut:matSkin);} // quite hidden under the land that is drawn block by block
         if(!q.job&&!(q.bad>performance.now())&&(q.s!==q.want||(q.old&&performance.now()-q.at>8000)))farWant.push(q);
       }
       farWant.sort(NEWFAR?(a,b)=>a.d+(a.mesh?1800:0)-b.d-(b.mesh?1800:0):(a,b)=>(a.mesh?1:0)-(b.mesh?1:0)||a.d-b.d);cover=Math.max(cover,all);
@@ -13596,6 +13668,7 @@ function lidSound(t,open,x,y,z){
   if(t===ECHEST)SND.tone({f:open?620:480,dur:0.6,vol:0.06*v,type:'sine',vibF:7,vibD:30,slide:open?1.3:0.75});
 }
 function updateLids(dt){
+  if(!LIDS.size&&!REM.size&&ui?.kind!=='chest')return;
   const want=new Set(),add=(x,y,z)=>{if(!Number.isInteger(x)||!Number.isInteger(y)||!Number.isInteger(z)||!near(x,z,48))return;const t=getBlock(x,y,z);if(hasLid(t)){const w=chestMate(t,x,y,z);if(w&&w[2]){x+=w[0];z+=w[1];}const two=w&&[w[2]?-w[0]:w[0],w[2]?-w[1]:w[1]],k=x+','+y+','+z;want.add(k);if(!LIDS.has(k)){const m=lidModel(t,two);m.two=two;m.g.position.set(x+0.5,y,z+0.5);m.g.visible=false;scene.add(m.g);LIDS.set(k,{...m,t,x,y,z,a:0,dim:DIM,on:false});}}};
   if(ui&&ui.kind==='chest'&&ui.x!==undefined&&ui.sub===undefined)add(ui.x,ui.y,ui.z);
   for(const r of REM.values())if(r.box&&r.active&&r.dim===DIM)add(...r.box);
@@ -15587,15 +15660,15 @@ function loop(at){
   const draw=drawDue(now);
   if(draw&&(!mapOpen||shotFlag)){ // the map covers everything
   lastDraw=now;drawn++;
-  renderer.clear();
+  // A solid scene background clears colour and depth in Three, even with autoClear off.
+  if(!scene.background?.isColor)renderer.clear();
   renderer.render(scene,camera);
-  renderer.clearDepth();
   if(lineup){
     if(DIM!==lineup.userData.dim||lineup.position.distanceTo(P)>64)clearLineup();
-    else{renderer.render(lineup,camera);renderer.clearDepth();}
+    else{renderer.clearDepth();renderer.render(lineup,camera);}
   }
   }
-  if(draw&&!third&&!(riding&&(riding.oar||riding.def))&&!mapOpen&&!spec&&!modHook('seated'))renderer.render(handScene,handCam);
+  if(draw&&!third&&!(riding&&(riding.oar||riding.def))&&!mapOpen&&!spec&&!modHook('seated')){renderer.clearDepth();renderer.render(handScene,handCam);}
   if(shotFlag){
     shotFlag=false;
     try{
