@@ -6213,6 +6213,15 @@ function standUp(){ // from lying in the water to standing, wherever there is ro
 }
 function lieDown(){if(P.swim)return;P.y+=EYE-SWE;P.swim=true;P.h=SWH;P.eye=SWE;P.swimT=0.3;}
 const standNow=()=>{if(P.swim){P.swim=false;P.h=PH;P.eye=EYE;}}; // seated, dead or somewhere else: no need for room
+const manualJumps=[];
+function autoJumpAhead(tx,tz){
+  if(manualJumps.length<3||performance.now()-manualJumps[0]>10000||!(tx||tz))return false;
+  // Look a short stride along the intended path, even if a wall has already stopped us.
+  const lead=Math.min(0.1,0.45/Math.hypot(tx,tz)),x=P.x+tx*lead,z=P.z+tz*lead;
+  // Normal steps climb 0.6. A higher ledge needs room to rise and stand on top.
+  return bodyHits(x,P.y+0.6,z,PW,0.4)&&!bodyHits(x,P.y+1,z,PW,P.h)&&
+    !bodyHits(P.x,P.y+P.h,P.z,PW,1);
+}
 function updatePlayer(dt){
   if(P.swim&&(mount||pass||riding||dead||modHook('aboard')))standNow();
   if(modHook('walk',dt))return;
@@ -6300,7 +6309,13 @@ function updatePlayer(dt){
     const ty=keys.Space?3.4:-1.8;
     P.vy+=(ty-P.vy)*(1-Math.exp(-4*dt));
   }else{
-    if(keys.Space&&P.onGround||P.jumpBuffer&&(P.onGround||P.ledge&&P.vy<=0)){
+    const manual=(keys.Space||jump)&&P.onGround||P.jumpBuffer&&(P.onGround||P.ledge&&P.vy<=0);
+    const mobileWalk=isTouch&&playing&&!dead&&!onLad&&!web&&!P.swim&&!P.rip;
+    if(manual||mobileWalk&&P.onGround&&!sneak&&autoJumpAhead(tx,tz)){
+      // A held button can bounce on landing. Count only distinct presses that launched a jump.
+      if(mobileWalk&&manual&&(jump||P.jumpBuffer)){
+        manualJumps.push(performance.now());if(manualJumps.length>3)manualJumps.shift();
+      }
       P.vy=8.2+1.8*fxL(12);P.onGround=false;P.jumpBuffer=P.ledge=0;tire(sprint?0.2:0.05);
     }
     // Keep the jump height. Add weight only on the way down, splitting at the apex.
@@ -14096,8 +14111,8 @@ function pickOf(t){
   if(t===WART+1)return WARTI;if(t===WSPONGE)return SPONGE;if(t>=CANDL&&t<CANDL+4)return CANDL;if(t>COPB+4&&t<COPB+8)return t-4;if(t>=PHEAD&&t<PHEAD+6)return PISTON+8; // waxed copper: as green, but without wax
   const d=dropOf(t);return PICKS.has(d)?d:0;
 }
-function pickBlock(){
-  const h=rayFromCamera(),t=h?pickOf(h.b):0;if(!t||dead||spec)return;
+function pickBlock(h=rayFromCamera()){
+  const t=h?pickOf(h.b):0;if(!t||dead||spec)return;
   let i=SL.findIndex((s,j)=>j<9&&s&&s.t===t);if(i>=0){select(i);return;}
   const j=SL.findIndex(s=>s&&s.t===t);if(j<0&&survival)return;
   i=SL[sel]?SL.findIndex((s,q)=>q<9&&!s):sel;if(i<0)i=sel; // an empty place in the bar, else the one in the hand
@@ -14213,8 +14228,18 @@ if(isTouch){
   let joyId=null,jcx=0,jcy=0,jAt=0,jTap=null,runOn=false,wantArrows=false;
   try{crossMode=localStorage.getItem('blockcraft.cross')==='1';wantArrows=localStorage.getItem('blockcraft.arrows')==='1';}catch(e){}
   const scheme=()=>{document.body.classList.toggle('cross',crossMode);document.body.classList.toggle('arrows',wantArrows);};scheme();
+  let lastPick=null;
   const tapOn=p=>{ // a short touch: use or place there, or hit what is hostile
-    tapAt=p;const a=aimed(aimTargets);
+    tapAt=p;const a=aimed(aimTargets),h=a.hit,prev=lastPick;lastPick=null;
+    // Only a face where a new cube would overlap the player is eligible on both taps.
+    if(h&&!dead&&!spec&&!modHook('panel')&&!modHook('inside')&&h.b!==TALLGRASS&&!isWet(h.b)&&
+       boxesHit(FULL,h.x+h.nx,h.y+h.ny,h.z+h.nz,P.x,P.y,P.z,PW,P.h)){
+      const now=performance.now();
+      if(prev&&now-prev.at<320&&prev.dim===DIM&&prev.x===h.x&&prev.y===h.y&&prev.z===h.z&&prev.b===h.b){
+        tapPlace=false;tapAt=null;pickBlock(h);return;
+      }
+      lastPick={x:h.x,y:h.y,z:h.z,b:h.b,dim:DIM,at:now};
+    }
     if(modHook('panel')||(a.mob&&HOSTILE.has(a.mob.kind)&&!modHook('inside')))tapMine=true;else{tapPlace=true;tP=0;}
   };
   const joyEnd=()=>{joyId=null;joyX=joyY=0;joyRun=sprintLatch=runOn=false;$('pad').className='';for(const e of $('pad').children)e.className='';nub.style.transform='';joy.className='';joy.style.left=joy.style.top=joy.style.bottom='';};
@@ -14236,7 +14261,13 @@ if(isTouch){
       nub.style.transform='translate('+dx+'px,'+dy+'px)';
     }
   });
-  for(const ev of ['touchend','touchcancel'])on(zone,ev,e=>{for(const t of e.changedTouches)if(t.identifier===joyId){joyEnd();if(ev==='touchend'&&jTap&&playing&&!mapOpen&&performance.now()-jAt<220)tapOn(jTap);}});
+  for(const ev of ['touchend','touchcancel'])on(zone,ev,e=>{
+    for(const t of e.changedTouches)if(t.identifier===joyId){
+      joyEnd();
+      if(ev==='touchend'&&jTap&&playing&&!dead&&!mapOpen&&!cmdOpen&&!invOpen&&!goalsOpen&&!riding&&!pass&&!mount&&!modHook('aboard')&&
+         performance.now()-jAt<220&&Math.hypot(t.clientX-jTap[0],t.clientY-jTap[1])<=8)tapSpace=true;
+    }
+  });
 
   // or eight arrows in place of the stick; the middle one sneaks, forward twice runs. The finger may slide from one to the next.
   const pad=$('pad');pad.innerHTML=['a7','a0','a1','a6','sneak','a2','','a4',''].map((n,i)=>n?'<i style="left:'+i%3*54+'px;top:'+(i/3|0)*54+'px">'+PX.of(n)+'</i>':'<b></b>').join('');
@@ -14292,13 +14323,14 @@ if(isTouch){
     e.preventDefault();
     for(const t of e.changedTouches)if(look&&t.identifier===look.id){
       const tap=!look.moved&&!look.dig&&!look.use&&performance.now()-look.at<330,p=[look.x0,look.y0];letGo();
+      if(!tap||!playing||goalsOpen||mapOpen)lastPick=null;
       if(!tap||!playing)continue;
       if(goalsOpen){closeGoals();continue;}
       if(mapOpen){const x=mapX,z=mapZ;mapX+=(p[0]-innerWidth/2)/mapZoom;mapZ+=(p[1]-innerHeight/2)/mapZoom;setFlag();mapX=x;mapZ=z;mapPan=true;continue;}
       tapOn(p);
     }
   });
-  on(canvas,'touchcancel',letGo);
+  on(canvas,'touchcancel',()=>{lastPick=null;letGo();});
 
   // a button may also be dragged: the thumb that digs or draws the bow looks around with it
   const bind=(id,down,up,drag)=>{
@@ -14386,7 +14418,9 @@ if(isTouch){
   W.addEventListener('popstate',()=>{if(invOpen)closeInventory();else if(mapOpen)closeMap();else if(chatMode)closeCmd();else if(goalsOpen)closeGoals();else if(playing)pauseMenu();});
   onTouchPlay=()=>{guard();if(wantFull)goFull();awake();SND.tone({f:200,dur:0.02,vol:0.0002});}; // iPhones allow sound only from a touch on
   document.addEventListener('visibilitychange',()=>{if(!document.hidden&&started)awake();});
-  const helpText=()=>document.querySelector('#helpP .ctl').innerHTML=[['Left thumb','walk &middot; push far up to run'],['Drag','look around, also on the buttons'],...(crossMode?[[PX.of('dig')+' '+PX.of('put'),'dig and hit &middot; use, place, open, all at the cross']]:[['Tap','use, place, open, hit a monster'],['Hold','dig there &middot; eat, drink, draw a bow']]),
+  const helpText=()=>document.querySelector('#helpP .ctl').innerHTML=[['Left thumb',wantArrows?'walk &middot; tap forward twice to run':'tap stick to jump &middot; drag to walk &middot; push far up to run'],['Drag','look around, also on the buttons'],...(crossMode?[[PX.of('dig')+' '+PX.of('put'),'dig and hit &middot; use, place, open, all at the cross']]:[['Tap','use, place, open, hit a monster'],['Hold','dig there &middot; eat, drink, draw a bow']]),
+    ['Auto-jump','jump 3 times in 10 seconds to hop up blocks as you walk'],
+    ['Double tap','pick a block when too close to place another'],
     [PX.of('up')+' '+PX.of('sneak'),'jump, swim or fly up &middot; sneak, go down'],[PX.of('up')+' twice','fly, in creative mode'],[PX.of('dots')+' '+PX.of('run'),'your things and crafting &middot; run'],['Item bar','tap: choose &middot; hold: throw one away'],['In a chest','tap: take, put &middot; hold: half or one &middot; twice: move over']].map(([a,b])=>'<div><kbd>'+a+'</kbd></div><div>'+b+'</div>').join('');
   helpText();
   for(const e of document.querySelectorAll('#death .play,#winP .play'))e.lastChild.textContent=e.lastChild.textContent.replace('CLICK','TAP');
@@ -14493,6 +14527,7 @@ function blocked(d,sx,sz){ // a raised shield stops what comes from the front
 }
 let deadAt=0;
 function die(){
+  manualJumps.length=0;
   dead=true;deadAt=performance.now();deaths++;playing=false;P.rip=null;closeGoals();lastDeath={x:P.x,y:P.y,z:P.z,d:DIM};
   if(invOpen)closeInventory(false);
   closeSign();closeBook();
