@@ -14685,7 +14685,7 @@ const CMD_INFO={
   spawnpoint:['[@s]','Set your own respawn point on solid ground in the Overworld.'],
   kill:['[@s]','Die and drop your items in survival. Only affects you.'],
   mod:['[name] [on | off]','View mods or change one for everyone.'],
-  tp:['[@s] <place or player> | <x> <y> <z>','Teleport to a landmark, spawn, a player or coordinates. Also /teleport. Try /tp ~ ~5 ~'],
+  tp:['[targets] <player | x y z>','/tp Charlie Christina moves Charlie to Christina. /tp @a @s brings everyone to you. Use @p for nearest, @r for random, ~ for offsets and ^ for local coordinates. Quote names with spaces. Also /teleport.'],
   tphere:['<player> | all | @a','Bring a player or everyone to you.'],
   deop:['','End your operator session.']
 };
@@ -14733,7 +14733,7 @@ function commandHelp(word){
 const CMD_SPEC={get spawn(){return [spawnNames];},animals:[['off']],difficulty:[['peaceful','normal']],gamemode:[['survival','creative','spectator']],
   get weather(){return [[...SKIES,'query'],isOp()?['all']:[]];},sub:[['summon','spawn','reset']],
   get help(){return [commandNames()];},get locate(){return [placeNames()];},
-  get tp(){return [[...placeNames(),...[...REM.values()].map(r=>r.name)]];},get tphere(){return [['all','@a',...[...REM.values()].map(r=>r.name)]];},
+  get tphere(){return [['all','@a',...[...REM.values()].map(r=>r.name)]];},
   kill:[['@s']],spawnpoint:[['@s']]};
 function cmdCandidates(buf){
   const parts=buf.replace(/^[\/\s]+/,'').split(/\s+/),word=parts[0].toLowerCase(),c=canonicalCmd(word);
@@ -14749,10 +14749,17 @@ function cmdCandidates(buf){
       opts=[...REM.values()].map(r=>r.name).filter(n=>n.toLowerCase().startsWith(cur.replace(/^"/,'').toLowerCase()))
         .map(n=>/\s|"/.test(n)||cur.startsWith('"')?JSON.stringify(n):n);
       return {parts,cur,stem,matches:opts};
-    }else if(c==='tp'||c==='tphere'){
-      const start=c==='tp'&&a==='@s'&&parts.length>2?2:1;
-      cur=parts.slice(start).join(' ');stem=parts.slice(0,start);opts=CMD_SPEC[c][0];
-      if(c==='tp'&&start===1&&cur.startsWith('@'))opts=['@s'];
+    }else if(c==='tp'){
+      const {names,lookup}=tpRoster();
+      let start=parts.length-1;
+      while(start>1&&!lookup(parts.slice(1,start).join(' ')))start--;
+      cur=parts.slice(start).join(' ');stem=parts.slice(0,start);
+      opts=[...(start===1||a==='@s'?placeNames():[]),...(start===1?['@a']:[]),'@s','@p','@r',...names,'~ ~ ~','^ ^ ^'];
+      const matches=opts.filter(n=>n.toLowerCase().startsWith(cur.replace(/^"/,'').toLowerCase()))
+        .map(n=>n.includes('"')||cur.startsWith('"')?JSON.stringify(n):n);
+      return {parts,cur,stem,matches};
+    }else if(c==='tphere'){
+      cur=parts.slice(1).join(' ');stem=[parts[0]];opts=CMD_SPEC[c][0];
     }else if(c==='time'){
       if(parts.length===2)opts=['set','add','query'].filter(v=>availableCmd(c,[v]));
       else if(parts.length===3&&availableCmd(c,[a]))opts=a==='set'?Object.keys(TIMES):a==='query'?['daytime','day']:[];
@@ -14812,8 +14819,8 @@ function quickRows(){ // what one would rather not type on a phone
   row('WORLD',[['sword','NORMAL','/difficulty normal',!calm],['heart','PEACEFUL','/difficulty peaceful',calm]]);
   if(isOp()){
     row('GO TO',[['pier','PIER','/tp pier'],ISLE?['peak','CASTLE','/tp castle']:['peak','MOUNTAIN LAKE','/tp mountain']]);
-    const l=[...REM.values()].slice(0,12).map(r=>['man',r.name,'/tp '+r.name]);
-    if(l.length){row('FRIENDS',l);row('BRING HERE',[...(l.length>1?[['man','EVERYBODY','/tphere all']]:[]),...l.map(([i,n])=>[i,n,'/tphere '+n])]);}
+    const l=[...REM.values()].slice(0,12).map(r=>['man',r.name,'/tp '+JSON.stringify(r.name)]);
+    if(l.length){row('FRIENDS',l);row('BRING HERE',[...(l.length>1?[['man','EVERYBODY','/tp @a @s']]:[]),...l.map(([i,n,cmd])=>[i,n,cmd+' @s'])]);}
   }
   row('HOME',[['map','GO HOME','/home'],['flag','SET HOME','/sethome']]);
   row('PRIVATE',[['chat','MESSAGE','/msg'],['again','REPLY','/reply']]);
@@ -14923,18 +14930,85 @@ function tpCoordinate(s,origin,center){
   if(s.startsWith('~'))return origin+Number(s.slice(1));
   return Number(s)+(center&&!s.includes('.') ? 0.5 : 0);
 }
+function tpPosition([a,b,c]){
+  if(!a.startsWith('^'))return [DIM,tpCoordinate(a,P.x,true),tpCoordinate(b,P.y,false),tpCoordinate(c,P.z,true)];
+  // Local axes are left, up and forward relative to the operator's view.
+  const [l,u,f]=[a,b,c].map(s=>s.startsWith('^')?tpCoordinate('~'+s.slice(1),0,false):NaN);
+  const sy=Math.sin(yaw),cy=Math.cos(yaw),sp=Math.sin(pitch),cp=Math.cos(pitch),along=f*cp-u*sp;
+  return [DIM,P.x-l*cy-along*sy,P.y+u*cp+f*sp,P.z+l*sy-along*cy];
+}
+function validTpPosition(pos){
+  if(!Array.isArray(pos)||pos.length!==4||!fin(...pos))return false;
+  const [d,x,y,z]=pos;
+  return [0,1,2].includes(d)&&Math.abs(x)<1e7&&Math.abs(z)<1e7&&y>(d===0?YB:0)&&y<WH;
+}
+function teleportToPosition(pos){
+  standNow();P.rip=null;P.lev=0;P.wind=-1e9;
+  moveTo(...pos);toast('Teleported');
+}
+// Only full names may move someone else. Keep every possible split so a name
+// like "Ann May" cannot silently change who gets moved.
+function tpRoster(){
+  const self={id:MYID,name:myName},players=[self,...REM.values()],index=new Map();
+  for(const r of players){
+    const n=r.name.toLowerCase().replace(/\s+/g,' ');
+    index.set(n,index.has(n)?false:r);
+  }
+  const lookup=s=>{
+    // Chat commands originate at the player, so the nearest player includes the operator.
+    switch(s.toLowerCase()){
+      case '@s':case '@p':return self;
+      case '@r':return players[Math.floor(Math.random()*players.length)];
+      case '@a':return players;
+    }
+    if(s.startsWith('"')){try{s=JSON.parse(s);}catch{return;}}
+    return index.get(s.toLowerCase().replace(/\s+/g,' '));
+  };
+  return {self,names:players.map(r=>r.name),lookup};
+}
+function teleportTargets(from,to){
+  const all=Array.isArray(from),targets=all?from:[from],position=Array.isArray(to);
+  const moving=targets.filter(r=>position||r.id!==to.id);
+  if(!moving.length)return toast(all?'Nobody else is here':'Choose two different players');
+  const others=moving.filter(r=>r.id!==MYID);
+  if(others.length)sendTeleport(others,to.id===MYID?null:to,all);
+  if(moving.some(r=>r.id===MYID)){
+    if(position)teleportToPosition(to);else teleportToPlayer(to);
+  }
+}
 function tpCommand(p){
   if(!isOp()){toast('Only ops can teleport');return;}
-  if(p[1]?.toLowerCase()==='@s')p=p.slice(1);
+  const explicitSelf=p[1]?.toLowerCase()==='@s';
+  if(explicitSelf)p=p.slice(1);
   const q=p.slice(1).join(' ').toLowerCase();
   if(dead)return;
   if(!q)return usage('tp');
-  if(p.length===4){
-    const x=tpCoordinate(p[1],P.x,true),y=tpCoordinate(p[2],P.y,false),z=tpCoordinate(p[3],P.z,true);
-    if(fin(x,y,z)){
-      if(Math.abs(x)>=1e7||Math.abs(z)>=1e7||y<=LOW()||y>=WH)return toast('Coordinates outside the world');
-      moveTo(DIM,x,y,z);toast('Teleported');return;
+  const {self,lookup}=tpRoster(),single=lookup(q);
+  if(p.length>=4){
+    const pos=tpPosition(p.slice(-3));
+    if(fin(...pos)){
+      const from=p.length===4?self:!explicitSelf&&lookup(p.slice(1,-3).join(' '));
+      if(!from)return toast('Use a unique player name or selector before the coordinates');
+      if(!validTpPosition(pos))return toast('Coordinates outside the world');
+      return teleportTargets(from,pos);
     }
+  }
+  let pair;
+  if(!explicitSelf)for(let i=2;i<p.length;i++){
+    const from=lookup(p.slice(1,i).join(' ')),to=lookup(p.slice(i).join(' '));
+    if(from===undefined||to===undefined)continue;
+    if(!from||!to)return toast('More than one player matches. Use a unique name or @s');
+    if(Array.isArray(to))return toast('Choose one destination player');
+    if(pair||single!==undefined)return toast('Ambiguous teleport. Put each full name in double quotes');
+    pair={from,to};
+  }
+  if(pair)return teleportTargets(pair.from,pair.to);
+  if(Array.isArray(single))return toast('Choose one destination player');
+  if(q.startsWith('@')&&single)return teleportTargets(self,single);
+  if(q.startsWith('"')){
+    if(single===false)return toast('More than one player matches. Use a unique name');
+    if(!single||single.id===MYID)return toast('No matching player. Check both full names');
+    return teleportToPlayer(single);
   }
   if(q==='spawn'){P.fly=false;moveTo(0,spawnPt.x,spawnPt.y,spawnPt.z,spawnPt.look);checkLanding();return toast('At your spawn point');}
   if(q==='pier'||q==='harbour'||q==='harbor'){
@@ -14949,6 +15023,9 @@ function tpCommand(p){
   if(!ISLE&&(q==='mountain'||q==='lake')){const s=findLakeSpawn();if(!s)return;P.fly=false;moveTo(0,s.x,s.y,s.z,s.look);setTimeout(()=>{if(DIM===0&&Math.hypot(P.x-s.x,P.z-s.z)<40)lakeBoat(s);},2500);toast('At the mountain lake');return;}
   if(r===false)return toast('More than one player matches. Use a full name');
   if(!r)return toast('No matching player or place. '+syntax('tp'));
+  teleportToPlayer(r);
+}
+function teleportToPlayer(r){
   if(!goTo(r,'With '+r.name,'Aboard with '+r.name))toast('There is no safe ground near '+r.name);
 }
 function checkLanding(){
@@ -14990,7 +15067,9 @@ function goTo(r,say,aboard){ // to where another player is; false: nobody can st
 const OPPUB='022ecf169f06c90995791f1e175079734153b8541c1e79cba1cda61c00d3e3cd00',OPKEY='blockcraft.op'+(ACCOUNT?'.'+ACCOUNT.id:''),FETCHED=new Map(),HEARD=new Set();let OP=null,opWait=0,opTry=0,opAt=0,bringT=-1e9,opQ=Promise.resolve(),opN=0;
 try{const v=JSON.parse(sessionStorage.getItem(OPKEY));if(!window.BATTLE&&v&&v[0]===OPPUB)OP=v[1];}catch(e){} // until /deop or until this tab is closed
 const isOp=()=>!window.BATTLE&&!!OP,secp=async()=>import(await(window.SECP_URL||'./secp256k1.js')),utf8=s=>new TextEncoder().encode(s),toHex=b=>Array.from(b,x=>x.toString(16).padStart(2,'0')).join(''),unHex=s=>Uint8Array.from(s.match(/../g)||[],x=>parseInt(x,16));
-const isHex=(s,n,m=n)=>typeof s==='string'&&s.length>=n&&s.length<=m&&/^([0-9a-f]{2})+$/.test(s),sha256=async b=>new Uint8Array(await crypto.subtle.digest('SHA-256',b)),bringText=(from,to,at)=>sha256(utf8('bring|'+from+'|'+to+'|'+at));
+const isHex=(s,n,m=n)=>typeof s==='string'&&s.length>=n&&s.length<=m&&/^([0-9a-f]{2})+$/.test(s),sha256=async b=>new Uint8Array(await crypto.subtle.digest('SHA-256',b));
+// Keep existing bring requests compatible. Sign the destination visit ID or the resolved coordinates as well.
+const bringText=(from,to,at,dest)=>sha256(utf8(dest===undefined?'bring|'+from+'|'+to+'|'+at:JSON.stringify(['tp',from,to,at,dest])));
 const opDo=f=>{if(opN>40)return;opN++;opQ=opQ.then(f).catch(()=>{}).then(()=>{opN--;});}; // one after the other: in the right order, and a flood of nonsense does not stop the game
 async function opKey(code){
   const k=await crypto.subtle.importKey('raw',utf8(code),'PBKDF2',false,['deriveBits']);
@@ -15078,18 +15157,34 @@ function bringCommand(p){
   const q=p.slice(1).join(' ').toLowerCase(),all=q==='all'||q==='@a',one=all?null:byName(q),l=one?[one]:all?[...REM.values()]:[];
   if(one===false)return toast('More than one player matches. Use a full name');
   if(!l.length){toast(all?'Nobody else is here':q?'No matching player':'Usage: '+syntax('tphere'));return;}
+  sendTeleport(l,null,all);
+}
+function sendTeleport(l,destination,all=false){
   const key=unHex(OP),at=opAt=Math.max(Date.now(),opAt+1);bringT=performance.now();
-  opDo(async()=>{const S=await secp();for(const r of l)NET.event({t:'bring',to:r.id,at,g:toHex(await S.schnorr.signAsync(await bringText(MYID,r.id,at),key))});});
-  toast(one?'Bringing '+one.name:'Bringing everybody');
+  const dest=Array.isArray(destination)?destination:destination?.id;
+  opDo(async()=>{
+    const S=await secp();
+    for(const r of l){
+      const g=toHex(await S.schnorr.signAsync(await bringText(MYID,r.id,at,dest),key));
+      NET.event({t:'bring',to:r.id,at,dest,g});
+    }
+  });
+  const who=all?'everybody':l[0].name;
+  toast(destination?'Teleporting '+who+' to '+(destination.name||destination.slice(1).join(' ')):'Bringing '+who);
 }
 function brought(id,m){ // MYID is new with every visit, so an older message is for nobody; within a visit each call of an op counts once. Clocks may differ by ten minutes
   const old=()=>m.at<=(FETCHED.get(id)||0);if(!started||m.to!==MYID||!fin(m.at)||!isHex(m.g,128)||old())return;
+  const dest=m.dest,position=Array.isArray(dest);
+  if(position?!validTpPosition(dest):dest!==undefined&&(typeof dest!=='string'||!dest||dest.length>64||dest===MYID))return;
   opDo(async()=>{
-    const S=await secp();if(!await S.schnorr.verifyAsync(unHex(m.g),await bringText(id,MYID,m.at),unHex(OPPUB).slice(1)))return;
+    const S=await secp();if(!await S.schnorr.verifyAsync(unHex(m.g),await bringText(id,MYID,m.at,dest),unHex(OPPUB).slice(1)))return;
     const r=REM.get(id);if(!r||old())return;FETCHED.set(id,m.at);const no=w=>NET.event({t:'stay',to:id,w});
     if(dead||Math.abs(Date.now()-m.at)>6e5){no(dead?0:2);return;}
+    const target=dest===undefined?r:REM.get(dest);
+    if(!position&&!target)return no(3);
     if(invOpen)closeInventory();closeSign();closeBook();closeMap();closeGoals();keys={};mineHeld=placeHeld=false;resetMining();
-    if(!goTo(r,r.name+' brought you here','Aboard with '+r.name))no(1);
+    if(position)return teleportToPosition(dest);
+    if(!goTo(target,dest?r.name+' teleported you to '+target.name:r.name+' brought you here','Aboard with '+target.name))no(1);
   });
 }
 function typedCmd(s){ // by hand or with a button
@@ -16686,7 +16781,7 @@ function onEvent(id,m){
   if(m.t==='dm'){receiveMessage(r,m).catch(()=>{});return;}
   if(m.t==='cmd'){opHear(id,who,m);return;}
   if(m.t==='bring'){brought(id,m);return;}
-  if(m.t==='stay'){if(isOp()&&performance.now()-bringT<15000)toast(who+(m.w===1?' stays: no safe ground near you':m.w===2?' stays: the clocks of your devices differ too much':' is dead right now'));return;}
+  if(m.t==='stay'){if(isOp()&&performance.now()-bringT<15000)toast(who+(m.w===1?' stays: no safe ground at destination':m.w===2?' stays: the clocks of your devices differ too much':m.w===3?' stays: destination player unavailable':' is dead right now'));return;}
   if(m.t==='died'){chatLine(null,who+' died');return;}
   if(m.t==='boss'){chatLine(null,who+' defeated the Wither');return;}
   if(m.t==='slept'){toast(who+' slept until morning');return;}
