@@ -12041,6 +12041,10 @@ for(const [n,on] of [['focus',true],['blur',false]])bagQ.addEventListener(n,()=>
 const bagCells=new Map(),bagGrid=document.createElement('div');
 let bagListKey='',lastBagQuery='';
 bagGrid.className='igrid plist';
+// The hotbar follows the exact width of the item columns, including phones with overlay scrollbars.
+if(typeof ResizeObserver==='function')new ResizeObserver(()=>{
+  if(bagGrid.clientWidth)$('invbody').style.setProperty('--gutter',(bagGrid.offsetWidth-bagGrid.clientWidth)+'px');
+}).observe(bagGrid);
 const paintBag=d=>{if(!d.firstChild)fillSlot(d,uget(d.dataset.k));};
 const bagObserver=typeof IntersectionObserver==='function'?new IntersectionObserver(entries=>{
   for(const e of entries)if(e.isIntersecting){paintBag(e.target);bagObserver.unobserve(e.target);}
@@ -12069,10 +12073,10 @@ function renderBag(body){
     }
   }
   const l=bagTab<0?all:all.filter(t=>bagFolder.get(t)===bagTab),title=bagTab<0?'All items':BAG[bagTab].name;
-  bagQ.placeholder=bagTab<0?'Search all items':'Search in '+title;bagQ.setAttribute('aria-label',bagQ.placeholder);
+  bagQ.placeholder=bagTab<0?'Search all items':title.length>8?'Search folder':'Search '+title;
+  bagQ.setAttribute('aria-label','Search '+title);
   $('bagClear').hidden=!bagQ.value;
-  const counter=document.createElement('small');counter.textContent=l.length+(l.length===1?' item':' items');
-  $('ititle').replaceChildren(title.toUpperCase(),counter);
+  $('ititle').textContent='Creative';
   const key=bagTab+'|'+query+'|'+l.join()+'|'+all.length;
   if(bagGrid.parentNode!==body){body.replaceChildren(bagGrid);bagGrid.scrollTop=0;}
   if(bagListKey!==key){
@@ -12121,7 +12125,7 @@ function renderInv(){
     '<b>Left</b> take/put all &middot; <b>Right</b> half/one &middot; <b>Shift</b> move &middot; <b>E</b> closes';
   if(creative){
     renderBag(body);
-    $('ihint').textContent=isTouch?(SL[sel]?itemName(SL[sel])+' · Hold for full stack':'Tap slot, then item · Hold for full stack'):'1–9 select slot · Click to add · Shift+click for full stack';
+    $('ihint').textContent=isTouch?(SL[sel]?itemName(SL[sel])+' · Hold for full stack':'Tap slot, then item · Hold for full stack'):'1-9 select slot · Shift-click for full stack';
   }else if(k==='inv')body.appendChild(row(grid('arm',['a0','a1','a2','a3','a4'],2),tag('def','ARMOUR<br><b>'+armorPts()+'</b> / 20'),grid('',range(0,4).map(i=>'g'+i),2),tag('arrow',PX.of('make')),grid('big',['o0'],1)));
   else if(k==='craft')body.appendChild(row(grid('',range(0,9).map(i=>'g'+i),3),tag('arrow',PX.of('make')),grid('big',['o0'],1)));
   else if(k==='trade'){
