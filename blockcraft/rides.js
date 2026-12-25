@@ -60,7 +60,7 @@ const make=(kind,item,floats)=>({kind,item,floats,w:0.75,h:1.9,reach:1.7,seats:2
     let rub=0;if(inW)rub=floats?(k.s>9?0.13:0.3)*k.s+(f<0?3:0):2.6*k.s;else if(k.onGround)rub=floats?7:k.s>0.3?0.7+(f<0?9:0):0;else if(f<0)rub=2.6;
     k.s+=(k.thr*POWER-DRAG*k.s*Math.abs(k.s)-9.8*0.8*Math.sin(k.pit)*(down&&!inW?0:1))*dt;k.s=k.s>0?Math.max(0,k.s-rub*dt):Math.min(0,k.s+Math.abs(rub)*dt);if(down&&f<0&&k.s<0.4)k.s=Math.max(-2,k.s-3*dt); // backwards, slowly
     k.sink=down?0:k.sink+(9.8*(1-L)-k.sink*1.1)*dt;
-    const cp=Math.cos(k.pit),rise=Math.sin(k.pit)*k.s-k.sink;k.vx=-Math.sin(k.yaw)*cp*k.s;k.vz=-Math.cos(k.yaw)*cp*k.s;
+    const cp=Math.cos(k.pit),rise=Math.min(Math.sin(k.pit)*k.s-k.sink,G.planeTop===undefined?99:Math.max(-3,(G.planeTop-k.y)*0.8));k.vx=-Math.sin(k.yaw)*cp*k.s;k.vz=-Math.cos(k.yaw)*cp*k.s;
     const off=k.s>FLY-1.5&&k.pit>0.07&&rise>0.6;
     if(inW&&!off){if(floats){if(k.vy<-5)splash(k);if(k.wsl===undefined)k.vy=Math.max(k.vy,-4);G.float(k,dt,ws,-0.22);}else{k.vy+=(-0.8-k.vy)*Math.min(1,dt*3);}} // wheels do not swim: it sinks slowly
     else{k.wsl=undefined;k.vy=k.onGround&&!off?-2:rise;}

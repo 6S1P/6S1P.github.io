@@ -109,7 +109,7 @@ class Mesher{ // collects faces for the pictures of the game (g) and for the own
   put(tex,f,pts,uvs,tint,ao){ // pts: four corners; uvs: where in the picture, 0..1
     const own=typeof tex==='string',M=this.get(own?'s':'g'),t=own?OWN[tex]:G.texOf(tex,f),b=M.p.length/3,glow=this.glow;
     for(let n=0;n<4;n++){
-      const p=pts[n],l=(glow?1:this.light(...p))*(glow?1:SH[f])*(ao?ao[n]:1);M.p.push(...p);M.c.push(tint[0]*l,tint[1]*l,tint[2]*l);
+      const p=pts[n],l=(glow?1:this.light(...p))*(glow?1:SH[f])*(ao?ao[n]:1);if(tex==='hull'||this.towel)(M.paint||(M.paint=[])).push([M.c.length,l,!!this.towel]);M.p.push(...p);M.c.push(tint[0]*l,tint[1]*l,tint[2]*l);
       if(own){const e=0.001;M.u.push((t%8+e+uvs[n][0]*(1-2*e))/8,1-((t>>3)+1-e-uvs[n][1]*(1-2*e))/8);}else M.u.push(...G.uvOf(t,uvs[n][0],uvs[n][1]));
     }
     if(ao&&ao[0]+ao[2]<ao[1]+ao[3])M.i.push(b+1,b+2,b+3,b+1,b+3,b);else M.i.push(b,b+1,b+2,b,b+2,b+3);
@@ -127,7 +127,7 @@ class Mesher{ // collects faces for the pictures of the game (g) and for the own
     const [o,u,v]=SIDE[f],O=o.map((q,m)=>q?b[m]:a[m]),len=d=>{const m=d.findIndex(q=>q);return b[m]-a[m];},U=len(u),V=len(v),at=(p,q)=>O.map((w,m)=>w+u[m]*p+v[m]*q),M=this.get('s'),t=OWN[tex],i=M.p.length/3,P4=[at(0,0),at(U,0),at(U,V),at(0,V)],q=[[0,0],[1,0],[1,1],[0,1]];
     P4.forEach((p,m)=>{const l=this.light(...p)*SH[f];M.p.push(...p);M.c.push(tint[0]*l,tint[1]*l,tint[2]*l);M.u.push((t%8+q[m][0]*n)/8,1-((t>>3)+n-q[m][1]*n)/8);});M.i.push(i,i+1,i+2,i,i+2,i+3);
   }
-  group(mats){const g=new THREE.Group();for(const k in this.m){const M=this.m[k],q=new THREE.BufferGeometry();q.setAttribute('position',new THREE.Float32BufferAttribute(M.p,3));q.setAttribute('color',new THREE.Float32BufferAttribute(M.c,3));q.setAttribute('uv',new THREE.Float32BufferAttribute(M.u,2));q.setIndex(M.i);g.add(new THREE.Mesh(q,mats[k]));}return g;}
+  group(mats){const g=new THREE.Group();for(const k in this.m){const M=this.m[k],q=new THREE.BufferGeometry();q.setAttribute('position',new THREE.Float32BufferAttribute(M.p,3));q.setAttribute('color',new THREE.Float32BufferAttribute(M.c,3));q.setAttribute('uv',new THREE.Float32BufferAttribute(M.u,2));q.setIndex(M.i);const mesh=new THREE.Mesh(q,mats[k]);mesh.userData.paint=M.paint;g.add(mesh);}return g;}
 }
 const B=G.B,HATCH={x:0,z:1.5,r:0.5},TOW=7,SEAT=[0,0.93,-10],TUBES=TUBEK.map(k=>k+0.5),RACKS=[0.77,1.22,1.77,2.22],AXLE=2.5;
 // where one can sit: place, which way one looks, where one stands up. 1 steers the boat; 2, 3, 4 are the three tubes; 7 bends over the chart; 17 fires and steers the torpedoes
@@ -222,7 +222,11 @@ function furnish(M){ // everything that stands in the rooms; what is hard goes t
   b(-2.5,1.38,-2.68,-2.27,2.02,-2.16,'white');b(-2.52,2.02,-2.7,-2.25,2.07,-2.14,'steel');b(-2.27,1.84,-2.62,-2.21,1.89,-2.48,'brass');b(-2.27,1.46,-2.6,-2.23,1.86,-2.24,'white'); // the bowl, the tank with its lever, the lid
   hard(-1.94,1.6,-3,-1.5,1.95,-2.72);b(-1.94,1.82,-3,-1.5,1.86,-2.72,'white');for(const [x0,z0,x1,z1] of [[-1.94,-3,-1.5,-2.95],[-1.94,-2.77,-1.5,-2.72],[-1.94,-3,-1.89,-2.72],[-1.55,-3,-1.5,-2.72]])b(x0,1.86,z0,x1,1.96,z1,'white');b(-1.75,1.2,-2.95,-1.69,1.82,-2.89,'steel');
   b(-1.74,1.96,-2.98,-1.7,2.16,-2.94,'brass');b(-1.74,2.12,-2.98,-1.7,2.16,-2.84,'brass');b(-1.98,2.3,-3,-1.46,2.96,-2.97,'brass');b(-1.94,2.34,-2.975,-1.5,2.92,-2.955,'white',[0.62,0.82,0.88]);b(-1.9,2.7,-2.955,-1.78,2.88,-2.952,'white',[1,1.1,1.1]); // sink and mirror
-  b(-2,1.95,-2,-1.82,2.1,-1.94,'white');b(-2.03,2.01,-2,-1.79,2.04,-1.96,'brass');b(-1.3,1.9,-1.98,-1.2,2.5,-1.94,'blue'); // paper, a towel
+  b(-2,1.95,-2,-1.82,2.1,-1.94,'white');b(-2.03,2.01,-2,-1.79,2.04,-1.96,'brass');
+  // The hand towel hangs from the locker at the foot of the bunks.
+  b(1.53,2.83,1.11,1.73,2.89,1.91,'brass');
+  M.towel=true;b(1.52,2.05,1.19,1.59,2.9,1.83,'white');M.towel=false;
+  b(1.51,2.16,1.19,1.52,2.22,1.83,'white');
   // the stove, the food chest, a shelf above them
   B_(-2.5,1,-1.87,-1.6,2,-1,B.FURN,undefined,'5');b(-1.6,1.2,-1.8,-1.57,1.75,-1.07,'dark');b(-1.58,1.8,-1.75,-1.54,1.84,-1.12,'brass');b(-2.3,2,-1.7,-1.8,2.03,-1.2,'dark');b(-2.2,2.03,-1.62,-1.9,2.2,-1.32,'steel');b(-1.9,2.12,-1.5,-1.6,2.16,-1.44,'dark'); // a pan
   hard(-2.5,1,-1,-1.5,2,0);b(-2.5,2.9,-1.86,-2.12,3,-0.05,B.SPLANK);for(let i=0;i<4;i++){const z=-1.76+i*0.42;b(-2.44,3,z,-2.18,3.26+(i%3)*0.06,z+0.27,[B.WOOLO,'white',B.MELON,B.HAY][i]);}
@@ -444,7 +448,24 @@ const blocked=(l,x,y,z)=>l.some(b=>overlaps(b,x,y,z,AW-1e-4,PH-1e-4));
 const inHull=(x,y,z)=>y<4.3&&y>0.4&&Math.abs(x)<2.6&&z>-13&&z<15.2||(Math.abs(x)<=0.5&&Math.abs(z-HATCH.z)<=0.5&&y>=4&&y<TOW-0.05);
 
 // ---- all submarines of this world ----
-const SUBS=new Map();                // number -> boat
+const SUBS=new Map(); // number -> boat
+const match=window.BATTLE,paints=[
+  ['Graphite',1,1,1],['Azure',.32,1.1,2.75],['Coral',2.85,.48,.37],
+  ['Gold',2.9,1.97,.23],['Jade',.34,2.1,1.24],['Violet',1.85,.64,2.45],['Pearl',2.8,2.8,2.5]
+];
+function repaint(m,n){
+  if(n===m.paint)return;
+  const f=paints[n]||paints[0];m.paint=n;
+  for(const mesh of [...m.outside.children,...m.inside.children]){
+    const a=mesh.geometry?.attributes.color,paint=mesh.userData.paint;if(!paint)continue;
+    for(const [i,l,towel] of paint)for(let j=0;j<3;j++)a.array[i+j]=l*f[j+1]*(towel ? .33 : 1);
+    a.needsUpdate=true;
+  }
+}
+function changePaint(s){
+  s.paint=(s.paint+1)%paints.length;wr(s.n,13,s.paint);
+  G.toast('Submarine colour: '+paints[s.paint][0]);
+}
 let on=false,me=null,meId=0,lastP=null,scanT=0,hintT=0,aim=null,hum=null,seatT=0;   // me: where I am aboard {n,x,y,z,vx,vy,vz,g,st}
 const CX=6000000,cellAt=(n,k)=>[16*CX+(k&15),1+n%350,16*(n/350|0)+(k>>4)];
 const rd=(n,k)=>{const m=G.NET.chunk(3,CX,n/350|0),c=m&&m.get((1+n%350)*256+k);return c?c[0]:0;};
@@ -456,7 +477,7 @@ function owner(){ // a number for this browser, so that your boat stays yours
 }
 function readSub(n){
   const x=(big(n,3)-OFF)/16,z=(big(n,5)-OFF)/16,y7=rd(n,7),y=(y7>16000?y7-32767:y7)/32,yaw=rd(n,8)/32768*TAU;let who='';for(let i=0;i<16;i++){const c=rd(n,32+i);if(!c)break;who+=String.fromCharCode(c);}
-  return {x,y:y>TOP-1.2?TOP:y,z,yaw,fuel:rd(n,9)/10000,o2:rd(n,10)/10000,flags:rd(n,11),rods:Math.min(NRODS,rd(n,12)),rack:[0,1,2,3].map(i=>Math.min(TANKS,rd(n,16+i)-1)),torp:Math.min(RACKMAX,rd(n,20)),load:rd(n,21)&7,dmg:rd(n,22)&255,gates:rd(n,23)&7,w:[0,1,2,3].map(i=>Math.min(1,rd(n,24+i)/1000)),own:big(n,1),who};
+  return {paint:rd(n,13)%paints.length,x,y:y>TOP-1.2?TOP:y,z,yaw,fuel:rd(n,9)/10000,o2:rd(n,10)/10000,flags:rd(n,11),rods:Math.min(NRODS,rd(n,12)),rack:[0,1,2,3].map(i=>Math.min(TANKS,rd(n,16+i)-1)),torp:Math.min(RACKMAX,rd(n,20)),load:rd(n,21)&7,dmg:rd(n,22)&255,gates:rd(n,23)&7,w:[0,1,2,3].map(i=>Math.min(1,rd(n,24+i)/1000)),own:big(n,1),who};
 }
 function saveSub(s){
   if(!s||!fin(s.x,s.y,s.z,s.yaw))return;const n=s.n;wrBig(n,3,s.x*16+OFF);wrBig(n,5,s.z*16+OFF);wr(n,7,s.y<0?32767+Math.min(-1,s.y*32):s.y*32);wr(n,8,(((s.yaw%TAU)+TAU)%TAU)/TAU*32767);wr(n,9,s.fuel*10000);wr(n,10,s.o2*10000);wr(n,11,s.light?1:0);wr(n,12,s.rods);for(let i=0;i<4;i++)wr(n,16+i,s.rack[i]+1);wr(n,20,s.torp||0);wr(n,21,s.load||0);wr(n,22,s.dmg||0);wr(n,23,s.gates||0);for(let i=0;i<4;i++)wr(n,24+i,s.w?s.w[i]*1000:0);s.savedAt=performance.now();
@@ -468,8 +489,8 @@ function scan(){ // look through the saved boats, once a second
       const n=cz*350+i,c=m.get((1+i)*256),alive=c&&c[0]>0,s=SUBS.get(n);
       if(!alive){if(s)dropSub(n);continue;}
       const q=readSub(n);if(q.x<-1.6e7)continue; // not all of it has arrived
-      if(!s)SUBS.set(n,{n,x:q.x,y:q.y,z:q.z,yaw:q.yaw,vx:0,vy:0,vz:0,yawV:0,thr:0,rud:0,fuel:q.fuel,o2:q.o2,light:!!(q.flags&1),rods:q.rods,rack:q.rack,torp:q.torp,load:q.load,dmg:q.dmg,gates:q.gates,w:q.w,wet:true,shot:[0,0,0],over:0,own:q.own,who:q.who,hatch:0,hatchTo:0,bob:0,dyaw:0,net:null,netT:0,m:null,tubes:newTubes(),view:newView()});
-      else{s.own=q.own;s.who=q.who;if(!aboard(s).length&&!(performance.now()-s.netT<4000)){const low=sunk(s)&&q.y>s.y;if(Math.hypot(q.x-s.x,low?0:q.y-s.y,q.z-s.z)>0.1){s.x=q.x;if(!low)s.y=q.y;s.z=q.z;}s.torp=q.torp;s.load=q.load;if(!fresh(s.dmgAt)){if(q.dmg!==s.dmg)s.wet=true;s.dmg=q.dmg;}if(!fresh(s.gateAt))s.gates=q.gates;s.yaw=q.yaw;s.fuel=q.fuel;s.o2=q.o2;s.light=!!(q.flags&1);s.rods=q.rods;s.rack=q.rack;s.vx=s.vy=s.vz=s.yawV=s.thr=s.rud=0;}}
+      if(!s)SUBS.set(n,{n,paint:q.paint,x:q.x,y:q.y,z:q.z,yaw:q.yaw,vx:0,vy:0,vz:0,yawV:0,thr:0,rud:0,fuel:q.fuel,o2:q.o2,light:!!(q.flags&1),rods:q.rods,rack:q.rack,torp:q.torp,load:q.load,dmg:q.dmg,gates:q.gates,w:q.w,wet:true,shot:[0,0,0],over:0,own:q.own,who:q.who,hatch:0,hatchTo:0,bob:0,dyaw:0,net:null,netT:0,m:null,tubes:newTubes(),view:newView()});
+      else{s.paint=q.paint;s.own=q.own;s.who=q.who;if(!aboard(s).length&&!(performance.now()-s.netT<4000)){const low=sunk(s)&&q.y>s.y;if(Math.hypot(q.x-s.x,low?0:q.y-s.y,q.z-s.z)>0.1){s.x=q.x;if(!low)s.y=q.y;s.z=q.z;}s.torp=q.torp;s.load=q.load;if(!fresh(s.dmgAt)){if(q.dmg!==s.dmg)s.wet=true;s.dmg=q.dmg;}if(!fresh(s.gateAt))s.gates=q.gates;s.yaw=q.yaw;s.fuel=q.fuel;s.o2=q.o2;s.light=!!(q.flags&1);s.rods=q.rods;s.rack=q.rack;s.vx=s.vy=s.vz=s.yawV=s.thr=s.rud=0;}}
     }
   }
 }
@@ -553,6 +574,7 @@ const wordAt=(wx,wz)=>[MCX+(wx>>5),wz>>5,((1+((wx>>4)&1)+((wz>>4)&1)*2)<<8)|((wz
 const saved=(wx,wz)=>{const [cx,cz,i]=wordAt(wx,wz),m=G.NET.chunk(3,cx,cz),c=m&&m.get(i);return c?c[0]:0;};
 const known=(wx,wz)=>(INK.get(wkey(wx,wz))||0)|saved(wx,wz);
 function ink(cx,cz){
+  if(match)return;
   const wx=Math.floor(cx/3),wz=Math.floor(cz/5),b=1<<(cx-wx*3+(cz-wz*5)*3),k=wkey(wx,wz),l=INK.get(k)||0,o=saved(wx,wz);
   if(!(o&b))dirty.add(k);                          // also when another boat has written over it
   if(!((l|o)&b))inkV++;if(!(l&b))INK.set(k,l|b);
@@ -577,7 +599,7 @@ function addMark(k,x,z){
 // what the paper shows
 const CW=192,CH=128,ZOOM=[2,4,8,16,32],EDGE=5,PAGES=new Map();let todo=[],pageV=0;   // dots, blocks per dot
 const INKS=['#d3e0c0','#b4d2c2','#93bdc0','#72a2b4','#5488a2','#3f6c8c','#305474','#263f5e'].map(hex),DEEP=[8,24,60,140,260,350,450],band=h=>{const d=G.SEA-h;let i=0;while(i<7&&d>DEEP[i])i++;return i;};
-const newView=()=>({x:0,z:0,l:1,f:true}),viewAt=s=>{const v=s.view,b=ZOOM[v.l];return [Math.floor((v.f?s.x:v.x)/b)-CW/2,Math.floor((v.f?s.z:v.z)/b)-CH/2,b];};
+const newView=()=>({x:0,z:0,l:match?3:1,f:!match}),viewAt=s=>{const v=s.view,b=ZOOM[v.l];return [Math.floor((v.f?s.x:v.x)/b)-CW/2,Math.floor((v.f?s.z:v.z)/b)-CH/2,b];};
 const page=(l,x,z)=>{const k=l+','+x+','+z;let p=PAGES.get(k);if(!p){if(PAGES.size>900)PAGES.clear();PAGES.set(k,p=new Int16Array(1024).fill(-1));}return p;};
 function soundings(){ // the depths that are still missing, about a millisecond in every picture
   if(!todo.length)return;const t=performance.now();
@@ -591,7 +613,7 @@ function drawPaper(m,ox,oz,l){
     const iz=oz+y,z=Math.floor((iz+0.5)*b),cz=z>>3,wz=Math.floor(cz/5);let p=null,pt=1e9,w=0,wl=1e9;
     for(let x=0;x<=CW;x++){
       const ix=ox+x,X=Math.floor((ix+0.5)*b),cx=X>>3,wx=Math.floor(cx/3);if(wx!==wl){wl=wx;w=known(wx,wz);}
-      if(!(w>>(cx-wx*3+(cz-wz*5)*3)&1)){HT[y*W+x]=-9999;continue;}
+      if(!match&&!(w>>(cx-wx*3+(cz-wz*5)*3)&1)){HT[y*W+x]=-9999;continue;}
       if(ix>>5!==pt){pt=ix>>5;p=page(l,pt,iz>>5);}const k=(iz&31)*32+(ix&31);if(p[k]<0&&want_.length<6000)want_.push([p,k,X,z]);HT[y*W+x]=p[k]<0?-9999:p[k]+G.low;
     }
   }
@@ -618,10 +640,10 @@ function drawChart(s,m){
   const now=performance.now(),[ox,oz,b]=viewAt(s),l=s.view.l,nav=me&&me.n===s.n&&me.st===7?me:null;soundings();
   const base=[ox,oz,l,inkV,pageV].join();
   if((m.base!==base&&now-(m.at||0)>(nav?30:120))||now-(m.at||0)>2000){m.base=base;m.at=now;m.ox=ox;m.oz=oz;m.b=b;drawPaper(m,ox,oz,l);m.rev=(m.rev||0)+1;}
-  const X=x=>Math.round(x/m.b-m.ox),Y=z=>Math.round(z/m.b-m.oz),boats=[...SUBS.values()].map(q=>[q,X(q.x),Y(q.z)]);
-  const key=[m.rev,boats.map(q=>[q[1],q[2],Math.round(q[0].yaw*8)]).join(),MARKS.map(q=>q.i+'.'+q.k).join(),nav?[Math.round(nav.cur.x),Math.round(nav.cur.y),nav.kind].join():''].join('/');
+  const X=x=>Math.round(x/m.b-m.ox),Y=z=>Math.round(z/m.b-m.oz),boats=(match?[s]:[...SUBS.values()]).map(q=>[q,X(q.x),Y(q.z)]);
+  const key=[m.rev,match?.label,boats.map(q=>[q[1],q[2],Math.round(q[0].yaw*8)]).join(),MARKS.map(q=>q.i+'.'+q.k).join(),nav?[Math.round(nav.cur.x),Math.round(nav.cur.y),nav.kind].join():''].join('/');
   show(m,key,g=>{
-    g.putImageData(m.paper,0,0);const E=EDGE+3,on_=(x,y)=>x>=E&&y>=E&&x<CW-E&&y<CH-E;
+    g.putImageData(m.paper,0,0);if(match)zoneRing(g,X,Y,m.b,CW,CH);const E=EDGE+3,on_=(x,y)=>x>=E&&y>=E&&x<CW-E&&y<CH-E;
     const c=CW-20,d=21;for(let i=0;i<8;i++){const a=i*Math.PI/4,q=i%2?5:9;line(g,c,d+3,c+Math.sin(a)*q,d+3-Math.cos(a)*q,i===0?'#b03a24':'#6a4a26');}write(g,'N',c+0.5,d-13,1,'#b03a24',1);
     g.fillStyle='#4a3018';g.fillRect(12,CH-12,33,1);g.fillRect(12,CH-14,1,3);g.fillRect(44,CH-14,1,3);write(g,32*m.b+'M',12,CH-20,1,'#4a3018');
     for(const q of MARKS){const x=X(q.x),y=Y(q.z);if(on_(x,y))stamp(g,q.k,x,y);}
@@ -771,7 +793,7 @@ function cooking(dt){
 }
 // the bunks: here you wake up after you died
 let bed=null;const BEDKEY=()=>KEY+'.bed';
-function bunk(s){bed={n:s.n,x:G.spawnPt.x,z:G.spawnPt.z};try{localStorage.setItem(BEDKEY(),JSON.stringify(bed));}catch(e){}SND.noise({f:500,q:0.6,dur:0.3,vol:0.2});G.toast('You wake up here if you die');}
+function bunk(s){if(match)return;bed={n:s.n,x:G.spawnPt.x,z:G.spawnPt.z};try{localStorage.setItem(BEDKEY(),JSON.stringify(bed));}catch(e){}SND.noise({f:500,q:0.6,dur:0.3,vol:0.2});G.toast('You wake up here if you die');}
 function wake(){const s=on&&bed&&SUBS.get(bed.n);if(!s||s.over>0||bed.x!==G.spawnPt.x||bed.z!==G.spawnPt.z)return false;const q=[[1,0.9,-1],[2,0.9,6],[0,0,-5],[3,0.6,10.8]].find(q=>s.w[q[0]]<0.4);if(!q||sunk(s))return false;board(s,q[1],FLOOR+0.01,q[2]);return true;} // a bed ashore since then counts more
 
 // ---- uranium: the scanner on the left wall knows roughly where, and only while somebody sits at it ----
@@ -880,11 +902,16 @@ function sail(s,dt){
   s.vx=fx*v;s.vz=fz*v;s.vy+=(up*SINK-s.vy)*ease(0.8,dt);if(Math.abs(s.vy)<0.004&&!up)s.vy=0;
   s.yawV+=(turn*TURN*(helm||s.thr?0.35+0.65*Math.min(1,Math.abs(v)/4):Math.min(1,Math.abs(v)/4))*(v<-0.5?-1:1)-s.yawV)*ease(0.9,dt);if(Math.abs(s.yawV)<0.0004&&!turn)s.yawV=0;
   let y=s.y+s.vy*dt;if(y>TOP){y=TOP;if(s.vy>1.2){SND.noise({f:500,q:0.5,dur:1.1,vol:0.35,type:'lowpass',sweep:0.4});s.splash=1;}s.vy=0;}
-  let x=s.x+s.vx*dt,z=s.z+s.vz*dt;const yw=s.yaw+s.yawV*dt,c0=clash(s,s.x,s.y,s.z,s.yaw);
+  // Only the crew's elected captain integrates drift. The engine still measures
+  // speed through water, and collision checks see the entire displacement.
+  const depth=Math.max(0,TOP-s.y),flow=depth<26&&!stuck(s)?G.waveDrift(s.x,s.z):null;
+  const response=flow?0.32*(1-depth/26)**2:0;
+  s.currentX=flow?flow.vx*response:0;s.currentZ=flow?flow.vz*response:0;
+  let x=s.x+(s.vx+s.currentX)*dt,z=s.z+(s.vz+s.currentZ)*dt;const yw=s.yaw+s.yawV*dt,c0=clash(s,s.x,s.y,s.z,s.yaw);
   if(c0>0.3){let o=null,d=1e9;for(const q of SUBS.values())if(q!==s&&Math.hypot(q.x-s.x,q.z-s.z)<d){d=Math.hypot(q.x-s.x,q.z-s.z);o=q;}const l=toLocal(o,s.x,s.y,s.z)[0],e=(l<0?-1:1)*1.6*dt;x+=e*Math.cos(o.yaw);z-=e*Math.sin(o.yaw);} // two in one place: they slide apart
   if(x===s.x&&y===s.y&&z===s.z&&yw===s.yaw)return;
   const n0=()=>s.n0===undefined?s.n0=rock(s.x,s.y,s.z,s.yaw,99):s.n0,free=(a,b,c,w)=>{const n=rock(a,b,c,w,99);if((n===0||n<=n0())&&(c0>0.3||clash(s,a,b,c,w)<=c0+0.001))return s.hitN=n,true;return false;};
-  const hit=f=>{const v=Math.hypot(s.vx,s.vz)*(f&1?1:0)+Math.abs(s.vy)*(f&2?1:0);if(v>0.9&&!(s.bumpT>0))bump(s,v);if(f&1)s.vx=s.vz=0;if(f&2)s.vy=0;if(f&4)s.yawV=0;};
+  const hit=f=>{const v=Math.hypot(s.vx,s.vz)*(f&1?1:0)+Math.abs(s.vy)*(f&2?1:0);if(v>0.9&&!(s.bumpT>0))bump(s,v);if(f&1)s.vx=s.vz=s.currentX=s.currentZ=0;if(f&2)s.vy=0;if(f&4)s.yawV=0;};
   s.n0=undefined;
   if(free(x,y,z,yw)){s.x=x;s.y=y;s.z=z;s.yaw=yw;}
   else if(free(x,s.y,z,yw)){s.x=x;s.z=z;s.yaw=yw;hit(2);}
@@ -905,8 +932,8 @@ function moveSubs(dt){
   for(const s of SUBS.values()){
     const oy=s.yaw,cap=captainOf(s),mine=cap===G.MYID,t=performance.now();s.bumpT=(s.bumpT||0)-dt;
     if(mine){
-      if(!s.mine){s.mine=true;s.net=null;if(s.last&&fresh(s.last.t))asLeft(s);}
-      if(G.active)sail(s,dt);
+      if(!s.mine){s.mine=true;s.net=null;s.currentX=s.currentZ=0;if(s.last&&fresh(s.last.t))asLeft(s);}
+      if(G.active&&(!match||match.live))sail(s,dt);
       supplies(s,dt);
       const moved=Math.hypot(s.x-(s.sx||0),s.y-(s.sy||0),s.z-(s.sz||0))>0.4||Math.abs(angDiff(s.yaw,s.sw||0))>0.02;
       if(moved&&t-(s.savedAt||0)>8000){saveSub(s);s.sx=s.x;s.sy=s.y;s.sz=s.z;s.sw=s.yaw;}
@@ -922,7 +949,10 @@ function moveSubs(dt){
     }
     if(s.hatchTo&&!surfaced(s))s.hatchTo=0;
     s.hatch+=(s.hatchTo-s.hatch)*ease(4,dt);if(Math.abs(s.hatch-s.hatchTo)<0.01)s.hatch=s.hatchTo;
-    {const f=Math.max(0,1-(TOP-s.y)/26);let h=0,p=0,r=0;if(f>0&&Math.hypot(s.x-P.x,s.z-P.z)<170){const l=[-11,0,11].map(q=>G.seaOff(...(([a,,b])=>[a,b])(toWorld(s,0,0,q))));h=(l[0]+l[1]+l[2])/3*0.85;p=Math.atan((l[0]-l[2])/22);r=Math.atan(G.tilt(s.x,s.z,s.yaw,3,3)[1])*0.35;} // the sea carries it; the deeper, the calmer
+    {const f=Math.max(0,1-(TOP-s.y)/26);let h=0,p=0,r=0;if(f>0&&Math.hypot(s.x-P.x,s.z-P.z)<170){const a=Math.sin(s.yaw),b=Math.cos(s.yaw);
+      const bow=G.seaOff(s.x-11*a,s.z-11*b),stern=G.seaOff(s.x+11*a,s.z+11*b);
+      h=(bow+G.seaOff(s.x,s.z)+stern)/3*0.85;p=Math.atan((bow-stern)/22);
+      r=Math.atan((G.seaOff(s.x+3*b,s.z-3*a)-G.seaOff(s.x-3*b,s.z+3*a))/6)*0.35;} // the sea carries it; the deeper, the calmer
     const e=ease(2.2,dt);s.bob=(s.bob||0)+(h*f*f+(surfaced(s)?Math.sin(t*0.0009+s.n)*0.05:0)-(s.bob||0))*e;s.nod=(s.nod||0)+(p*f*f-(s.nod||0))*e;s.lean=(s.lean||0)+(r*f*f-(s.lean||0))*e;}
     s.dyaw=angDiff(s.yaw,oy);moveTubes(s,dt);water(s,Math.min(dt,0.25));if(!cap&&sunk(s))settle(s,Math.min(dt,0.25));countdown(s,dt);
   }
@@ -1074,6 +1104,7 @@ const clank=()=>{SND.tone({f:120,dur:0.25,vol:0.3,type:'triangle',slide:0.6});SN
 const BANGS=[];                       // where torpedoes have just gone off, and whose they were
 // the running ones. The computer of whoever fired one works it out and says twice a second where it is; the others draw it
 function fire(s){
+  if(match&&!match.live)return;
   if(!power(s)){G.toast('No power');return;}
   if(awash(s,0)||sunk(s)){G.toast('The weapons station is dark');return;}if([...ASK.values()].some(q=>q.k===5)||me.fireT>performance.now())return;me.fireT=performance.now()+400;
   if(TORPS.filter(t=>t.mine).length>2){G.toast('Three torpedoes are running already');return;}
@@ -1203,10 +1234,22 @@ function blur(g,x,y,yaw,L,W,rgb,a){ // the same boat, badly seen
   g.save();g.translate(x,y);g.rotate(-yaw);g.scale(W/2,L/2);const q=g.createRadialGradient(0,0,0,0,0,1);q.addColorStop(0,'rgba('+rgb+','+a+')');q.addColorStop(0.45,'rgba('+rgb+','+a*0.55+')');q.addColorStop(1,'rgba('+rgb+',0)');g.fillStyle=q;g.fillRect(-1,-1,2,2);g.restore();
 }
 const label=(g,t,x,y,k,c)=>{t=String(t);g.fillStyle='rgba(20,10,8,0.75)';g.fillRect(x-1,y-1,t.length*4*k-k+2,5*k+2);write(g,t,x,y,k,c);};
+// Both chart and weapons screens use their existing world-to-pixel transforms.
+function zoneRing(g,X,Y,b,w,h){
+  g.save();g.beginPath();g.rect(4,4,w-8,h-8);g.clip();
+  const x=X(0),z=Y(0),r=match.radius/b;
+  for(const [d,c] of [[972,'#77ddd7'],[match.radius,'#ff9f26']]){
+    g.beginPath();g.arc(x,z,d/b,0,TAU);g.strokeStyle='#362118';g.lineWidth=3;g.stroke();
+    g.strokeStyle=c;g.lineWidth=1.5;g.stroke();
+  }
+  const t='HOT ZONE'+(match.label?' '+match.label:''),l=t.length*4+6,a=clamp(Math.round(x-l/2),6,w-l-6),y=clamp(Math.round(z-r-12),6,h-28);
+  g.fillStyle='#291913';g.fillRect(a,y,l,10);write(g,t,a+3,y+2,1,'#ffbd54');g.restore();
+}
 function drawMap(g,s,m,T){
   const v=s.wv,now=performance.now(),k=2**v.sl,mx=v.sx,mz=v.sz,CX_=MAPW/2,CY=WH/2,X=x=>CX_+(x-mx)/k,Y=z=>CY+(z-mz)/k;
   g.save();g.beginPath();g.rect(0,0,MAPW,WH);g.clip();g.fillStyle='#261610';g.fillRect(0,0,MAPW,WH);g.imageSmoothingEnabled=true;
   {const l=mapLevel(v),deep=Math.floor(T?T.y:s.y-1),put_=(L,cv)=>{if(cv)g.drawImage(cv,X(L.ox*L.b),Y(L.oz*L.b),MC*L.b/k,MR*L.b/k);},far=v.L[ZOOM.length-1],A=v.L[l];if(A!==far)put_(far,paintLayer(s,far,deep));if(A.left>0)for(let i=ZOOM.length-2;i>=0;i--)if(i!==l&&v.L[i])put_(v.L[i],v.L[i].cv);put_(A,paintLayer(s,A,deep));}
+  if(match)zoneRing(g,X,Y,k,MAPW,WH);
   const px=X(s.x),py=Y(s.z);g.lineWidth=1;
   [...RING,WR].forEach((r,i)=>{g.strokeStyle=i===4?'#8a5a2c':'rgba(232,180,104,'+(0.5-i*0.08)+')';g.beginPath();g.arc(px,py,r/k,0,TAU);g.stroke();const a=r/k*0.707;if(r/k>14)label(g,r,Math.round(px+a)-5,Math.round(py-a)-2,1,'#b0804a');});
   const vec=(x,y,vx,vz,c)=>{const n=Math.hypot(vx,vz);if(n<0.8)return;for(let i=1;i<=10;i++){g.fillStyle=c;const q=i===10?2:1;g.fillRect(Math.round(x+vx*i/k-q/2),Math.round(y+vz*i/k-q/2),q,q);}}; // a dot for every second to come
@@ -1424,6 +1467,7 @@ function pushOut(s,o,w,h,climb){ // o: {x,y,z} in the world; true: on top of the
 function after(dt){ // after the usual walking and swimming
   if(!on||me||G.DIM!==0||G.dead||G.spec)return;
   for(const s of SUBS.values()){
+    if(match&&!match.teams[s.n]?.includes(G.MYID))continue;
     if(Math.hypot(s.x-P.x,s.z-P.z)>30||Math.abs(s.y+4-P.y)>16)continue;
     if(swimIn(s))return;
     if(!G.seated){const q=pushOut(s,P,PW,G.myH,P.fly?P.vy<-1:P.vy<4);if(Array.isArray(q)){const v=P.vy;P.fly=false;G.swim(false);board(s,...q);me.vy=Math.min(0,v);G.sendPos(true);return;}if(q){P.vx*=0.6;P.vz*=0.6;if(P.vy<0)P.vy*=0.6;G.camAt();}}
@@ -1492,6 +1536,7 @@ function brush(s,dt){
 
 // ---- what you can use, and the line that says so ----
 const BOXB=[[-2.5,1,-1,-1.5,2.05,0],[1.65,1,3,2.5,1.85,4],[1.65,1,10,2.5,1.9,11],[1.65,1,11,2.5,1.9,12]];
+USE.unshift({b:[1.48,2,1.15,1.64,2.95,1.87],t:s=>'Towel: change hull colour ('+paints[s.paint][0]+')',f:changePaint});
 USE.push({b:[-1,1.8,-9,1,2.08,-6.5],t:s=>crew(s).some(r=>r.j.st===7)?'Somebody is at the chart':'Use the chart',f:s=>sit(s,7)},{b:[-0.5,1,-10.5,0.5,2.2,-9.5],t:'Pilot seat',k:1,f:s=>sit(s,1)},{b:[-2,1,-5.6,-1,2.2,-4.6],t:'Sit at the scanner',k:5,f:s=>sit(s,5)},{b:[1,1,-5.6,2,2.2,-4.6],t:'Weapons station',k:17,f:s=>sit(s,17)},
   ...DOORS.flatMap(([z,x],i)=>[{b:[x-0.34,3,z-0.62,x+0.34,3.34,z+0.62],t:gateText(i),f:s=>setGate(s,i,s.gates>>i&1?0:1)},{b:GATES[i],when:s=>s.gates>>i&1,t:gateText(i),f:s=>setGate(s,i,0)}]),
   {b:[1.7,1,4.3,2.5,3.5,7.1],t:s=>holds(TORP)?s.torp>=RACKN?'The rack is full':'Put the torpedo on the rack ('+s.torp+' of '+RACKN+')':s.torp?'Load a tube ('+s.torp+' of '+RACKN+' on the rack)':'Torpedo rack: empty',f:rackUse},...[[6,-2.5,-1.6,0,0.5],[8,-1.6,-0.7,0,0.5],[9,-2.5,-1.6,1.5,2],[10,-1.6,-0.7,1.5,2]].map(([k,x0,x1,z0,z1])=>({b:[x0,1,z0,x1,2.2,z1],t:'Sit down',k,f:booth(k)})),{b:[-2.5,1.7,0.55,-0.7,1.95,1.45],t:'Sit down',f:s=>booth(me.st===6||me.st>=8&&me.st<=10?across(s):me.z<0.95?8:10)(s)},
@@ -1578,7 +1623,7 @@ function onPlayer(r,m){ // what somebody says about where they are aboard and, i
 function send(m){ // goes out with my own place
   if(!on||!me)return;const s=SUBS.get(me.n);if(!s)return;const q=v=>Math.round(v*100)/100,p=v=>Math.round(v*1000)/1000;
   m.j=[me.n,q(me.x),q(me.y),q(me.z),me.st,q(angDiff(G.yaw,s.yaw))];if(me.st===7)m.j.push(...giveView(s));
-  if(s.mine)m.h=[s.n,q(s.x),q(s.y),q(s.z),p(s.yaw),q(s.vx),q(s.vy),q(s.vz),p(s.yawV),q(s.thr),p(s.fuel),p(s.o2),(s.light?1:0)|(s.hatchTo?2:0)|(s.bathTo?256:0)|s.tubes.reduce((q,u,i)=>q|u.to<<(2+i*2),0)|(Math.round(s.rud*50)+51)<<9,...giveView(s),s.rods,...s.rack.map(v=>Math.round(v)),Math.ceil(s.over||0)];
+  if(s.mine)m.h=[s.n,q(s.x),q(s.y),q(s.z),p(s.yaw),q(s.vx+(s.currentX||0)),q(s.vy),q(s.vz+(s.currentZ||0)),p(s.yawV),q(s.thr),p(s.fuel),p(s.o2),(s.light?1:0)|(s.hatchTo?2:0)|(s.bathTo?256:0)|s.tubes.reduce((q,u,i)=>q|u.to<<(2+i*2),0)|(Math.round(s.rud*50)+51)<<9,...giveView(s),s.rods,...s.rack.map(v=>Math.round(v)),Math.ceil(s.over||0)];
   if(s.mine)m.q=[s.n,s.torp,s.load,s.dmg,s.gates,...s.w.map(q)];
 }
 function seat(r,dt){ // draws somebody who is aboard; true: done
@@ -1627,17 +1672,27 @@ const holdsAny=n=>{for(let i=0;i<BOXN;i++){const c=boxOf({n},i);if(G.NET.chunk(3
 function makeSub(n,x,z,yaw,own,who){ // a new boat: full of fuel and air, three torpedoes on the rack, the tubes empty, tools in the chest
   emptyBoxes(n);KIT.forEach((t,i)=>G.boxSet(boxOf({n},1),i,{t,n:1,d:0}));
   saveSub({n,x,y:TOP,z,yaw:((yaw%TAU)+TAU)%TAU,fuel:1,o2:1,light:false,rods:0,rack:[TANKS,TANKS,TANKS,TANKS],torp:RACKN,load:0});
-  wrBig(n,1,own);for(let i=0;i<16;i++)wr(n,32+i,i<who.length?Math.min(32767,who.charCodeAt(i)):0);wr(n,0,1);scan();
+  wr(n,13,0);wrBig(n,1,own);for(let i=0;i<16;i++)wr(n,32+i,i<who.length?Math.min(32767,who.charCodeAt(i)):0);wr(n,0,1);scan();
 }
-// two lie side by side at the pier, more of them further out and to the side, so that the first ones can still sail away
-const BERTHS=[[0,0],[0,-10],[44,-20],[88,-20],[132,-20]];
+// Each island bay faces open water. The original pier keeps its offshore overflow berths.
+const BERTHS=G.port.bays||[[0,0],[0,-10],[44,-20],[88,-20],[132,-20]];
 const berthFree=(x,z)=>![...SUBS.values()].some(s=>{for(let q=-13;q<=18;q+=2){const [a,,b]=toWorld(s,0,0,q);if(Math.abs(a-x)<21&&Math.abs(b-z)<8)return true;}return false;});
-function spawn(){ // one more at the pier, for everybody; the others stay
+function harbour(){
+  return {count:SUBS.size,free:BERTHS.map(([x,z])=>berthFree(G.port.boat[0]+x,G.port.boat[1]+z))};
+}
+function recall(){
+  if(match||G.DIM!==0)return;
+  scan();let count=0;
+  for(let n=0;n<1050;n++)if(rd(n,0)){emptyBoxes(n);wr(n,0,0);dropSub(n);count++;}
+  want=null;G.NET.saveNow();G.toast('Recalled '+count+' submarines');
+}
+function spawn(bay){ // one more at the pier, for everybody; the others stay
   if(G.DIM!==0){G.toast('There is no sea here');return;}
-  scan();const p=G.port,i=BERTHS.findIndex(([x,z])=>berthFree(p.boat[0]+x,p.boat[1]+z));if(i<0){G.toast('The harbour is full. Sail a submarine away first');return;}
-  let n=PORTN.find(n=>!rd(n,0));if(n===undefined){n=0;while(n<1044&&rd(n,0))n++;if(n>=1044){G.toast('There are too many submarines in this world');return;}}
+  scan();const p=G.port,free=harbour().free,i=bay===undefined?free.indexOf(true):bay;if(!free[i]){G.toast('The harbour is full. Sail a submarine away first');return;}
+  let n=p.bays&&!rd(PORTN[i],0)?PORTN[i]:PORTN.find(n=>!rd(n,0));if(n===undefined){n=0;while(n<1044&&rd(n,0))n++;if(n>=1044){G.toast('There are too many submarines in this world');return;}}
   const x=p.boat[0]+BERTHS[i][0],z=p.boat[1]+BERTHS[i][1];makeSub(n,x,z,p.boat[2],0,'');const s=SUBS.get(n);if(s)s.splash=1;
-  G.toast('A new submarine lies '+(i<2?'at the pier':'in the harbour')+(Math.hypot(P.x-x,P.z-z)>90?'. /tp pier takes you there':''));
+  if(p.bays){G.toast('Submarine ready in bay 0'+(i+1));return;}
+  G.toast('A new submarine lies '+(i<2?'at the pier':'in the harbour')+(G.op&&Math.hypot(P.x-x,P.z-z)>90?'. /tp pier takes you there':''));
 }
 function reset(){ // every submarine of the world goes, one new one that belongs to nobody lies at the pier
   if(G.DIM!==0){G.toast('There is no sea here');return;}
@@ -1669,6 +1724,7 @@ function draw(s,dt){
   const near=G.DIM===0&&Math.hypot(s.x-P.x,s.z-P.z)<Math.max(90,G.viewR);
   if(!near){if(s.m)s.m.group.visible=false;return;}
   if(!s.m){s.m=buildSub();G.scene.add(s.m.group);}
+  repaint(s.m,s.paint);
   const m=s.m,g=m.group,here=!!me&&me.n===s.n,inn=here&&inside()&&!scoping();g.visible=true;g.position.set(s.x,s.y+s.bob,s.z);g.rotation.order='YXZ';g.rotation.set(here?0:s.nod||0,s.yaw,here?0:s.lean||0); // aboard the boat stays level and the view leans instead, or one would slide through the floor
 
   m.outside.visible=!(inn&&!G.third)||me.y>3;m.inside.visible=here||s.hatch>0.05||Math.hypot(s.x-P.x,s.z-P.z)<26; // inside you see no outside, and the other way round
@@ -1722,7 +1778,7 @@ const deepInside=()=>on&&!!me&&inside(),scope=()=>{const s=scoping();return s?le
 // the place aboard is kept on this computer, so that you wake up where you were
 let want=null;const KEY='blockcraft.sub.'+G.WORLD;
 const rest=()=>{const q=isTube(me.st)?[0.2,FLOOR+0.01,TUBES[me.st-2]]:me.st?SEATS[me.st].out:[me.x,me.y,me.z];return {x:q[0],y:q[1],z:q[2]};};
-function save(){try{const s=me&&SUBS.get(me.n);if(me)localStorage.setItem(KEY,JSON.stringify({n:me.n,...rest(),px:P.x,py:P.y,pz:P.z}));else if(!want)localStorage.removeItem(KEY);if(s&&s.mine){saveSub(s);if(document.hidden)flush();}}catch(e){}}
+function save(){if(match)return;try{const s=me&&SUBS.get(me.n);if(me)localStorage.setItem(KEY,JSON.stringify({n:me.n,...rest(),px:P.x,py:P.y,pz:P.z}));else if(!want)localStorage.removeItem(KEY);if(s&&s.mine){saveSub(s);if(document.hidden)flush();}}catch(e){}}
 function comeBack(){
   const s=SUBS.get(want.n);if(!s){if((want.t=(want.t||0)+1)>1800)want=null;return;}
   if(Math.hypot(P.x-want.px,P.y-want.py,P.z-want.pz)<12||want.sure){const bad=want.y<FLOOR||(blocked(solidsOf(s),want.x,want.y+0.05,want.z)&&want.y<TOW-0.5);board(s,...(bad?[0,FLOOR+0.01,-5]:[want.x,want.y,want.z]));me.g=false;}want=null;
@@ -1733,7 +1789,16 @@ return {
   disable(){if(!on)return;if(me)leave();on=false;for(const s of [...SUBS.keys()])dropSub(s);for(const t of TORPS)if(t.m)G.scene.remove(t.m);for(const q of POPS)G.scene.remove(q.m);TORPS.length=POPS.length=NOISES.length=BANGS.length=0;job=weld=null;INK.clear();dirty.clear();hint.style.display=hud.style.display='none';xh.style.visibility='';if(hum)hum.g.gain.value=0;G.hulls([]);},
   join(r){const s=G.DIM===0&&r.j&&SUBS.get(r.j.n);if(!s)return false;board(s,0,FLOOR+0.01,-4.6);G.sendPos(true);return true;}, // to a friend who is aboard
   mayStop(){return [...SUBS.values()].some(s=>aboard(s).length)?'Somebody is aboard a submarine':'';},
-  commands:{sub:command},
+  commands:{sub:command},harbour,spawnBay:spawn,recall,
+  fleet:match?{boats:SUBS,sunk,drop(n){if(rd(n,0))wr(n,0,0);dropSub(n);},
+    prepare(n,x,z,a,paint){
+      makeSub(n,x,z,a,0,'');const s=SUBS.get(n);s.y=TOP-195;s.paint=paint;wr(n,13,paint);
+      s.load=7;s.torp=RACKMAX;saveSub(s);
+      if(match.teams[n].includes(G.MYID)){
+        const i=match.teams[n].indexOf(G.MYID);
+        board(s,[0,1.4,-1.4,0][i],FLOOR+.01,[-9,-5,-5,-4.5][i]);G.setYaw(s.yaw,-.08);
+      }
+    }}:null,
   panel(){return !!me&&(me.st===7||me.st===16||me.st===17);}, // the chart, the periscope and the weapons take the whole screen
   wheel(d){if(scoping()){zoomScope(d<0?1:-1);return true;}const s=me&&(me.st===7||me.st===17)&&SUBS.get(me.n);if(!s)return false;if(me.st===17)mapZoom(s,d*(G.touch?0.32:0.5));else zoomBy(s,d);return true;},
   breathe,breathing,wake,boxOk,beam,
