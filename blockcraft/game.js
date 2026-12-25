@@ -14019,10 +14019,11 @@ function grabMouse(tries=6){
   };
   try{const p=canvas.requestPointerLock();if(p&&p.catch)p.catch(again);}catch(e){again();}
 }
-function startPlay(){
+function startPlay(autoEnter=false){
   if(!booted||dead||win||invOpen)return;
   if(!started){started=true;startT=performance.now();netSendPos(true);if(navigator.storage&&navigator.storage.persist&&!/firefox/i.test(navigator.userAgent))navigator.storage.persist().catch(()=>0);} // please do not throw away what is kept here (Firefox would ask the player)
-  if(isTouch){playing=true;hideOverlay();onTouchPlay();return;}
+  // On a saved login there is no click yet. The first input captures the mouse.
+  if(isTouch||autoEnter){playing=true;hideOverlay();if(isTouch)onTouchPlay();return;}
   grabMouse();
   setTimeout(()=>{
     if(!document.pointerLockElement&&!everLocked&&!dead){fallback=true;playing=true;hideOverlay();}
@@ -17328,7 +17329,7 @@ backdrop(settingsEl,closeSettings);backdrop(modP,closeMods);backdrop(helpP,()=>{
     ACCOUNT.capture=()=>{savePlayer();saveMap();modHook('save');NET.saveNow();};
     const button=$('quitBtn');button.removeEventListener('click',toTitle);button.id='accountExit';button.textContent='Save & sign out';
     button.onclick=()=>ACCOUNT.logout();
-    if(!window.BATTLE){if(isTouch)startPlay();else{started=true;startT=performance.now();netSendPos(true);showOverlay();$('playTxt').textContent='Enter Island';}}
+    if(!window.BATTLE)startPlay(true);
     updateNetHud();
   }
   if(window.BATTLE){
