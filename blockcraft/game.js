@@ -770,6 +770,7 @@ const LIVE=['wss://broker.emqx.io:8084/mqtt'];
 const STORES=['wss://nostr.data.haus','wss://nostr.0x7e.xyz','wss://nostr.n7ekb.net','wss://nostr.carroarmato0.be','wss://nostr.rtvslawenia.com'];
 const seed=SEED;
 let onBlockSet=null; // (x,y,z,type) after a block change that other players must get
+let reuseBase=null; // workers can retain a few unedited chunks behind a flying player
 let onChunkGen=null; // (chunk) after terrain generation, before use
 let onPlan=null;     // (which, a, b) the page has no plan of this village or tower yet: ask a worker for it, see PLANS
 let onLack=null;     // (x,y,z) what to say about a block whose land has not arrived yet. Only the page sets it, and only while it makes a picture: see roughAt
@@ -1436,7 +1437,7 @@ function getChunk(cx,cz){
   let c=chunks.get(k);
   if(!c){
     const gen=DIM===0?genChunk:DIM===1?genNether:genEnd;
-    const q=gen(cx,cz);c={cx,cz,b:q.b,o:q.o,mesh:null,wmesh:null,built:false,modified:false};
+    const q=(DIM===0&&reuseBase&&reuseBase(k))||gen(cx,cz);c={cx,cz,b:q.b,o:q.o,mesh:null,wmesh:null,built:false,modified:false};
     chunks.set(k,c);
     if(onChunkGen)onChunkGen(c);if(SHORE.size)landed(k);
   }
@@ -1769,13 +1770,28 @@ function bedBoxes(t,x,y,z){ // legs, a wooden frame, a sheet, a red blanket and 
   const end=t===BEDH?[13/16,1]:[0,3/16],o1=[B(...end,0,3/16,0,3,wood),B(...end,13/16,1,0,3,wood),B(0,1,0,1,3,5,wood)];
   return t===BEDF?[...o1,B(0,1,0,1,5,9,red)]:[...o1,B(0,0.45,0,1,5,9,red),B(0.45,1,0,1,5,8,white),B(0.55,0.94,0.12,0.88,8,10.5,white)];
 }
-function buildChunkArrays(cx,cz,cut){ // cut: only these heights, with the light as it is (see patchChunk)
+function buildChunkArrays(cx,cz,cut,flight){ // cut: only these heights, with the light as it is (see patchChunk)
   const c=getChunk(cx,cz);
   if(!cut)for(let dx=-1;dx<=1;dx++)for(let dz=-1;dz<=1;dz++)ensureLight(cx+dx,cz+dz);
   const S={p:[],c:[],u:[],i:[],l:[],y:[],signs:null}, W={p:[],c:[],u:[],i:[],l:[],y:[]}; // y: where in i each height begins
   const bx=cx*CH,bz=cz*CH;
   const y0=c.o>>8,yT=topOf(c),dull=cut?y=>cut.has(y)?0:2:dullOf(c),B=c.b;
-  for(let y=y0;y<yT;y++)for(let z=0,mid=(S.y.push(S.i.length),W.y.push(W.i.length),dull(y));z<CH&&mid<2;z++)for(let x=0;x<CH;x++){
+  // Three fully opaque layers enclose the middle layer's interior, even
+  // above caves. Always test its rim, where an adjacent chunk may be open.
+  let full=0,scanned=y0-1;
+  const layer=y=>{
+    const skip=dull(y);
+    if(skip||y===y0||y===yT-1)return skip;
+    if(scanned<y-2){scanned=y-2;full=0;}
+    while(scanned<y+1){
+      const start=(++scanned-y0)*256,end=start+256;
+      let i=start;while(i<end&&OPQ[B[i]])i++;
+      full=i===end?full+1:0;
+    }
+    return full>=3?1:0;
+  };
+  const visible=flight?layer:dull;
+  for(let y=y0;y<yT;y++)for(let z=0,mid=(S.y.push(S.i.length),W.y.push(W.i.length),visible(y));z<CH&&mid<2;z++)for(let x=0;x<CH;x++){
     if(mid&&x===1&&z>0&&z<15)x=15; // the same all around it: nothing to see
     const i0=x+z*CH+y*256-c.o,t=B[i0];
     if(t===AIR)continue;
@@ -3871,6 +3887,7 @@ function groundY(wx,wz){
 // above the page part to its workers as text (POOL). Two kinds of work: whole chunks ready to draw, and far land.
 // ============================================================================
 const shown=t=>t===AIR||TILES[t]?t:AIR; // a block from a newer version: kept in the records, not drawn
+const SOIL=t=>t===GRASS||t===DIRT||t===DRYGRASS||t===FARM||t===FARMW;
 const GREW2=1798004304000,WOODS=t=>(t>=JLOG&&t<=CHLOG)||t===JLEAF||t===CHLEAF||t===BAMB||isCoco(t)||t===PETAL||isVine(t); // jungles and cherry groves are younger still
 const WILD=t=>WOODS(t)||t===CANE||(t>=MUSHR&&t<CAKE)||t===PUMPKIN||(t>=BNEST&&t<BHIVE);
 const GREW=1797998006789; // when wild plants came into the world
@@ -4143,23 +4160,39 @@ function workerMain(){
   const LOOTS=new Map(),put=LOOT_AT.set.bind(LOOT_AT); // what lies in the chests, per chunk: the page learns it together with the land
   LOOT_AT.set=(k,v)=>{const d=k[0]==='n'?1:k[0]==='e'?2:0,[x,,z]=(d?k.slice(1):k).split(','),q=d+'/'+(x>>4)+'/'+(z>>4);if(!LOOTS.has(q))LOOTS.set(q,new Map());LOOTS.get(q).set(k,[v[0],v[1]]);return put(k,v);};
   onChunkGen=c=>{const e=EDS.get(DIM+'/'+c.cx+'/'+c.cz);if(e)applyEdits(c,e,DIM);};
+  // Only natural blocks survive a U-turn. Recompute lighting and apply the current
+  // edits on every cache hit. Never keep a page snapshot or a modified chunk.
+  const warm=new Map();let warmBytes=0;
+  const pull=k=>{const c=warm.get(k);if(c){warm.delete(k);warmBytes-=c.b.byteLength;}return c;};
   const drop=(d,k)=>{_lc=null;DIMCHUNKS[d].delete(k);};
   const dark=(d,cx,cz,all)=>{for(let a=-1;a<=1;a++)for(let b=-1;b<=1;b++){const n=DIMCHUNKS[d].get(ckey(cx+a,cz+b));if(n&&(all||!n.given))n.lightOk=false;}};
   const pack=s=>s.p.length?{y:new Uint32Array(s.y),p:new Float32Array(s.p),c:new Float32Array(s.c),u:new Float32Array(s.u),l:new Float32Array(s.l),i:s.p.length/3<65536?new Uint16Array(s.i):new Uint32Array(s.i)}:null;
+  // One transferable backing store for a mesh's five GPU attributes. Exact
+  // typed views keep the vertex/index data identical even on a reused buffer.
+  function packFlight(s,buffer){
+    if(!s.p.length)return null;
+    const Index=s.p.length/3<65536?Uint16Array:Uint32Array;
+    const bytes=4*(s.p.length+s.c.length+s.u.length+s.l.length)+Index.BYTES_PER_ELEMENT*s.i.length;
+    if(!buffer||buffer.byteLength<bytes||buffer.byteLength>bytes*2+32768)buffer=new ArrayBuffer(Math.ceil(bytes/32768)*32768);
+    let offset=0;
+    const copy=(a,Type=Float32Array)=>{const v=new Type(buffer,offset,a.length);v.set(a);offset+=v.byteLength;return v;};
+    return {y:new Uint32Array(s.y),p:copy(s.p),c:copy(s.c),u:copy(s.u),l:copy(s.l),i:copy(s.i,Index)};
+  }
   const chunkJob=(j,send)=>{
     DIM=j.d;chunks=DIMCHUNKS[DIM];_lc=null;
     for(const q of j.know){
       const k=ckey(q.cx,q.cz),id=DIM+'/'+q.cx+'/'+q.cz;
       if(q.b){ // as it is on the page right now
         const old=chunks.get(k);let same=!!old&&old.b.length===q.b.length&&old.o===q.o;if(same)for(let i=0;i<q.b.length;i++){const x=old.b[i],y=q.b[i];if(x!==y&&(OPQ[x]!==OPQ[y]||EMI[x]!==EMI[y])){same=false;break;}}
-        const c={cx:q.cx,cz:q.cz,b:q.b,o:q.o,light:q.light||(same&&old.light)||null,given:!!q.light,lightOk:!!q.light||(same&&old.lightOk&&!old.given),built:false,modified:false};
+        const c={cx:q.cx,cz:q.cz,b:q.b,o:q.o,fromPage:true,light:q.light||(same&&old.light)||null,given:!!q.light,lightOk:!!q.light||(same&&old.lightOk&&!old.given),built:false,modified:false};
         chunks.set(k,c);if(!same)dark(DIM,q.cx,q.cz);if(q.light)c.lightOk=true;
       }else{ // as it grows, with these changes
         if(q.i){const e=new Map();for(let i=0;i<q.i.length;i++)e.set(q.i[i],[q.t[i],q.at[i]]);EDS.set(id,e);}else EDS.delete(id);
         if(chunks.has(k)){dark(DIM,q.cx,q.cz);drop(DIM,k);}
       }
     }
-    _lc=null;const c=getChunk(j.cx,j.cz),A=buildChunkArrays(j.cx,j.cz),S=pack(A.S),W=pack(A.W),L={};
+    _lc=null;const c=getChunk(j.cx,j.cz),A=buildChunkArrays(j.cx,j.cz,null,j.recycle),L={};
+    const S=j.recycle?packFlight(A.S,j.recycle[0]):pack(A.S),W=j.recycle?packFlight(A.W,j.recycle[1]):pack(A.W);
     for(const k of ['signs','hoppers','beacons','jukes','fires','cmps','sens','buds','rods','nests'])if(A.S[k])L[k]=A.S[k];
     const r={k:'c',id:j.id,S,W,L,light:c.light.slice()};if(j.need){r.b=c.b.slice();r.o=c.o;r.seeds=fluidSeeds(c);const l=LOOTS.get(DIM+'/'+j.cx+'/'+j.cz);if(l)r.loot=[...l];}
     // Compute bounds here so the phone never scans a new mesh during a touch frame.
@@ -4174,14 +4207,24 @@ function workerMain(){
       for(let i=0;i<p.length;i+=3)rr=Math.max(rr,(p[i]-a)**2+(p[i+1]-b)**2+(p[i+2]-d)**2);
       s.sphere=new Float64Array([a,b,d,Math.sqrt(rr)]);
     }
-    const tr=[r.light.buffer];if(r.b)tr.push(r.b.buffer);for(const s of [S,W])if(s)for(const k in s)tr.push(s[k].buffer);send(r,tr);
+    const tr=[r.light.buffer];if(r.b)tr.push(r.b.buffer);for(const s of [S,W])if(s)for(const k in s)tr.push(s[k].buffer);send(r,j.recycle?[...new Set(tr)]:tr);
   };
   self.onmessage=ev=>{
     const j=ev.data;
-    if(j.k==='off'){OFF.clear();for(const t of j.l)OFF.add(t);for(let d=0;d<3;d++)for(const k of [...DIMCHUNKS[d].keys()])drop(d,k);EDS.clear();return;} // a mod was switched: begin afresh
+    if(j.k==='off'){warm.clear();warmBytes=0;OFF.clear();for(const t of j.l)OFF.add(t);for(let d=0;d<3;d++)for(const k of [...DIMCHUNKS[d].keys()])drop(d,k);EDS.clear();return;} // a mod was switched: begin afresh
     if(j.k==='tavg'){TAVG=j.tavg;return;}
     if(j.k==='hi'){TAVG=j.tavg;for(const t of OFF)if(!j.off.includes(t))OFF.delete(t);if(j.small)MEMO=20000;initNoise();isleReady(j.isle);return;}
-    if(j.k==='keep'){for(let d=0;d<3;d++)for(const [k,c] of DIMCHUNKS[d])if(d!==j.d||Math.max(Math.abs(c.cx-j.x),Math.abs(c.cz-j.z))>j.r)drop(d,k);
+    if(j.k==='keep'){
+      const cap=j.cache||0;
+      reuseBase=cap?pull:null;
+      if(!cap){warm.clear();warmBytes=0;}
+      for(let d=0;d<3;d++)for(const [k,c] of DIMCHUNKS[d])if(d!==j.d||Math.max(Math.abs(c.cx-j.x),Math.abs(c.cz-j.z))>j.r){
+        if(cap&&d===0&&!c.fromPage&&!c.modified&&!EDS.has('0/'+c.cx+'/'+c.cz)&&c.b.byteLength<=cap){
+          pull(k);warm.set(k,{b:c.b,o:c.o});warmBytes+=c.b.byteLength;
+        }
+        drop(d,k);
+      }
+      while(warmBytes>cap||warm.size>64)pull(warm.keys().next().value);
       for(const k of EDS.keys()){const q=k.split('/').map(Number);if(q[0]!==j.d||Math.max(Math.abs(q[1]-j.x),Math.abs(q[2]-j.z))>j.r)EDS.delete(k);}return;}
     if(j.k==='p'){try{self.postMessage({k:'p',w:j.w,a:j.a,b:j.b,d:PLANS[j.w][1](j.a,j.b)});}catch(e){self.postMessage({k:'p',w:j.w,a:j.a,b:j.b});}return;}
     try{
@@ -5241,11 +5284,24 @@ function seedChunkFluids(c,known){
     for(const i of c.edited)queueFluidAround(bx+(i&15),i>>8,bz+(i>>4&15));c.edited=null;}
 }
 const sentOff=function(){this.array=null;},sent=g=>{if(!g.boundingSphere)g.computeBoundingSphere();for(const k in g.attributes)g.attributes[k].onUpload(sentOff);g.index.onUpload(sentOff);return g;}; // once it lies on the graphics card, the copy here can go
-const partGeo=(A,typed)=>{
+// Recycle only after WebGL has uploaded every view. A mesh that was never
+// drawn owns its data until disposal. Limit retained transfers on small devices.
+const flightBuffers=[[],[]];
+function uploadedFlight(){
+  const store=this.array.buffer,slot=this.flightSlot;
+  this.array=null;
+  if(++slot.count===5&&store.byteLength<=1048576&&flightBuffers[slot.water].length<(smallPhone?1:2))flightBuffers[slot.water].push(store);
+}
+const partGeo=(A,typed,water=0)=>{
   const g=new THREE.BufferGeometry(),F=(v,n)=>typed?new THREE.BufferAttribute(v,n):new THREE.Float32BufferAttribute(v,n);
   g.setAttribute('position',F(A.p,3));g.setAttribute('color',F(A.c,3));g.setAttribute('uv',F(A.u,2));g.setAttribute('alight',F(A.l,2));
   if(A.sphere)g.boundingSphere=new THREE.Sphere(new THREE.Vector3().fromArray(A.sphere),A.sphere[3]);
-  g.setIndex(typed?new THREE.BufferAttribute(A.i,1):A.i);return sent(g);};
+  g.setIndex(typed?new THREE.BufferAttribute(A.i,1):A.i);sent(g);
+  if(typed&&A.p.buffer===A.i.buffer){
+    const slot={count:0,water};
+    for(const a of [...Object.values(g.attributes),g.index]){a.flightSlot=slot;a.onUpload(uploadedFlight);}
+  }
+  return g;};
 const LISTS=['signs','hoppers','beacons','jukes','fires','cmps','sens','buds','rods','nests'];
 // A tall tree or cliff can put most of a chunk above or below the camera.
 // Each height is contiguous in the index buffer. Trim the unseen ends in one draw,
@@ -5276,7 +5332,7 @@ function showChunk(c,S,W,L,typed){
   dropMesh(c);c.ly=[S&&S.y,W&&W.y];
   for(const k of LISTS)c[k]=L[k];
   if(S&&S.p.length){c.mesh=new THREE.Mesh(partGeo(S,typed),matSolid);c.mesh.matrixAutoUpdate=false;if(islandPhone)trimLayers(c);scene.add(c.mesh);}
-  if(W&&W.p.length){c.wmesh=new THREE.Mesh(partGeo(W,typed),matWater);c.wmesh.geometry.boundingSphere.radius+=3;c.wmesh.renderOrder=2;c.wmesh.matrixAutoUpdate=false;if(islandPhone)trimLayers(c,true);scene.add(c.wmesh);}
+  if(W&&W.p.length){c.wmesh=new THREE.Mesh(partGeo(W,typed,1),matWater);c.wmesh.geometry.boundingSphere.radius+=3;c.wmesh.renderOrder=2;c.wmesh.matrixAutoUpdate=false;if(islandPhone)trimLayers(c,true);scene.add(c.wmesh);}
   c.made=(c.made||0)+1;if(!c.built)farHole(c,true);c.built=true;
 }
 function buildChunkMesh(cx,cz){ // right now, on the page itself
@@ -5372,7 +5428,9 @@ function askChunk(o,cx,cz,re){ // re: only a change to land that is shown alread
   }
   const j={o,cx,cz,land:landN,t:performance.now(),d:DIM,key:ckey(cx,cz),toks:toks.join(),made:c?c.made||0:0,re,need:!c||!c.fseed};
   JOBS.set(++jobN,j);BUSY.set(j.key,j);if(!o.near&&!o.far)o.t=j.t;o.near++;if(re)o.re++;
-  o.w.postMessage({k:'c',id:jobN,d:DIM,cx,cz,need:j.need,know,bounds:islandPhone},tr);
+  const recycle=islandFlight()?flightBuffers.map(pool=>pool.pop()):null;
+  if(recycle)for(const buffer of recycle)if(buffer)tr.push(buffer);
+  o.w.postMessage({k:'c',id:jobN,d:DIM,cx,cz,need:j.need,know,bounds:islandPhone,recycle},tr);
 }
 const toks9=(cx,cz)=>{const l=[];for(let a=-1;a<=1;a++)for(let b=-1;b<=1;b++)l.push(tokOf(cx+a,cz+b));return l.join();};
 function takeChunk(j,r){
@@ -5389,6 +5447,7 @@ function takeChunk(j,r){
   }
   if(fresh){if(r.light.length>c.b.length)growTo(c,((r.light.length+c.o)>>8)-1);if(r.light.length<c.b.length){c.light=new Uint8Array(c.b.length).fill(240);c.light.set(r.light);}else c.light=r.light;c.lightOk=true;}
   seedChunkFluids(c,fresh?r.seeds:undefined);
+  if(islandPhone)c.workerIndex=j.o.i;
   showChunk(c,r.S,r.W,r.L,true);
   if(!fresh)again.set(k,c);
 }
@@ -5399,6 +5458,7 @@ function whereTo(dt){ // called for every picture
   GO.x=P.x;GO.z=P.z;
   const cx=Math.floor(P.x)>>4,cz=Math.floor(P.z)>>4;if(cx!==GO.cx||cz!==GO.cz){GO.cx=cx;GO.cz=cz;queueT=9;}
 }
+const islandFlight=()=>islandPhone&&DIM===0&&(P.fly||P.glide);
 const turnOf=(x,z)=>{const v=Math.hypot(GO.vx,GO.vz),dx=x-P.x,dz=z-P.z;return Math.hypot(dx,dz)-(v>6?(dx*GO.vx+dz*GO.vz)/v*Math.min(0.85,v/50):0);};
 function updateChunkQueue(){
   const pcx=Math.floor(P.x)>>4, pcz=Math.floor(P.z)>>4,R=rdNow();
@@ -5420,7 +5480,7 @@ function updateChunkQueue(){
     }
   });
   for(const o of POOL)if(!o.at||o.at[0]!==DIM||Math.max(Math.abs(o.at[1]-pcx),Math.abs(o.at[2]-pcz))>(isTouch?1:4)){ // the worker forgets what we left behind
-    o.at=[DIM,pcx,pcz];const r=R+(isTouch?3:6);o.w.postMessage({k:'keep',d:DIM,x:pcx,z:pcz,r});
+    o.at=[DIM,pcx,pcz];const r=R+(isTouch?3:6);o.w.postMessage({k:'keep',d:DIM,x:pcx,z:pcz,r,cache:islandFlight()?(smallPhone?1:4)*1048576:0});
     if(o.kd!==DIM){o.know.clear();o.kd=DIM;}else for(const k of o.know.keys()){const q=k.split(',');if(Math.max(Math.abs(q[0]-pcx),Math.abs(q[1]-pcz))>r)o.know.delete(k);}
   }
 }
@@ -5441,16 +5501,22 @@ function processQueue(){
   }
   while(arrived.length&&performance.now()-t0<4){const [j,r]=arrived.shift();if(j.far)takeFar(j,r);else takeChunk(j,r);}
   if(POOL.some(o=>o.kd!==DIM))updateChunkQueue();
+  // A single worker already knows the neighbouring blocks needed for lighting.
+  // Keep steady flights and their edits together. Share bursts and fast flights.
+  const flying=islandFlight()&&POOL.length===2;
+  // At 100 blocks/s one worker can lose a full chunk of headroom on turns.
+  // Also share the work immediately if any of the closest nine chunks are missing.
+  const cruise=flying&&queue.length<=10&&(!queue.length||queue[0].w>=0)&&Math.hypot(GO.vx,GO.vz)<72&&POOL[1].near<=4;
   for(const [k,c] of again){ // changed chunks first, but where water flows there is always one: beside new land each worker gets only one at a time
     if(chunks.get(k)!==c||!c.built){again.delete(k);continue;}
     if(BUSY.has(k))continue;
-    const o=homeOf(c.cx,c.cz);if(o.re>(queue.length?0:3))continue;
+    const o=cruise?POOL[1]:(flying&&POOL[c.workerIndex])||homeOf(c.cx,c.cz);if(o.re>(queue.length?0:3))continue;
     again.delete(k);askChunk(o,c.cx,c.cz,true);
   }
   for(let i=0,free=POOL.filter(roomIn).length;i<queue.length&&free>0&&performance.now()-t0<7;i++){
     const j=queue[i],k=ckey(j.cx,j.cz),d=Math.max(Math.abs(j.cx-pcx),Math.abs(j.cz-pcz)),c=chunks.get(k);
-    const gone=d>rdNow()+1||(c&&c.built)||BUSY.has(k);let o=gone?null:homeOf(j.cx,j.cz);
-    if(!gone&&!roomIn(o)){o=POOL.find(o=>!o.near);if(!o)continue;} // one with nothing to do takes what is another's
+    const gone=d>rdNow()+1||(c&&c.built)||BUSY.has(k);let o=gone?null:cruise?POOL[1]:homeOf(j.cx,j.cz);
+    if(!gone&&!roomIn(o)){if(cruise)break;o=POOL.find(o=>!o.near);if(!o)continue;} // one with nothing to do takes what is another's
     queue.splice(i--,1);queued.delete(k);if(!gone){askChunk(o,j.cx,j.cz);if(!roomIn(o))free--;}
   }
   if(!BUSY.size)quiet=0;else if((quiet+=1/Math.max(5,fps))>40){console.warn('workers do not answer');poolGone();}
@@ -5637,11 +5703,23 @@ function updateFar(dt){
     farT=0.35;farWant=[];const on=FAR&&DIM===0&&POOL.length,R=Math.ceil(FAR/FARN)+1,X=Math.floor(P.x/FARN),Z=Math.floor(P.z/FARN);
     let cover=RD*16;for(let a=-rdNow();a<=rdNow();a++)for(let b=-rdNow();b<=rdNow();b++){if(a*a+b*b>(RD+0.5)*(RD+0.5))continue;const c=chunks.get(ckey((Math.floor(P.x)>>4)+a,(Math.floor(P.z)>>4)+b));if(!c||!c.built)cover=Math.min(cover,Math.hypot(a,b)*16-12);}
     if(on){
+      // Request the next strip of horizon before crossing it. It stays within
+      // the existing retention margin and never displaces a visible tile.
+      const speed=islandFlight()?Math.hypot(GO.vx,GO.vz):0;
+      const lead=speed>5?Math.min(.85,80/speed):0,margin=lead?Math.min(48,speed*.5):0;
+      if(speed>45)farT=.2;
+      const px=P.x+lead*GO.vx,pz=P.z+lead*GO.vz;
       let all=FAR;
       for(let a=-R;a<=R;a++)for(let b=-R;b<=R;b++){
-        const tx=X+a,tz=Z+b,d=farDist(tx,tz);if(d>FAR)continue;
+        const tx=X+a,tz=Z+b,d=farDist(tx,tz);
+        if(d>FAR&&(!lead||d>FAR+FARN||d>FAR+margin&&Math.hypot(Math.max(0,tx*FARN-px,px-(tx+1)*FARN),Math.max(0,tz*FARN-pz,pz-(tz+1)*FARN))>FAR+margin))continue;
         const k=tx+','+tz;let q=FT.get(k);if(!q)FT.set(k,q={tx,tz,s:0,job:0});
         const e=QUAL[lv].fine,h=q.s&&q.s<=(NEWFAR?2:4)?40:0,h2=q.s&&q.s<=(NEWFAR?4:8)?60:0;q.want=NEWFAR?d<Math.max(150,RD*16)+h&&!isTouch?2:d<(620+h2)*e?4:d<(1500+(q.s&&q.s<=8?100:0))*e?8:16:d<(280+h)*e?4:d<(700+h2)*e?8:16;q.d=d;
+        if(d>FAR){
+          if(q.mesh)continue;
+          // Avoid rebuilding the same tile one instant later at the next step.
+          if(NEWFAR&&FAR<=1600*e)q.want=Math.min(8,q.want);
+        }
         if(!q.mesh&&!q.bad)all=Math.min(all,d);
         if(NEWFAR&&q.mesh){let v=d>RD*16;for(let i=0;i<64&&!v;i++)if(!FARMASK[(tx*8+(i&7)&127)+((tz*8+(i>>3)&127)<<7)])v=true;q.mesh.visible=v;const mat=q.mesh.geometry.spans?q.mesh.material[0]:q.mesh.material;if(mat===matSkin||mat===matSkinOut)tileMaterial(q.mesh,d>RD*16+40?matSkinOut:matSkin);} // quite hidden under the land that is drawn block by block
         if(!q.job&&!(q.bad>performance.now())&&(q.s!==q.want||(q.old&&performance.now()-q.at>8000)))farWant.push(q);
@@ -7907,6 +7985,7 @@ function spawnClear(x,y,z,radius=16){
 // Check each member after applying its offset. Direct spawns (breeding, summoning,
 // restoring a pet or handing it to another player) keep their exact positions.
 function spawnWild(kind,x,y,z,ex,young){
+  if(calm&&HOSTILE.has(kind))return null;
   return spawnClear(x,y,z)?spawnMob(kind,x,y,z,ex,young):null;
 }
 function spawnMob(kind,x,y,z,ex,young){
@@ -8653,7 +8732,7 @@ function trySpawn(){
     spawnWild('enderman',wx+0.5,g.y+1.02,wz+0.5);
     return;
   }
-  if(MOBS.filter(m=>m.hostile).length+ghostMobs().filter(g=>HOSTILE.has(g.kind)&&near(g.x,g.z,60)).length<9)spawnInCaves();
+  if(!calm&&MOBS.filter(m=>m.hostile).length+ghostMobs().filter(g=>HOSTILE.has(g.kind)&&near(g.x,g.z,60)).length<9)spawnInCaves();
   if(mobCrowd()>=(AMB.value<0.35?18:QUAL[lv].life))return;
   const g=groundY(wx,wz);
   if(!g||g.y>=WH-3)return;
@@ -8661,7 +8740,7 @@ function trySpawn(){
   if(!(g.b===GRASS||g.b===SNOW||g.b===DRYGRASS))return;
   const a1=getBlock(wx,g.y+1,wz),a2=getBlock(wx,g.y+2,wz);
   if((a1!==AIR&&!CROSS(a1))||(a2!==AIR&&!CROSS(a2)))return;
-  if(AMB.value<0.35){if(darkAt(wx,g.y+1,wz))spawnHostile(wx,g.y+1,wz);return;}
+  if(AMB.value<0.35){if(!calm&&darkAt(wx,g.y+1,wz))spawnHostile(wx,g.y+1,wz);return;}
   const r=Math.random(),bio=biomeAt(wx,wz),odd=Math.random();
   if(wildLand(wx,wz,g,bio,odd))return;
   if(odd>0.3&&jungle(wx,wz,bio)){
@@ -8681,7 +8760,8 @@ function seedMobs(){
 }
 let mobTick=0;
 // Peaceful, for everybody: no monsters, no raids, no hunger. What the world says comes as 'calm'.
-let calm=false;
+let calm=!!ISLE&&!ISLE.arena&&!window.BATTLE;
+if(calm)setCalm(true,false); // Start peaceful until a room sends its shared difficulty.
 function setCalm(v,tell){
   calm=v;$('calmBtn').querySelector('b').textContent=v?'OFF':'ON';
   if(tell){if(NET)NET.setMeta('calm',v?1:0);toast(v?'Peaceful for everybody: no monsters':'Normal: the monsters are back');}
@@ -11773,7 +11853,8 @@ function doPlace(first=true){
   if(isSkull(b))tryWither(nx,ny,nz);
 }
 
-let mineHeld=false,placeHeld=false,tB=0,tP=0,tapMine=false,tapPlace=false;
+let mineHeld=false,placeHeld=false,tP=0,tapMine=false,tapPlace=false;
+let nextCreativeBreak=0; // milliseconds, shared across targets while held
 let spyT=0;const spyEl=document.createElement('div');spyEl.style.cssText='position:absolute;inset:0;pointer-events:none;opacity:0;background:radial-gradient(circle at 50% 50%,transparent 0,transparent 41vh,#000 42vh)';$('wtint').after(spyEl);
 const needleEl=document.createElement('div');needleEl.style.cssText='position:absolute;left:50%;top:64px;transform:translateX(-50%);display:none;align-items:center;gap:9px;pointer-events:none;background:rgba(16,18,24,.6);border:1px solid #3a3f4a;padding:3px 12px 3px 8px;color:#e8eaf0;font-size:13px;font-weight:bold;text-shadow:1px 1px 0 #000';
 needleEl.innerHTML='<span style="display:inline-block;font-size:20px;line-height:22px;color:#ff5a4a">'+PX.of('tri')+'</span><b></b>';spyEl.after(needleEl);
@@ -11954,11 +12035,11 @@ function updateActions(dt){
   }
   const h=a.hit;
   if(!h){resetMining();if(tap)swing();return;}
+  if(!survival&&!tap&&performance.now()<nextCreativeBreak)return;
   const it=heldT(),k=h.x+','+h.y+','+h.z+','+it;
   if(k!==mineKey){mineKey=k;mineProg=0;mineTickT=0;if(h.b===NOTE)playNote(h.x,h.y,h.z);}
   let hd=hardness(h.b,h.y,it,heldE())/(1+0.3*fxL(11));
-  if(!survival&&isFinite(hd))hd=Math.min(hd,tap?0.001:0.05);
-  else if(inWater&&eyeFluid())hd*=3;
+  if(survival&&inWater&&eyeFluid())hd*=3;
   if(tired)hd*=5;
   if(!isFinite(hd)){
     crackMesh.visible=false;
@@ -11966,10 +12047,12 @@ function updateActions(dt){
     if(mineTickT<=0){mineTickT=0.28;SND.tone({f:70,dur:0.1,vol:0.14,slide:0.7});swing();}
     return;
   }
-  mineProg+=dt/hd;
+  mineProg=survival?mineProg+dt/hd:1;
   mineTickT-=dt;
   if(mineTickT<=0){mineTickT=0.22;blockSound(h.b,'hit');swing();}
   if(mineProg>=1){
+    // Creative breaks on press, then at most once per six game ticks. Never catch up after a stall.
+    if(!survival)nextCreativeBreak=performance.now()+300;
     breakBlock(h);
     resetMining();
   }else{
@@ -12009,7 +12092,6 @@ function growTree(x,y,z,s){
   TREES.each(T,(a,b,c,t,how)=>{const o=getBlock(X+a,y+b,Z+c);if(b<0?how===2&&(o===AIR||o===TALLGRASS):room(o)&&!(isLeafB(o)&&how!==1))quietSet(X+a,y+b,Z+c,t);});
   SND.noise({f:2000,q:0.6,dur:0.2,vol:0.15});return true;
 }
-const SOIL=t=>t===GRASS||t===DIRT||t===DRYGRASS||t===FARM||t===FARMW;
 function bearFruit(x,y,z,f,r){ // a full grown stem puts one melon or pumpkin beside itself
   if(HD.some(([a,b])=>getBlock(x+a,y,z+b)===f))return;
   const d=HD[Math.floor(r*4)&3],a=x+d[0],c=z+d[1];if(getBlock(a,y,c)===AIR&&SOIL(getBlock(a,y-1,c)))quietSet(a,y,c,f);
@@ -13999,7 +14081,7 @@ window.addEventListener('keydown',e=>{
 window.addEventListener('keyup',e=>{const a=e.isTrusted&&HELD.get(e.code);if(!a)return;HELD.delete(e.code);if(a!==e.code)Object.defineProperty(e,'code',{value:a});},true);
 function mouseDown(b){ // a mouse button in the game
   const a=actOf('M'+b);HELD.set('M'+b,a);
-  if(a==='M0'){mineHeld=tapMine=true;tB=0;}else if(a==='M2'){placeHeld=tapPlace=true;tP=0;}else if(a==='M1')pickBlock();
+  if(a==='M0')mineHeld=tapMine=true;else if(a==='M2'){placeHeld=tapPlace=true;tP=0;}else if(a==='M1')pickBlock();
   else if(USUAL.includes(a))window.dispatchEvent(new KeyboardEvent('keydown',{code:a}));
 }
 function mouseUp(b){
@@ -14081,7 +14163,7 @@ window.addEventListener('keydown',e=>{
   if(!(e.repeat&&(riding||pass)&&e.code.startsWith('Shift')))keys[e.code]=true; // Shift held down while getting in does not get out again
   if(e.code==='Space'&&!e.repeat)tapSpace=true;
   if(playing&&!e.repeat){ // for trackpads: everything can be done from the keyboard
-    if(e.code==='KeyQ'){mineHeld=tapMine=true;tB=0;}
+    if(e.code==='KeyQ')mineHeld=tapMine=true;
     if(e.code==='KeyR'){placeHeld=tapPlace=true;tP=0;}
   }
   if(e.code==='KeyW'&&!e.repeat&&playing){
@@ -14184,7 +14266,7 @@ if(isTouch){
     l.t=setTimeout(()=>{
       if(look!==l||l.moved||!playing||mapOpen)return;buzz(12);
       if(holds()){l.use=placeHeld=tapPlace=true;tP=0;}
-      else if(!modHook('panel')){l.dig=mineHeld=true;tapMine=true;tB=0;fingerAt=[l.x,l.y];}
+      else if(!modHook('panel')){l.dig=mineHeld=true;tapMine=true;fingerAt=[l.x,l.y];}
     },330);
   });
   on(canvas,'touchmove',e=>{
@@ -14236,7 +14318,7 @@ if(isTouch){
   bind('bGuard',()=>{downAt=performance.now();latched=!!keys.KeyC;keys[P.fly?'ShiftLeft':'KeyC']=true;},()=>{
     delete keys.ShiftLeft;if(!keys.KeyC||latched||performance.now()-downAt>250||P.fly||P.swim||mount||pass)delete keys.KeyC;
   },true);
-  bind('bMine',()=>{if(invOpen)return;mineHeld=tapMine=true;tB=0;},()=>{mineHeld=false;},true);
+  bind('bMine',()=>{if(invOpen)return;mineHeld=tapMine=true;},()=>{mineHeld=false;},true);
   bind('bPlace',()=>{if(invOpen)return;placeHeld=tapPlace=true;tP=0;},()=>{placeHeld=false;},true);
   const click=(id,f)=>bind(id,()=>{},no=>{if(!no)f();});
   bind('bRun',()=>{if(!playing)return;runOn=!joyRun&&!runOn;joyRun=sprintLatch=runOn&&joyY<0;},()=>{});
