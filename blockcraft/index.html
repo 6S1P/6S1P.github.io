@@ -614,11 +614,282 @@ kbd .px{max-width:1.1em}.touchy #settings .panel{max-height:calc(100vh - 14px);o
 </div>
 
 <script>PX.fill(document);</script>
+<style>#acct,.acOwner{--ink:#ecf7f5;--mint:#9aeb97;--edge:#3b5865;--soft:#b4cad4;color:var(--ink);background:#081721 radial-gradient(ellipse at 35% 25%,#204551,transparent 70%);font:16px/1.4 system-ui,sans-serif}
+#acct{position:fixed;inset:0 var(--kr,0px) var(--kb,0px) 0;display:grid;place-items:safe center;z-index:1000;overflow:auto;touch-action:pan-y;padding:10px max(12px,var(--sl)) 10px max(12px,var(--sr))}
+#acct:focus-within{scroll-padding:12px}
+#acct *, .acOwner *{box-sizing:border-box;touch-action:manipulation}
+#acct [hidden],.acOwner [hidden]{display:none!important}
+.acBox{width:min(730px,100%);display:grid;grid-template-columns:42% 58%;box-shadow:0 0 0 3px #071216,0 8px #06121b,0 18px 40px #020a114d;background:#142632;border:2px solid #456170}
+.acBox aside{display:flex;flex-direction:column;justify-content:center;background:#28718b linear-gradient(#286785,#7ecfce 74%,#09637e 75%);position:relative;overflow:hidden}
+.acBrand{font:1000 clamp(18px,3.4vw,31px)/1.1 'Courier New',monospace;letter-spacing:2px;text-shadow:0 3px #163c52;text-align:center;color:white;padding:20px 0 6px}
+.acBox svg{width:100%;display:block;flex:1;min-height:0}
+.acPlace{font:bold 15px monospace;background:#103b4f;display:flex;align-items:center;justify-content:space-between;padding:13px 16px}
+.acPlace a{color:white;text-underline-offset:3px;padding:4px 0}
+.acPlace span{color:#b3fa9d}
+.acPlace span:before{content:'';display:inline-block;width:8px;height:8px;background:#99e982;margin-right:7px}
+.acForm{display:grid;align-content:center;gap:14px;padding:30px;min-width:0}
+#acct h1,.acOwner h1{font:800 26px/1.15 system-ui;color:var(--ink);text-shadow:none;letter-spacing:-.6px;margin:0;overflow-wrap:anywhere}
+#acct p,.acOwner p{color:var(--soft);font-size:15px;margin:0;overflow-wrap:anywhere}
+.acPins{display:flex;gap:10px}
+.acForm label,.acOwner label{display:grid;gap:6px;font-size:14px;font-weight:650;color:#d2e6ec;flex:1;min-width:0}
+.acForm input,.acOwner input,.acOwner select{display:block;min-width:0;width:100%;height:46px;background:#081720;color:#fff;border:2px solid var(--edge);padding:0 12px;font:600 17px system-ui;user-select:text;-webkit-user-select:text;border-radius:4px}
+.acPins input{letter-spacing:6px;text-align:center}
+.acForm button,.acOwner button,#accountExit{min-height:44px;cursor:pointer;color:#def1f6;font:700 15px/1.2 system-ui;background:#233e4c;border:1px solid #496877;box-shadow:0 3px #0a151f;border-radius:4px;padding:10px 12px}
+.acForm button.acPrimary,.acOwner .acPrimary{background:var(--mint);color:#0b3125;border-color:#bcf9b6;box-shadow:0 4px #459071}
+.acForm button:disabled{opacity:.65}
+#acct :focus-visible,.acOwner :focus-visible{outline:3px solid #ffd387;outline-offset:2px}
+#acct #acError,.acOwner .error{color:#ffd08d;font-weight:600}
+#accountExit{margin:9px auto 1px;display:block;width:100%}
+#acctStatus{z-index:1200;background:#172937;color:#ffd082;padding:10px;position:fixed;top:6px;right:8px;max-width:60vw;font:bold 14px system-ui}
+@media(max-height:450px){.acForm{padding:14px 19px;gap:9px}#acct h1{font-size:22px}#acct p{font-size:14px}.acBox svg{max-height:155px}.acBox{width:min(660px,100%)}}
+@media(max-width:575px){.acBox{display:block}.acBox aside{display:none}.acForm{padding:18px 16px}}
+.acOwner{margin:0;min-height:100vh;padding:clamp(16px,4vw,52px)}
+.acOwner main{max-width:940px;margin:auto}
+.acOwner header{display:flex;align-items:center;justify-content:space-between;gap:14px;margin:14px 0 26px}
+.acOwner small{font:bold 13px monospace;color:var(--mint);letter-spacing:2px}
+.acOwner section{background:#142632;border:1px solid var(--edge);border-radius:8px;padding:18px;margin-top:16px;overflow:auto}
+.acOwner h2{font-size:19px;margin:0 0 10px}
+.acOwner table{width:100%;border-collapse:collapse;text-align:left;font-size:14px}
+.acOwner td,.acOwner th{border-bottom:1px solid #344d5c;padding:10px 8px 10px 0}
+.acOwner th,.acOwner code{color:var(--soft)}
+.acOwner form{display:flex;flex-wrap:wrap;gap:12px;align-items:end;margin:15px 0}
+.acOwner label{min-width:142px}
+.acOwner button:hover,.acForm button:hover{filter:brightness(1.08)}
+.acOwner #list{max-height:51vh;min-height:136px}
+</style>
+<script>window.prepareIslandAccount=room=>{
+const endpoint='https://blockcraft-island-login.pages.dev';
+// Included only in stamped Island builds. PINs are never stored on the device.
+const $=id=>document.getElementById(id);
+const local=k=>{try{return localStorage.getItem(k);}catch{return null;}};
+const remember=(k,v)=>{try{if(v===null)localStorage.removeItem(k);else localStorage.setItem(k,v);}catch{}};
+const sessionKey='blockcraft.island.session.v1';
+let token=local(sessionKey)||'';
+function forget(t){
+  if(local(sessionKey)===t)remember(sessionKey,null);
+  if(token===t)token='';
+}
+async function api(op,data={},keepalive=false,retry=1){
+  const read=op==='me'||op==='check';
+  const ctrl=new AbortController(),timeout=setTimeout(()=>ctrl.abort(),read?9000:op==='enter'||op==='logout'?30000:18000);
+  const t=token;
+  try{
+    const res=await fetch(endpoint+'/api/'+op,{method:'POST',body:JSON.stringify({...data,room,token:t}),
+      signal:ctrl.signal,cache:'no-store',credentials:'omit',referrerPolicy:'no-referrer',keepalive});
+    const out=await res.json();
+    if(!res.ok){
+      if(res.status===401&&t)forget(t);
+      throw Object.assign(new Error(out.error),{status:res.status});
+    }
+    if(out.token){token=out.token;remember(sessionKey,token);}
+    if(op==='logout'||data.signOut)forget(t);
+    if(op==='me'&&!out.user)forget(t);
+    return out;
+  }catch(e){
+    if(read&&retry&&(!e.status||e.status>=500))return api(op,data,keepalive,retry-1);
+    if(e.status)throw e;
+    throw Error('Could not reach the Island. Check your connection and try again.');
+  }finally{clearTimeout(timeout);}
+}
+function session(account){
+  const {lease,ticket,name,id,values,fields}=account;
+  const backup='blockcraft.pending.'+room+'.'+id;
+  let seq=0,rev=0,ack=0,ended=false,flushing=false,timer,ws,retry,backoff=2000,last=Date.now(),uploaded=0,sending=false;
+  const banner=document.createElement('div');
+  banner.id='acctStatus';banner.hidden=true;document.body.append(banner);
+  const notify=s=>{banner.textContent=s;banner.hidden=!s;};
+  const store={
+    getItem(k){return k==='blockcraft.name'?name:fields.includes(k)?values[k]??null:localStorage.getItem(k);},
+    setItem(k,v){
+      if(k==='blockcraft.name')return;
+      if(!fields.includes(k))return localStorage.setItem(k,v);
+      if(values[k]!==String(v)){values[k]=String(v);rev++;}
+    },
+    removeItem(k){if(fields.includes(k)){if(k in values){delete values[k];rev++;}}else localStorage.removeItem(k);}
+  };
+  const close=()=>{
+    ended=true;clearInterval(timer);clearTimeout(retry);ws?.close();
+    try{sessionStorage.removeItem('blockcraft.op.'+id);}catch{}
+  };
+  const finish=msg=>{
+    if(ended)return;
+    close();
+    if(msg)try{sessionStorage.setItem('bc.message',msg);}catch{}
+    if(window.BATTLE)location.replace('./?room='+encodeURIComponent(room));else location.reload();
+  };
+  const current={id,name,store,
+    checkpoint(){if(!flushing&&!ended)void sync();},
+    async logout(){
+      if(ended||flushing)return;
+      flushing=true;
+      try{current.capture?.();if(await sync('leave',false,false,true))finish();}
+      catch{notify('Sign out failed. Try again.');}
+      finally{flushing=false;}
+    },
+    async travel(url){
+      if(ended||flushing)return;
+      flushing=true;
+      try{
+        current.capture?.();
+        if(await sync('leave')){
+          close();try{sessionStorage.setItem('bc.travel',id);}catch{}
+          location.replace(url);
+        }
+      }finally{flushing=false;}
+    }
+  };
+  async function sync(op='save',flush=false,closing=false,signOut=false,poll=false){
+    if(ended)return false;
+    const n=++seq,v=rev,dirty=(!poll||Date.now()-uploaded>=14000)&&v!==ack&&!!values[fields[0]]&&!window.BATTLE;
+    if(dirty)remember(backup,JSON.stringify({ticket,seq:n,values}));
+    sending=true;
+    try{
+      const result=await api(op,{lease,seq:n,flush,signOut,values:dirty?values:undefined},closing);
+      if(dirty){ack=Math.max(ack,v);uploaded=Date.now();}
+      last=Date.now();
+      if(rev===ack&&local(backup)?.includes(ticket))remember(backup,null);
+      if(result.requestFlush&&!flushing&&!closing&&!flush){await flushNow();return true;}
+      if(result.ending&&!flush&&!closing&&op==='save')finish('Your play session ended.');
+      notify('');return true;
+    }catch(e){
+      if(ended||n<seq)return false;
+      if(e.status===401||e.status===409)finish('Your play session ended.');
+      else notify(e.status===413?'Save too large. Previous progress kept.':'Save pending. Reconnect before closing the game.');
+      return false;
+    }finally{if(n===seq)sending=false;}
+  }
+  async function flushNow(){
+    flushing=true;notify('Saving progress…');
+    try{current.capture?.();await sync('save',true);}finally{flushing=false;}
+  }
+  function connect(){
+    if(ended)return;
+    try{ws=new WebSocket(endpoint.replace(/^http/,'ws')+'/api/stream?ticket='+ticket);}catch{return;}
+    ws.onopen=()=>{backoff=2000;};
+    ws.onmessage=async e=>{
+      const m=JSON.parse(e.data);
+      if(m.end==='Left'&&flushing)return;
+      if(m.end){finish(m.end);return;}
+      if(m.flush&&!flushing)await flushNow();
+    };
+    ws.onclose=()=>{if(!ended){retry=setTimeout(connect,backoff);backoff=Math.min(60000,backoff*2);}};
+  }
+  connect();
+  // The game records the latest profile every five seconds. Upload only changes.
+  // Some mobile networks leave a silent WebSocket open. HTTP can also request a final save.
+  timer=setInterval(()=>{if(!flushing&&!sending&&Date.now()-last>=4000)void sync('save',false,false,false,true);},5000);
+  window.addEventListener('pagehide',()=>{
+    if(ended)return;
+    if(!flushing){current.capture?.();void sync('leave',false,true);}
+    close();
+  });
+  window.addEventListener('pageshow',e=>{if(e.persisted)location.reload();});
+  window.addEventListener('online',()=>current.checkpoint());
+  return current;
+}
+
+return new Promise(resolve=>{
+  const root=document.createElement('main');root.id='acct';
+  root.innerHTML=`<section class="acBox"><aside>
+    <div class="acBrand">BLOCKCRAFT</div>
+    <svg viewBox="0 0 184 116" aria-hidden="true" shape-rendering="crispEdges">
+      <path fill="#f9da83" d="M124 14h20v5h5v20h-5v5h-20v-5h-5V19h5z"/>
+      <path fill="#b0ece5" d="M4 33h13v-6h31v6h14v6H4zM86 5h25v5h8v4H78V9h8z"/>
+      <path fill="#468a96" d="M0 86h20V72h10v-7h20v8h15v10h70V73h13V62h19V48h17v68H0z"/>
+      <path fill="#09637e" d="M0 88h184v28H0z"/><path fill="#4dbbca" d="M4 94h40v3H4zm121 1h50v3h-50zm-79 10h28v2H46zm56 3h55v2h-55z"/>
+      <path fill="#855744" d="M32 81h19V70h29v-9h28v11h14v8h19v9h-9v6H42v-6H32z"/>
+      <path fill="#a3d86c" d="M32 79h19V68h29v-9h28v11h14v8h19v6h-26v-8h-13V65H84v9H57v11H32z"/>
+      <path fill="#553e39" d="M66 31h6v37h-6zM102 47h6v23h-6z"/>
+      <path fill="#225e44" d="M44 27h10V17h27v11h9v20H44zm43 12h11v-9h19v10h6v13H87z"/>
+      <path fill="#5fa853" d="M44 27h10V17h27v11H65v8H44zm43 12h11v-9h19v10H98v5H87z"/>
+    </svg><div class="acPlace"><a href="./legacy/" target="_top">Old world</a> <span>Island</span></div>
+    </aside><form class="acForm" autocomplete="off">
+    <h1 id="acTitle">Your player</h1><p id="acInfo">Connecting…</p>
+    <label id="acNameRow">Player name<input id="acName" maxlength="16" spellcheck="false" autocapitalize="words" autocomplete="username"></label>
+    <div class="acPins" hidden>
+      <label>4-digit PIN<input id="acPin" inputmode="numeric" type="password" autocomplete="off" maxlength="4" pattern="[0-9]{4}" placeholder="••••"></label>
+      <label id="acAgainRow">Confirm PIN<input id="acAgain" inputmode="numeric" type="password" autocomplete="off" maxlength="4" pattern="[0-9]{4}" placeholder="••••"></label>
+    </div>
+    <p id="acError" role="alert" hidden></p>
+    <button id="acGo" class="acPrimary" disabled>Continue</button>
+    <button id="acBack" type="button" hidden>Back</button>
+    </form></section>`;
+  $('overlay').inert=true;
+  document.body.append(root);
+  root.addEventListener('focusin',e=>{
+    if(e.target.tagName==='INPUT')setTimeout(()=>e.target.scrollIntoView({block:'nearest'}),320);
+  });
+  const form=root.querySelector('form'),go=$('acGo'),back=$('acBack'),input=$('acName'),pin=$('acPin'),again=$('acAgain'),err=$('acError');
+  let stage,user,take,working=false;
+  const message=s=>{err.textContent=s;err.hidden=!s;};
+  const show=(step,title,info,action,alt='')=>{
+    stage=step;$('acTitle').textContent=title;$('acInfo').textContent=info;
+    $('acNameRow').hidden=step!=='name';
+    root.querySelector('.acPins').hidden=!['login','register'].includes(step);
+    $('acAgainRow').hidden=step!=='register';
+    pin.value=again.value='';go.textContent=action;go.disabled=false;
+    back.hidden=!alt;back.textContent=alt;message('');
+  };
+  const identify=()=>show('name','Who’s playing?','Use a nickname. Game owners can see when you join and leave.','Continue');
+  const welcome=()=>show('ready','Hi, '+user.name,'You’re signed in on this browser.','Play','Switch player');
+  async function init(){
+    user=token?(await api('me')).user:null;
+    let travel;try{travel=sessionStorage.getItem('bc.travel');sessionStorage.removeItem('bc.travel');}catch{}
+    if(window.BATTLE&&user?.id!==window.BATTLE.id){location.replace('./?room='+encodeURIComponent(room));return;}
+    if(user&&(travel===user.id||window.BATTLE)){await play();return;}
+    input.value='';
+    user?welcome():identify();
+    try{message(sessionStorage.getItem('bc.message'));sessionStorage.removeItem('bc.message');}catch{}
+  }
+  async function play(){
+    const backup='blockcraft.pending.'+room+'.'+user.id;
+    let pending;try{pending=JSON.parse(local(backup));}catch{}
+    const data=await api('enter',{id:user.id,take,pending});
+    if(data.conflict){take=data.conflict;show('move','Already playing','Continue as '+user.name+' here? The other browser will leave. If it’s offline, you’ll resume from the last saved progress.','Continue here','Cancel');return;}
+    remember(backup,null);
+    window.islandAccount=session(data);
+    $('nameIn').value=data.name;$('nameIn').readOnly=true;
+    root.remove();$('overlay').inert=false;resolve();
+  }
+  async function action(cancel){
+    if(working)return;working=true;go.disabled=back.disabled=true;message('');
+    try{
+      if(cancel){
+        take=null;
+        if(stage==='ready'){await api('logout',{id:user.id});user=null;input.value='';}
+        user?welcome():identify();return;
+      }
+      if(stage==='name'){
+        const {exists}=await api('check',{name:input.value});
+        show(exists?'login':'register',exists?'Welcome back':'Create a player',
+          input.value.trim()+(exists?' · Forgot your PIN? Ask the game owner.':' · Choose four digits. New accounts start fresh. Use a game-only PIN.'),
+          exists?'Sign in & play':'Create & play','Change name');
+        return;
+      }
+      if(stage==='retry')return await init();
+      if(stage==='register'||stage==='login'){
+        if(!/^\d{4}$/.test(pin.value))throw Error('Enter four digits.');
+        if(stage==='register'&&again.value!==pin.value)throw Error('PINs do not match.');
+        const data=await api(stage,{name:input.value,pin:pin.value,confirm:again.value});
+        user=data.user;welcome();
+      }
+      await play();
+    }catch(e){
+      if(user&&e.status===401){user=take=null;identify();}
+      message(e.message||'Check the connection.');pin.value=again.value='';
+    }
+    finally{working=false;go.disabled=back.disabled=false;}
+  }
+  form.onsubmit=e=>{e.preventDefault();action(false);};back.onclick=()=>action(true);
+  init().catch(()=>show('retry','Connection lost','Check your connection to the Island.','Try again'));
+});
+
+};</script>
 <script>
 // Loads the game. github.io is very slow on some networks, so the same files are also fetched from faster mirrors.
 // tools/stamp.mjs fills in COMMIT and HASH when publishing; a file whose hash differs is refused, wherever it came from.
-const COMMIT='d80fa555643759dd6b8b76bbcd171a79ad03f9ff',HASH={"three.min.js":"sha384-CI3ELBVUz9XQO+97x6nwMDPosPR5XvsxW2ua7N1Xeygeh1IxtgqtCkGfQY9WWdHu","net.js":"sha384-JpmG1KNN7hR6NQY7MZg5UkzysMfvlVF3i88qlmJEZEl46oJkvaS/DFm3Rj/jvCrF","submarine.js":"sha384-ivyFylU9i8DnlM1bQPNllNJ8DSI0dJosat7zReHyGXOQx5eD8ZRY+DpYPGR3kxfG","furniture.js":"sha384-AO6ZZciU3MhQTG5VJ1Gu3iaa/vclK6GlcBlbFcVTuP19O6r7b6bGozAtmC7gjl/8","rides.js":"sha384-Q0xSMRkQx5kgS5DPzPl85wfIa9/qv97mH31nNlh5wBdnbY2q23gOte7CORVQ2rc0","trees.js":"sha384-IFUQOs+vvFPiH+9D/P0aoVZOo8mgWBGRfMSOu7lKN/S2R9YQWBQoEit9aD99Wgfl","island.js":"sha384-3N8y/j9e0eN3uBSzpcG9TIC5dvQNmwC/t2AVArrX83N61L186gfU7ACnf8tOMIIS","island.txt":"sha384-NY8iXQN4wDfCWkHU6oCOpt7Som6DXMQWN5aVf+T8QcWBpUH/49TCCqjuQ2ssJwXJ","island-harbour.js":"sha384-oJeY+NwX3+k1mtudAP8etgtM7hglJgC140giYY2a8ELos+OeJzgHqoxrIKNUfhTY","battle.js":"sha384-VFfWAXYn6/9w+D1Yo6+dwdXe9s0kXLBZO1gqMPxFVwFQwVy/CKESMzpGXs2Tj3pO","game.js":"sha384-UneLIROGgWO9ofVi5kQbon3WBx13rpOalqCroJ+GkYw7RwqZwVtwnumu3Pprw1ge","secp256k1.js":"sha384-tvICOhOIwMzsjBtbBp9oQkfROFau+vOfOHddfDpm2+45gbv696xEnfdsNhnFGjoD"},BUILT=1798202053475;
-const SIZE={"three.min.js":603445,"net.js":44126,"submarine.js":190125,"furniture.js":6670,"rides.js":11585,"trees.js":24529,"island.js":19584,"island.txt":960716,"island-harbour.js":19686,"battle.js":8675,"game.js":1266004,"secp256k1.js":61858}; // bytes of every file, for the percentage
+const COMMIT='3f06e1813f67583d77826103a72d82776047aba8',HASH={"three.min.js":"sha384-CI3ELBVUz9XQO+97x6nwMDPosPR5XvsxW2ua7N1Xeygeh1IxtgqtCkGfQY9WWdHu","net.js":"sha384-JpmG1KNN7hR6NQY7MZg5UkzysMfvlVF3i88qlmJEZEl46oJkvaS/DFm3Rj/jvCrF","submarine.js":"sha384-l88A9Ip1xESAa15W0GnKxeDWfEHYC4ajhrbUidjImy+6/mvG82oCyQRoafKRBbGO","furniture.js":"sha384-AO6ZZciU3MhQTG5VJ1Gu3iaa/vclK6GlcBlbFcVTuP19O6r7b6bGozAtmC7gjl/8","rides.js":"sha384-Q0xSMRkQx5kgS5DPzPl85wfIa9/qv97mH31nNlh5wBdnbY2q23gOte7CORVQ2rc0","trees.js":"sha384-IFUQOs+vvFPiH+9D/P0aoVZOo8mgWBGRfMSOu7lKN/S2R9YQWBQoEit9aD99Wgfl","island.js":"sha384-3N8y/j9e0eN3uBSzpcG9TIC5dvQNmwC/t2AVArrX83N61L186gfU7ACnf8tOMIIS","island.txt":"sha384-NY8iXQN4wDfCWkHU6oCOpt7Som6DXMQWN5aVf+T8QcWBpUH/49TCCqjuQ2ssJwXJ","island-harbour.js":"sha384-a+BwKJPxEL1gjyVKo9klxivst63gVBNofvcaFrgFn8DwLvHYnk0TjS/CL9fxIn6M","battle.js":"sha384-VFfWAXYn6/9w+D1Yo6+dwdXe9s0kXLBZO1gqMPxFVwFQwVy/CKESMzpGXs2Tj3pO","game.js":"sha384-cXSueAchVhfPs8Xyo6n7xdoVPbuDQp+I6+ThXaqrh8d9GRHV6qXnUKZSeS5pZgyd","secp256k1.js":"sha384-tvICOhOIwMzsjBtbBp9oQkfROFau+vOfOHddfDpm2+45gbv696xEnfdsNhnFGjoD"},BUILT=1798203413372;
+const SIZE={"three.min.js":603445,"net.js":44126,"submarine.js":190342,"furniture.js":6670,"rides.js":11585,"trees.js":24529,"island.js":19584,"island.txt":960716,"island-harbour.js":19703,"battle.js":8675,"game.js":1266791,"secp256k1.js":61858}; // bytes of every file, for the percentage
 (async()=>{
   const room=(new URLSearchParams(location.search).get('room')||'').toLowerCase();
   const isle=!room||/^(t-)?island/.test(room);
@@ -648,7 +919,7 @@ const SIZE={"three.min.js":603445,"net.js":44126,"submarine.js":190125,"furnitur
   let box=null;try{if(COMMIT)box=await Promise.race([caches.open('blockcraft'),new Promise(k=>setTimeout(k,3000,null))]);}catch(e){}
   const nameOf=(f,h)=>HOME+f+'?h='+encodeURIComponent(h);
   const say=t=>{const p=document.getElementById('playTxt');p.textContent=t;p.classList.add('wait');};
-  try{document.getElementById('nameIn').value=localStorage.getItem('blockcraft.name')||'';}catch(e){}
+  if(!window.prepareIslandAccount||room.startsWith('t-'))try{document.getElementById('nameIn').value=localStorage.getItem('blockcraft.name')||'';}catch(e){}
   const NPM={'three.min.js':['https://cdn.jsdelivr.net/npm/three@0.128.0/build/three.min.js','https://registry.npmmirror.com/three/0.128.0/files/build/three.min.js']};
   const urls=(f,c)=>[...(c?[...(NPM[f]||[]),...['cdn','gcore','testingcf'].map(q=>'https://'+q+'.jsdelivr.net/gh/6S1P/6S1P.github.io@'+c+'/blockcraft/'+f),
     'https://raw.githubusercontent.com/6S1P/6S1P.github.io/'+c+'/blockcraft/'+f]:[]),HOME+f];
@@ -702,7 +973,7 @@ const SIZE={"three.min.js":603445,"net.js":44126,"submarine.js":190125,"furnitur
   };
   if(isle){
     const note=document.createElement('div');note.style.cssText='color:#ffcf78;font:bold 14px monospace;margin:6px 0';
-    note.textContent='ISLAND ALPHA  /  Separate save';
+    note.textContent=window.prepareIslandAccount&&!room.startsWith('t-')?'ISLAND ALPHA':'ISLAND ALPHA  /  Separate save';
     if(COMMIT&&!room){
       const old=document.createElement('a');old.href='./legacy/';old.target='_top';old.textContent='Old world';
       old.style.cssText='display:inline-block;color:#fff;padding:9px 12px;text-decoration:underline;pointer-events:auto';
@@ -715,6 +986,11 @@ const SIZE={"three.min.js":603445,"net.js":44126,"submarine.js":190125,"furnitur
       if(b&&b.room===room&&/^(t-)?island[a-z0-9-]*$/.test(b.home)&&b.until>Date.now())window.BATTLE=b;
     }catch{}
     if(!window.BATTLE){say('Enter Sub Battle through the harbour captain.');return;}
+  }
+  if(window.prepareIslandAccount&&(isle||window.BATTLE)&&!room.startsWith('t-')){
+    const key=(window.BATTLE?.home||room||'island').replace(/[^a-z0-9-]/g,'').slice(0,32);
+    await window.prepareIslandAccount(key);
+    if(!window.islandAccount)return;
   }
   let done=0;const files=['three.min.js','net.js','submarine.js','furniture.js','rides.js','trees.js','game.js'];if(isle)files.splice(6,0,'island.txt','island.js','island-harbour.js');if(window.BATTLE)files.splice(6,0,'battle.js');
   const got={},all=files.reduce((n,f)=>n+(SIZE[f]||0),0),tell=()=>{if(done<files.length)say('downloading '+done+'/'+files.length+(all?', '+Math.min(99,Math.floor(100*files.reduce((n,f)=>n+Math.min(got[f]||0,SIZE[f]),0)/all))+'%':''));};
