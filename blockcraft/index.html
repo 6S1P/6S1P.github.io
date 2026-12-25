@@ -146,7 +146,8 @@ kbd{background:#31353d;border:1px solid #14161a;border-bottom:3px solid #101216;
 .icell.hov{background:#dcdcdc}
 .slot.hov{border-color:#cfd3da}
 #hint{position:absolute;top:38%;left:50%;transform:translateX(-50%);color:#fff;font-size:13px;font-weight:bold;text-shadow:2px 2px 0 #000;display:none;animation:pulse 1.3s infinite}
-#inv{position:absolute;inset:0;display:none;align-items:center;justify-content:center;pointer-events:none;background:rgba(0,0,0,.54);
+#inv{position:absolute;inset:0;display:none;align-items:center;justify-content:center;pointer-events:none;background:rgba(0,0,0,.54)}
+#inv,#lookP{
   --face:#c6c6c6;--raised:inset 3px 3px #fff,inset -3px -3px #656565;
   font:16px Blockcraft,monospace;font-synthesis:none;color:#353535}
 .ipanel{background:var(--face);border:3px solid #101010;box-shadow:var(--raised);padding:16px 18px 18px;pointer-events:auto;max-width:min(92vw,560px)}
@@ -365,17 +366,56 @@ kbd .px{max-width:1.1em}.touchy #settings .panel{max-height:calc(100vh - 14px);o
 #setBtn,#setBtn2,#musBtn{margin:2px 0 0;padding:6px 14px;background:#31353d;border:1px solid #14161a;border-bottom:3px solid #101216;border-radius:4px;color:#cfd3da;font-size:13px;cursor:pointer;display:inline-block}
 #musBtn b{color:#7ec850}#setBtn:hover,#setBtn2:hover,#musBtn:hover{background:#3c414b}
 #overlay .panel{max-height:98vh;overflow-y:auto}.panel{scrollbar-width:thin;scrollbar-color:#565b66 #14161c}
-@media(max-height:680px){#overlay .panel{padding:12px 24px;margin:6px}#helpP .ctl{font-size:11.5px;gap:3px 12px;margin:6px 0 8px}#helpP kbd{font-size:10.5px;padding:0 6px;border-bottom-width:2px}#overlay h1{font-size:24px}#nameRow{margin:8px 0 10px}#overlay .play{margin-bottom:10px}#lookP .panel{padding:10px 20px}.lrow{margin:6px 0}#lookCv{height:260px}}
-@media(max-width:560px){.lcols{flex-direction:column}#lookCv{height:200px;width:120px}}
-#lookP{position:absolute;inset:0;display:none;align-items:center;justify-content:center;pointer-events:auto;background:rgba(8,10,16,.82);backdrop-filter:blur(3px);z-index:30}
-#lookP .panel{max-width:620px;max-height:96vh;overflow-y:auto;padding:18px 26px}
-.lcols{display:flex;gap:22px;align-items:center;margin:8px 0 14px}
-#lookCv{width:180px;height:300px;background:#2a2f3a;border:2px solid #000;cursor:grab;touch-action:none}
-.lrow{display:grid;grid-template-columns:70px 1fr;gap:10px;align-items:center;margin:9px 0;font-size:12px;text-align:left}
-.lch{display:flex;flex-wrap:wrap;gap:5px}
-.lch button{font-family:inherit;border:2px solid #000;cursor:pointer;height:26px}
-.lch .sw{width:26px}.lch .tx{background:#31353d;color:#cfd3da;font-size:12px;padding:0 8px}
-.lch .on{border-color:#fff;box-shadow:0 0 0 2px #7ec850}
+@media(max-height:680px){#overlay .panel{padding:12px 24px;margin:6px}#helpP .ctl{font-size:11.5px;gap:3px 12px;margin:6px 0 8px}#helpP kbd{font-size:10.5px;padding:0 6px;border-bottom-width:2px}#overlay h1{font-size:24px}#nameRow{margin:8px 0 10px}#overlay .play{margin-bottom:10px}}
+/* Your Look shares the inventory's lettering, raised frame and recessed slots. */
+#lookP{position:absolute;inset:var(--st) var(--sr) var(--sb) var(--sl);display:none;align-items:center;justify-content:center;pointer-events:auto;z-index:30;
+  background:rgba(0,0,0,.62);--slot:30px;--gap:4px;--label:110px;--preview:186px;--row:9px;--cmd:40px;--choice:16px}
+#ui:has(#lookP[style*="flex"]) :is(#settings,#overlay){visibility:hidden}
+#lookP .ipanel{width:820px;max-width:96%;max-height:96%;overflow:auto;touch-action:pan-y;scrollbar-width:thin;scrollbar-color:#777 #aaa}
+.lhead,.lcols,.lactions,.lpreview,.lch{display:flex;align-items:center}
+.lhead{justify-content:space-between;margin-bottom:12px}
+#lookP h1{color:#313131;font:24px Blockcraft,monospace;letter-spacing:0;text-shadow:none;margin:0}
+#lookP .sub{color:#4c4c4c;font-size:14px;margin:0}
+.lcols{gap:20px}
+.lpreview{flex-direction:column;gap:6px;font-size:14px}
+.lscene{position:relative;background:#80b3e3;border:3px solid;border-color:#393939 white white #393939}
+.lscene svg{position:absolute;width:100%;height:100%;pointer-events:none}
+#lookCv{position:relative;width:var(--preview);height:auto;aspect-ratio:3/5;cursor:grab;touch-action:none}
+#lookCv:active{cursor:grabbing}
+.lchoices{flex:1;min-width:0}
+.lmodel,.lrow{display:grid;grid-template-columns:var(--label) 1fr;align-items:center;margin-top:var(--row)}
+.lmodel{grid-template-columns:var(--label) 1fr 1fr;margin-top:0}
+.lmodel button+button{margin-left:var(--gap)}
+.lch{flex-wrap:wrap;gap:var(--gap)}
+.lch:has(.tx){max-width:460px}
+#lookP button{cursor:pointer;font:inherit;color:white;border:2px solid #191919;border-radius:0;line-height:1;
+  background:#787878;box-shadow:inset 2px 2px #adadad,inset -2px -2px #484848;text-shadow:2px 2px #353535;height:var(--cmd)}
+#lookP button:is(:hover,:focus-visible){outline:2px solid #fff;outline-offset:-2px;background:#7181a6}
+#lookP button:active,#lookP button[aria-pressed=true]{background:#497d35;box-shadow:inset 2px 2px #305225,inset -2px -2px #85b966;text-shadow:2px 2px #28411d}
+#lookP .tx{font-size:var(--choice);height:var(--slot);padding:0 5px;text-transform:capitalize}
+#lookP .sw{position:relative;width:var(--slot);height:var(--slot);border-color:#393939 #fff #fff #393939;box-shadow:inset 0 0 0 2px #8b8b8b}
+#lookP .sw[aria-pressed=true]{outline:2px solid #151515;outline-offset:-2px;box-shadow:inset 0 0 0 2px white}
+#lookP .sw[aria-pressed=true]:before,#lookP .sw[aria-pressed=true]:after{content:"";position:absolute;inset:21%;background:white;
+  clip-path:polygon(0 43%,14% 43%,14% 57%,29% 57%,29% 71%,43% 71%,43% 57%,57% 57%,57% 43%,71% 43%,71% 29%,86% 29%,86% 14%,100% 14%,100% 43%,86% 43%,86% 57%,71% 57%,71% 71%,57% 71%,57% 86%,43% 86%,43% 100%,29% 100%,29% 86%,14% 86%,14% 71%,0 71%)}
+#lookP .sw[aria-pressed=true]:before{transform:translateY(2px);background:#252525}
+.lactions{justify-content:center;gap:10px;margin-top:12px}
+.lactions button{width:32%}
+#lookP #lookOk{background:#528c39;box-shadow:inset 2px 2px #94c879,inset -2px -2px #305724;text-shadow:2px 2px #28411d}
+@media(max-width:850px),(max-height:500px){
+  #lookP{--slot:28px;--gap:3px;--label:110px;--preview:162px;--row:7px;--cmd:34px;--choice:14px}
+  #lookP .ipanel{padding:12px 14px}.lcols{gap:14px}.lhead{margin-bottom:8px}.lactions{margin-top:10px}
+}
+@media(max-width:765px),(max-height:420px){
+  #lookP{--slot:25px;--gap:3px;--label:96px;--preview:135px;--row:6px;--cmd:30px;--choice:13px;font-size:14px}
+  #lookP .ipanel{padding:8px 10px}.lcols{gap:12px}.lhead{margin-bottom:6px}#lookP h1{font-size:18px}
+  #lookP .tx{padding:0 4px}.lpreview{font-size:12px;gap:4px}.lactions{margin-top:6px}
+}
+@media(max-width:660px),(max-height:360px){
+  #lookP{--slot:22px;--gap:2px;--label:84px;--preview:114px;--row:5px;--cmd:28px;--choice:12px;font-size:12px}
+  #lookP .ipanel{padding:6px 8px}.lcols{gap:8px}#lookP .sub{display:none}#lookP .tx{padding:0 2px}
+  #lookP button{text-shadow:1px 1px #353535}
+}
+@media(max-width:565px){.lcols{flex-direction:column}.lchoices{width:100%}.lactions button{width:44%}}
 .lbtn{padding:6px 16px;background:#31353d;border:1px solid #14161a;border-bottom:3px solid #101216;border-radius:4px;color:#cfd3da;font-size:13px;cursor:pointer;display:inline-block}
 .lbtn:hover{background:#3c414b}
 #modP{position:absolute;inset:0;display:none;align-items:center;justify-content:center;pointer-events:auto;background:rgba(8,10,16,.82);z-index:30}#modP .panel{width:min(560px,94vw)}
@@ -512,11 +552,31 @@ kbd .px{max-width:1.1em}.touchy #settings .panel{max-height:calc(100vh - 14px);o
       <div id="keyList"></div>
       <div class="lbtn" id="keyAll">USUAL KEYS</div> <div class="lbtn" id="keyOk">DONE</div>
   </div></div>
-  <div id="lookP"><div class="panel">
-      <h1 style="font-size:22px">YOUR LOOK</h1>
-      <div class="sub">everybody sees you like this &middot; <kbd>F3</kbd> in the game to see yourself</div>
-      <div class="lcols"><canvas id="lookCv"></canvas><div id="lookRows"></div></div>
-      <div class="lbtn" id="lookRnd"><i data-px="dice"></i> RANDOM</div> <div class="lbtn" id="lookOk">DONE</div>
+  <div id="lookP"><div class="ipanel">
+      <div class="lhead"><h1>Your Look</h1><div class="sub">Everyone sees your changes · F3 to see yourself</div></div>
+      <div class="lcols">
+        <div class="lpreview">
+          <div class="lscene">
+            <svg viewBox="0 0 60 100" shape-rendering="crispEdges" aria-hidden="true">
+              <path fill="#9acaf0" d="M0 24h60v60H0z"/><path fill="#b4ddf5" d="M0 42h60v31H0z"/>
+              <path fill="#e8f5ff" d="M0 16h6v-3h6v3h5v3H0zM44 29h4v-3h9v2h3v5H44z"/>
+              <path fill="#7cabae" d="M0 55h5v-4h6v-4h5v6h5v4h16v-6h7v-4h6v4h5v3h5v20H0z"/>
+              <path fill="#568659" d="M0 57h6v3h6v3h7v4h22v-5h6v-3h6v-3h7v22H0z"/>
+              <path fill="#73a34d" d="M0 68h12v3h12v2h19v-3h11v-3h6v20H0z"/>
+              <path fill="#91bf54" d="M0 78h60v16H0z"/><path fill="#638e40" d="M0 94h60v6H0z"/>
+              <path fill="#7bab46" d="M4 81h6v2H4zM49 85h7v2h-7zM8 90h4v2H8zM40 79h5v2h-5zM3 94h4v3H3zM10 94h8v2h-8zM37 94h4v4h-4zM52 94h6v2h-6z"/>
+              <path fill="#395a31" opacity=".55" d="M14 89h5v-2h22v2h5v2h-5v1H19v-1h-5z"/>
+            </svg>
+            <canvas id="lookCv" aria-label="Character preview"></canvas>
+          </div>
+          <span><i data-px="swap"></i> Drag to turn</span>
+        </div>
+        <div class="lchoices">
+          <div class="lmodel" role="group" aria-label="Character"><span>Character</span><button id="lookBoy" type="button">Boy</button><button id="lookGirl" type="button">Girl</button></div>
+          <div id="lookRows"></div>
+        </div>
+      </div>
+      <div class="lactions"><button id="lookRnd" type="button"><i data-px="dice"></i> Random</button><button id="lookOk" type="button">Done</button></div>
   </div></div>
   <canvas id="map"></canvas>
   <div id="goalP"><div class="gbox" id="gbox"></div></div>
@@ -538,8 +598,8 @@ kbd .px{max-width:1.1em}.touchy #settings .panel{max-height:calc(100vh - 14px);o
 <script>
 // Loads the game. github.io is very slow on some networks, so the same files are also fetched from faster mirrors.
 // tools/stamp.mjs fills in COMMIT and HASH when publishing; a file whose hash differs is refused, wherever it came from.
-const COMMIT='2067997de36ceab9b582defe3cd4e9269f9d1768',HASH={"three.min.js":"sha384-CI3ELBVUz9XQO+97x6nwMDPosPR5XvsxW2ua7N1Xeygeh1IxtgqtCkGfQY9WWdHu","net.js":"sha384-hYyRaLu6WXVI29sKOpBvW19PU1gcsEaW9lheKc6SBTJBkOseSrPXGxw1dIZZ0YYr","submarine.js":"sha384-F3xUGKX8M7HxdU4ijX+7Wso5fmiHdIZjvTPDnLdeDMBk3nNS3nCqnqcxB/5k6KQ7","rides.js":"sha384-1L19FvO4rqTBfk/W3Ldmz1WjElyzijPGN44AWiK/8p1Caq54gZZOrYqDCkQptO2T","game.js":"sha384-jRSZ3+bQpiEKqgd8ektpm9aV1N4HXaeVzORePp/vXohfDUmdIfkaZTbwsG7mAtDt","secp256k1.js":"sha384-tvICOhOIwMzsjBtbBp9oQkfROFau+vOfOHddfDpm2+45gbv696xEnfdsNhnFGjoD"},BUILT=1798183639274;
-const SIZE={"three.min.js":603445,"net.js":28330,"submarine.js":186533,"rides.js":11515,"game.js":1127170,"secp256k1.js":61858}; // bytes of every file, for the percentage
+const COMMIT='45b82dc72b7b48d6437f7a6df01b00b8f9b78603',HASH={"three.min.js":"sha384-CI3ELBVUz9XQO+97x6nwMDPosPR5XvsxW2ua7N1Xeygeh1IxtgqtCkGfQY9WWdHu","net.js":"sha384-hYyRaLu6WXVI29sKOpBvW19PU1gcsEaW9lheKc6SBTJBkOseSrPXGxw1dIZZ0YYr","submarine.js":"sha384-F3xUGKX8M7HxdU4ijX+7Wso5fmiHdIZjvTPDnLdeDMBk3nNS3nCqnqcxB/5k6KQ7","rides.js":"sha384-1L19FvO4rqTBfk/W3Ldmz1WjElyzijPGN44AWiK/8p1Caq54gZZOrYqDCkQptO2T","game.js":"sha384-gCIiYXhulsV51ex3VN0bd6SSe6htxitkomBhZ+YyHatBpJBwabgtu1LjQT7ti5Vh","secp256k1.js":"sha384-tvICOhOIwMzsjBtbBp9oQkfROFau+vOfOHddfDpm2+45gbv696xEnfdsNhnFGjoD"},BUILT=1798185281266;
+const SIZE={"three.min.js":603445,"net.js":28330,"submarine.js":186533,"rides.js":11515,"game.js":1130382,"secp256k1.js":61858}; // bytes of every file, for the percentage
 (async()=>{
   if(document.documentElement.className==='shell'){
     const f=document.createElement('iframe'),u=new URL(location.href),probe=document.createElement('div');f.id='sideways';f.title='Blockcraft';f.allow='fullscreen; autoplay; screen-wake-lock';
