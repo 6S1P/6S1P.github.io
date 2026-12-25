@@ -922,7 +922,9 @@ function moveSubs(dt){
     }
     if(s.hatchTo&&!surfaced(s))s.hatchTo=0;
     s.hatch+=(s.hatchTo-s.hatch)*ease(4,dt);if(Math.abs(s.hatch-s.hatchTo)<0.01)s.hatch=s.hatchTo;
-    s.bob=surfaced(s)?Math.sin(t*0.0009+s.n)*0.05:0;s.dyaw=angDiff(s.yaw,oy);moveTubes(s,dt);water(s,Math.min(dt,0.25));if(!cap&&sunk(s))settle(s,Math.min(dt,0.25));countdown(s,dt);
+    {const f=Math.max(0,1-(TOP-s.y)/26);let h=0,p=0,r=0;if(f>0&&Math.hypot(s.x-P.x,s.z-P.z)<170){const l=[-11,0,11].map(q=>G.seaOff(...(([a,,b])=>[a,b])(toWorld(s,0,0,q))));h=(l[0]+l[1]+l[2])/3*0.85;p=Math.atan((l[0]-l[2])/22);r=Math.atan(G.tilt(s.x,s.z,s.yaw,3,3)[1])*0.35;} // the sea carries it; the deeper, the calmer
+    const e=ease(2.2,dt);s.bob=(s.bob||0)+(h*f*f+(surfaced(s)?Math.sin(t*0.0009+s.n)*0.05:0)-(s.bob||0))*e;s.nod=(s.nod||0)+(p*f*f-(s.nod||0))*e;s.lean=(s.lean||0)+(r*f*f-(s.lean||0))*e;}
+    s.dyaw=angDiff(s.yaw,oy);moveTubes(s,dt);water(s,Math.min(dt,0.25));if(!cap&&sunk(s))settle(s,Math.min(dt,0.25));countdown(s,dt);
   }
 }
 
@@ -1352,7 +1354,7 @@ let bobP=0,stepD=0;
 function camera(s,dt,bob){
   const c=G.camera,o=me.off,f=Math.exp(-9*dt);const T=me.st===7?EYE7:NOWHERE;for(let i=0;i<3;i++)o[i]=T[i]+(o[i]-T[i])*f;me.bend=(me.bend||0)+((me.st===7?1:0)-(me.bend||0))*ease(9,dt);me.eh+=((isTube(me.st)||isBed(me.st)?LOW:EYE)-me.eh)*ease(5,dt);const e=toWorld(s,me.x+o[0],me.y+me.eh+o[1],me.z+o[2]);P.lift=(P.lift||0)*Math.exp(-14*dt);P.low=(P.low||0)+((G.keys.KeyC&&!me.st?0.22:0)-(P.low||0))*Math.min(1,dt*12);
   const sc=scoping();if(sc){G.shakeNow(dt);c.position.set(...lens(sc));c.rotation.set(clamp(G.pitch,-0.5,0.8),G.yaw,0);G.fov(ZF[me.zm||0],dt*2);return;}
-  const k=G.shakeNow(dt);c.position.set(e[0]+(Math.random()-0.5)*0.12*k,e[1]-P.lift-P.low+Math.sin(bobP*2)*0.045*bob+(Math.random()-0.5)*0.12*k,e[2]);c.rotation.set(G.pitch+(-Math.PI/2-G.pitch)*me.bend,G.yaw,Math.sin(bobP)*0.009*bob);
+  const k=G.shakeNow(dt);c.position.set(e[0]+(Math.random()-0.5)*0.12*k,e[1]-P.lift-P.low+Math.sin(bobP*2)*0.045*bob+(Math.random()-0.5)*0.12*k,e[2]);c.rotation.set(G.pitch+(-Math.PI/2-G.pitch)*me.bend,G.yaw,Math.sin(bobP)*0.009*bob-((s.nod||0)*Math.sin(G.yaw-s.yaw)-(s.lean||0)*Math.cos(G.yaw-s.yaw))*0.7*(1-me.bend));
   if(G.third&&me.st!==7&&me.st!==16){ // from behind, but never through a wall of the boat
     const d=G.third===1?1:-1,cp=Math.cos(G.pitch),y=G.yaw-s.yaw,v=[Math.sin(y)*cp*d,-Math.sin(G.pitch)*d,Math.cos(y)*cp*d],l=solidsOf(s);let t=0.3;
     for(;t<4;t+=0.1){const x=me.x+v[0]*t,q=me.y+me.eh+v[1]*t,z=me.z+v[2]*t;if(l.some(b=>x>b[0]-0.12&&x<b[3]+0.12&&q>b[1]-0.12&&q<b[4]+0.12&&z>b[2]-0.12&&z<b[5]+0.12))break;}
@@ -1398,7 +1400,7 @@ function walk(dt){ // instead of the usual walking, true if it is done
   const speed=Math.hypot(me.vx,me.vz),bob=me.g?Math.min(1,speed/4.3):0;if(bob>0.05)bobP+=dt*speed*1.7;
   if(me.g||me.lad){stepD+=(me.g?speed:Math.abs(me.vy))*dt;if(stepD>2.1&&!sneak){stepD=0;const w=me.y<1.2&&me.z>-3&&me.z<2.1;SND.noise({f:w?420:1500+Math.random()*400,q:w?1.2:3,dur:0.07,vol:0.13});if(!w)SND.tone({f:210+Math.random()*30,dur:0.09,vol:0.05,type:'triangle'});}}
   // over the side or washed off the deck
-  if(!inside()){const sea=WL-s.y-s.bob;if(Math.abs(me.x)>3.75||me.z<-15.2||me.z>18.2||me.y<3.4||sea>me.y+1.05){put(s);leave(me.vx,Math.min(0,me.vy),me.vz);G.camAt();return true;}}
+  if(!inside()){const sea=WL-s.y;if(Math.abs(me.x)>3.75||me.z<-15.2||me.z>18.2||me.y<3.4||sea>me.y+1.05){put(s);leave(me.vx,Math.min(0,me.vy),me.vz);G.camAt();return true;}}
   P.vx=P.vy=P.vz=0;P.onGround=me.g;put(s);camera(s,dt,bob);return true;
 }
 function standUp(){const q=SEATS[me.st];if(!q)return;if(me.st===7)G.setYaw(G.yaw,-0.6);if(me.st===1){const s=SUBS.get(me.n),e=Math.round(s.thr*20)*5;if(e)G.toast('It sails on: engine '+e+'%, '+(Math.abs(s.rud)<0.015?'straight ahead':s.rud>0?'turning left':'turning right'));}glide(()=>{me.st=0;[me.x,me.y,me.z]=q.out;});me.vx=me.vy=me.vz=0;touchShow(false);const s=SUBS.get(me.n);if(s)put(s);SND.tone({f:300,dur:0.1,vol:0.14,type:'triangle',slide:0.6});G.sendPos(true);}
@@ -1410,7 +1412,7 @@ function sit(s,st=1){
 
 // ---- in the water beside it: the hull is solid, and its deck can be climbed ----
 function pushOut(s,o,w,h,climb){ // o: {x,y,z} in the world; true: on top of the deck now
-  let [x,y,z]=toLocal(s,o.x,o.y,o.z),moved=false;const sea=WL-s.y-s.bob;
+  let [x,y,z]=toLocal(s,o.x,o.y,o.z),moved=false;const sea=WL-s.y;
   for(let i=0;i<3;i++){
     const b=OUTER.find(q=>overlaps(q,x,y,z,w,h));if(!b)break;moved=true;
     if(climb&&b[4]-y<=0.75&&sea<b[4]+0.7)return [x,b[4]+0.001,z];
@@ -1667,7 +1669,8 @@ function draw(s,dt){
   const near=G.DIM===0&&Math.hypot(s.x-P.x,s.z-P.z)<Math.max(90,G.viewR);
   if(!near){if(s.m)s.m.group.visible=false;return;}
   if(!s.m){s.m=buildSub();G.scene.add(s.m.group);}
-  const m=s.m,g=m.group,here=!!me&&me.n===s.n,inn=here&&inside()&&!scoping();g.visible=true;g.position.set(s.x,s.y+s.bob,s.z);g.rotation.y=s.yaw;
+  const m=s.m,g=m.group,here=!!me&&me.n===s.n,inn=here&&inside()&&!scoping();g.visible=true;g.position.set(s.x,s.y+s.bob,s.z);g.rotation.order='YXZ';g.rotation.set(here?0:s.nod||0,s.yaw,here?0:s.lean||0); // aboard the boat stays level and the view leans instead, or one would slide through the floor
+
   m.outside.visible=!(inn&&!G.third)||me.y>3;m.inside.visible=here||s.hatch>0.05||Math.hypot(s.x-P.x,s.z-P.z)<26; // inside you see no outside, and the other way round
   m.prop.rotation.z-=dt*s.thr*14;m.hinge.rotation.x=-s.hatch*1.75;m.lever.rotation.x=0.1-s.thr*0.7;m.wheel.rotation.z+=(s.rud*2.4-m.wheel.rotation.z)*ease(8,dt);m.sw.rotation.z=s.light?0.55:-0.55;
   m.tubes.forEach((q,i)=>{const u=s.tubes[i];q.a.rotation.y=u.inn*1.9;const e=s.shot[i]>0?Math.min(1,s.shot[i]*2,(1.4-s.shot[i])*6):0;q.o.rotation.y=-Math.max(u.out,e)*1.9;q.w.visible=u.w>0;q.w.scale.y=Math.max(0.01,u.w);q.w.position.y=2+u.w/2;q.l.material.color.setHex(loaded(s,i)?0xff3020:u.w<=0&&u.out<=0?0x40e060:u.w>=1&&u.out>=1?0x3a78ff:0xffb030);});

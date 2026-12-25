@@ -1201,6 +1201,7 @@ function riverOf(lk){
     if(shut&&end===null)nodes.length=0;
     if(nodes.length){if(end!==null)nodes[nodes.length-1].e2=end;for(let i=nodes.length-1;i>=0;i--){const n=nodes[i];if(n.e1>n.e2+5)n.e1=n.e2+5;if(i>0&&nodes[i-1].e2>n.e1)nodes[i-1].e2=n.e1;}} // no fall higher than five blocks: a gorge instead
     if(nodes.length&&nodes[0].e1<lk.lvl)lk.lvl=nodes[0].e1;
+    gradeChannel(nodes,end);
     const pool=l=>({x1:l.px,z1:l.pz,x2:l.px,z2:l.pz,e1:l.lvl,e2:l.lvl,w:l.r,lake:true,lk:l}),segs=[pool(lk),...(nodes.length?[{x1:lk.px+Math.cos(lk.out)*lk.r*0.5,z1:lk.pz+Math.sin(lk.out)*lk.r*0.5,x2:c.p[1].x,z2:c.p[1].z,e1:lk.lvl,e2:lk.lvl,w:5,dx:Math.cos(lk.out),dz:Math.sin(lk.out)}]:[]),...nodes];
     if(end===null&&nodes.length){const n=nodes[nodes.length-1];segs.push(pool({px:Math.round(n.x2),pz:Math.round(n.z2),lvl:n.e2,r:26+hash2(lk.gx*23+5,lk.gz*29-7)*16,ph1:lk.ph2,ph2:lk.ph1,dep:8,end:true}));}
     const G=glacierOf(lk);for(let i=1;i<G.length;i++){const a=G[i-1],q=G[i];segs.push({x1:a.x,z1:a.z,x2:q.x,z2:q.z,e1:a.e,e2:q.e,w:a.w,w2:q.w,gl:true,k:i/G.length});}
@@ -1209,6 +1210,33 @@ function riverOf(lk){
     lk.ice=G.length;if(G.length)lk.toe=G[G.length-1];r={lk,segs,box:b,end};
   }
   riverMemo.set(k,r);return r;
+}
+// The saved world uses whole blocks. Spread each one-block fall across the
+// adjoining flat stretches for rendering and buoyancy, leaving cliffs intact.
+function gradeChannel(nodes,end){
+  let distance=end===SEA?0:Infinity;
+  for(let i=nodes.length-1;i>=0;i--){
+    const n=nodes[i];
+    n.length=Math.hypot(n.x2-n.x1,n.z2-n.z1);
+    n.outlet=distance;distance+=n.length;
+  }
+  for(let i=0;i<nodes.length;){
+    let j=i;
+    while(j<nodes.length&&nodes[j].e1===nodes[j].e2)j++;
+    const prev=nodes[i-1],next=nodes[j],h=nodes[i].e1;
+    const from=prev&&prev.e1-prev.e2===1?h+0.5:h;
+    const to=next&&next.e1-next.e2===1?h-0.5:h;
+    let length=0,at=0;
+    for(let k=i;k<j;k++)length+=nodes[k].length;
+    for(let k=i;k<j;k++){
+      const n=nodes[k];n.a=from+(to-from)*at/(length||1);at+=n.length;n.b=from+(to-from)*at/(length||1);
+    }
+    if(next&&next.e1-next.e2===1){
+      next.a=j>i?to:prev&&prev.b!==undefined?prev.b:h;
+      next.b=nodes[j+1]&&nodes[j+1].e1===nodes[j+1].e2?h-0.5:next.e2;
+    }
+    i=j+1;
+  }
 }
 function resetHydrology(){for(const m of [rivEnsured,rivTraced,rivSegTiles,lakeMemo,courseMemo,riverMemo,pondMemo,massMemo,riCache,hCache,rawHCache,lowCache])m.clear();LAKES.length=0;}
 function ensureRivers(wx,wz){
@@ -1252,7 +1280,12 @@ function waterAt(wx,wz,big){ // rivers, lakes and glaciers near a column; big: w
     }
     const e=D-s.w,surf=Math.floor(s.e1+(s.e2-s.e1)*t);if(e>56)continue;
     if(e>0)cap=Math.min(cap,surf+1.2+wall(e));if(e<2)smax=Math.max(smax,Math.floor(s.e1+(s.e2-s.e1)*t+Math.abs(s.e1-s.e2)/Math.sqrt(ax*ax+az*az||1)*1.3));
-    if(e<ed){ed=e;o={surf,w:s.w,rel:D/s.w,ed:e,lake:false,fdx:s.dx,fdz:s.dz,melt:!!s.melt};}
+    if(e<ed){
+      ed=e;
+      const level=s.a===undefined?surf:s.a+(s.b-s.a)*t;
+      o={surf,w:s.w,rel:D/s.w,ed:e,lake:false,fdx:s.dx,fdz:s.dz,melt:!!s.melt,
+         level,mouth:s.outlet===undefined?Infinity:s.outlet+(1-t)*s.length};
+    }
   }
   if(!o&&!gt&&cap>1e8)return null;
   if(gt>5&&gk>0.3&&Math.abs(noise2(wx*0.075+31.7,wz*0.075-12.9))<0.05){const c=Math.min(4,gt*0.4);gs-=c;gt-=c;} // crevasses
@@ -1835,9 +1868,20 @@ function buildChunkArrays(cx,cz){
       continue;
     }
     const water=isWaterAny(t)||t===PORTAL||isSG(t), glow=(isLavaAny(t)||t===GLOWSTONE||t===ENDPORTAL||t===ENDFRAMEEYE||t===LAMP+1||t===SEALAN||t===GTIP||t===GTIPP||t===MAGMA), noAO=water||glow||t===GLASS||t===SPAWNER;
-    let hgt=1;
+    let hgt=1,pin=null,fine=null,run=null,foam=false;
     if(isWaterAny(t)){
-      if(!isWaterAny(getBlock(wx,y+1,wz)))hgt=waterLvl(t)/8*0.875;
+      if(!isWaterAny(getBlock(wx,y+1,wz))){
+        hgt=waterLvl(t)/8*0.875;
+        if(t===WATER&&(run=channel(wx,y,wz))){
+          fine=[0,1,2,3].map(k=>riverCorner(wx+(k&1),wz+(k>>1),run)-y);
+          for(const [a,b] of HD){
+            const q=riverInfo(wx+a,wz+b);
+            if(q&&q.rel<1&&Math.abs(q.level-run.level)>=0.75){foam=true;break;}
+          }
+        }
+      }
+      if(y===SEA&&hgt<1&&DIM===0)for(let a=-1;a<2;a++)for(let b=-1;b<2;b++)if((a||b)&&!isOpaque(getBlock(wx+a,y+1,wz+b))&&(!isWaterAny(getBlock(wx+a,y,wz+b))||isWaterAny(getBlock(wx+a,y+1,wz+b)))){ // waves stop at a low bank: no water hangs in the air there
+        pin=pin||[0,0,0,0];for(let k=0;k<4;k++)if((a<0?!(k&1):a>0?k&1:1)&&(b<0?k<2:b>0?k>1:1))pin[k]=2;}
     }else if(isLavaAny(t)){
       if(!isLavaAny(getBlock(wx,y+1,wz)))hgt=(t===LAVA?4:lavaLvl(t))/4*0.875;
     }
@@ -1845,10 +1889,18 @@ function buildChunkArrays(cx,cz){
       const F=FACES[f];
       const nb=getBlock(wx+F.n[0],y+F.n[1],wz+F.n[2]);
       let ybot=0;
+      if(run&&f<4&&nb===AIR){
+        const nx=wx+F.n[0],nz=wz+F.n[2],other=channel(nx,y-1,nz);
+        if(other&&Math.abs(run.level-other.level)<0.75&&getBlock(nx,y-1,nz)===WATER)continue;
+      }
       if(isWaterAny(t)&&isWaterAny(nb)){
         if(f>=4)continue; // stacked water stays continuous
         const nbh=isWaterAny(getBlock(wx+F.n[0],y+1,wz+F.n[2]))?1:waterLvl(nb)/8*0.875;
         if(nbh>=hgt-0.002)continue; // neighbour is as tall or taller: hidden
+        if(t===WATER&&nb===WATER&&hgt===1){
+          const upper=channel(wx,y+1,wz),lower=upper&&channel(wx+F.n[0],y,wz+F.n[2]);
+          if(lower&&Math.abs(upper.level-lower.level)<0.75)continue;
+        }
         ybot=nbh; // draw only the exposed band between the two surfaces
       }else if(isLavaAny(t)&&isLavaAny(nb)){
         if(f>=4)continue;
@@ -1866,10 +1918,14 @@ function buildChunkArrays(cx,cz){
       const ao=[3,3,3,3];
       for(let i=0;i<4;i++){
         const cr=F.c[i];
-        T.p.push(wx+cr[0],y+(cr[1]?hgt:ybot),wz+cr[2]);
+        T.p.push(wx+cr[0],y+(cr[1]?fine?fine[cr[0]+cr[2]*2]:hgt:ybot),wz+cr[2]);
         const uv=UVC[i];
         T.u.push(uv[0]?u1:u0, uv[1]?v1:v0);
         let a=3,lb=flB,ls=flS;
+        if(run&&f===4){
+          const q=riverInfo(wx+cr[0],wz+cr[2]);
+          lb+=riverCode(q&&q.rel<1&&q.fdx!==undefined?q:run,foam);
+        }else if(run&&f<4&&foam)lb+=200;
         if(!noAO){
           const q=AOO[f][i],q0=q[0],q1=q[1],q2=q[2];
           const s1=inn?OPQ[B[i0+q0[3]]]:OPQ[getBlock(wx+q0[0],y+q0[1],wz+q0[2])];
@@ -1885,7 +1941,7 @@ function buildChunkArrays(cx,cz){
         ao[i]=a;
         const sh=glow?1:F.sh*AOL[a];
         T.c.push(sh,sh,sh);
-        T.l.push(lb,ls);
+        T.l.push(lb,pin&&cr[1]?ls+pin[cr[0]+cr[2]*2]:ls);
       }
       if(ao[0]+ao[2]>ao[1]+ao[3])
         T.i.push(base,base+1,base+3, base+1,base+2,base+3);
@@ -1966,6 +2022,28 @@ function queueFluidAround(x,y,z){
   queueFluid(x,y,z+1);queueFluid(x,y,z-1);
 }
 function waterReplaceable(t){return t===AIR||CROSS(t);}
+// Shared corners for each reach, including across chunk and block boundaries.
+function channel(x,y,z){
+  if(DIM!==0||y<SEA)return null;
+  const r=riverInfo(x,z);
+  return r&&r.rel<1&&r.fdx!==undefined&&r.surf===y?r:null;
+}
+function riverCorner(x,z,r){
+  let h=0,n=0;
+  for(let i=x-1;i<=x;i++)for(let j=z-1;j<=z;j++){
+    const q=riverInfo(i,j);
+    if(!q||q.rel>=1)continue;
+    const l=q.lake?q.surf:q.level;
+    if(Math.abs(l-r.level)<0.75){h+=l;n++;}
+  }
+  return (n?h/n:r.level)+0.875;
+}
+function riverHeight(x,z,r){
+  const i=Math.floor(x),j=Math.floor(z),u=x-i,v=z-j;
+  return (riverCorner(i,j,r)*(1-u)+riverCorner(i+1,j,r)*u)*(1-v)
+        +(riverCorner(i,j+1,r)*(1-u)+riverCorner(i+1,j+1,r)*u)*v;
+}
+const riverCode=(r,foam)=>400+(Math.round(Math.atan2(r.fdz,r.fdx)/Math.PI*8+16)%16)*200+(foam?3600:0);
 function flowAt(x,y,z){
   const t=getBlock(x,y,z);
   if(!isWaterAny(t))return null;
@@ -1979,6 +2057,10 @@ function flowAt(x,y,z){
       const dl=L-nl;
       fx+=d[0]*dl;fz+=d[1]*dl;
     }else if((n===AIR||CROSS(n))&&isWaterAny(getBlock(x+d[0],y-1,z+d[1]))){
+      if(t===WATER){
+        const r=channel(x,y,z),q=r&&channel(x+d[0],y-1,z+d[1]);
+        if(q&&Math.abs(r.level-q.level)<0.75)continue;
+      }
       fx+=d[0]*8;fz+=d[1]*8; // waterfall edge: strong pull toward the drop
     }
   }
@@ -1996,9 +2078,9 @@ function currentAt(x,y,z){
   if(!ri||ri.rel>=1||ri.lake||ri.fdx===undefined)return null;
   if(Math.abs(y-ri.surf)>1)return null;
   const narrow=Math.max(0,Math.min(1,(8.5-ri.w)/6)); // 0 wide/calm .. 1 pinched/rapid
-  if(narrow<0.1)return null;
+  const speed=Math.max(0.24,narrow)*(ri.mouth<18?smooth(0,18,ri.mouth):1);
   const m=Math.hypot(ri.fdx,ri.fdz)||1;
-  return [ri.fdx/m*narrow,ri.fdz/m*narrow];
+  return [ri.fdx/m*speed,ri.fdz/m*speed];
 }
 const WASHED=[]; // redstone torches that water carried off
 function fluidTick(){
@@ -3777,6 +3859,36 @@ function fluidSeeds(c){ // water and lava of a chunk that has somewhere to flow
   }
   return o;
 }
+// The sea moves (see "waves" further down). What the waves have to know about a place, for a square of 128 blocks, one dot every 4 blocks:
+// how far the shore is (0 to 64 blocks), how open and deep the sea is, how good the beach is for breakers. The same for everybody.
+const SEAC=4,SEAN=32;
+function seaTile(tx,tz){
+  const M=20,n=SEAN+2*M,E=SEAN+8,wet=new Uint8Array(n*n),dep=new Float32Array(n*n),g=new Float32Array(n*n),sum=new Int32Array((n+1)*(n+1));
+  // Fade the swell along the last 30 blocks of an open mouth. The same map drives
+  // the shader and buoyancy. Keep shore breakers out of the channel.
+  const mouth=new Float32Array(n*n);
+  for(let j=0;j<n;j++)for(let i=0;i<n;i++){
+    const X=(tx*SEAN+i-M)*SEAC+2,Z=(tz*SEAN+j-M)*SEAC+2,h=heightAt(X,Z),q=j*n+i;
+    if(h>=SEA||iceCapAt(X,Z,h))continue;
+    const r=riverInfo(X,Z);
+    if(r&&r.rel<1){if(!(r.mouth<32)||r.surf!==SEA)continue;mouth[q]=smooth(0,32,r.mouth);}
+    wet[q]=1;dep[q]=SEA-h;
+  }
+  for(let j=0;j<n;j++){let row=0;for(let i=0;i<n;i++){row+=wet[j*n+i];sum[(j+1)*(n+1)+i+1]=sum[j*(n+1)+i+1]+row;}
+    let d=99;for(let i=0;i<n;i++)g[j*n+i]=d=wet[j*n+i]?d+1:0;d=99;for(let i=n-1;i>=0;i--){d=wet[j*n+i]?d+1:0;if(d<g[j*n+i])g[j*n+i]=d;}}
+  let D=new Float32Array(E*E),O=new Float32Array(E*E),B=new Float32Array(E*E);
+  for(let j=0;j<E;j++)for(let i=0;i<E;i++){const a=i+M-4,b=j+M-4,q=j*E+i;let m=289;for(let k=-16;k<=16;k++){const v=g[(b+k)*n+a];m=Math.min(m,v*v+k*k);}
+    const d=Math.max(0,Math.min(16,Math.sqrt(m))*SEAC-2),e=wet[b*n+a]?dep[b*n+a]:0,s=(u,v)=>sum[v*(n+1)+u],R=16,open=(s(a+R+1,b+R+1)-s(a-R,b+R+1)-s(a+R+1,b-R)+s(a-R,b-R))/((2*R+1)*(2*R+1));
+    const X=(tx*SEAN+i-4)*SEAC+2,Z=(tz*SEAN+j-4)*SEAC+2,calm=smooth(50,125,Math.hypot(X-PORT.x-26,Z-PORT.z)); // the harbour lies quiet
+    const inland=mouth[b*n+a];
+    D[q]=d;O[q]=smooth(2,14,e)*smooth(4,58,d)*smooth(0.35,0.75,open)*calm*(1-inland);
+    B[q]=smooth(0.3,0.55,open)*(1-smooth(0,7,e-3-d*0.5))*calm*(inland?0:1);}
+  const blur=A=>{const o=A.slice();for(let j=1;j<E-1;j++)for(let i=1;i<E-1;i++){const q=j*E+i;o[q]=(4*A[q]+2*(A[q-1]+A[q+1]+A[q-E]+A[q+E])+A[q-E-1]+A[q-E+1]+A[q+E-1]+A[q+E+1])/16;}return o;};
+  D=blur(blur(D));O=blur(blur(O));for(let k=0;k<4;k++)B=blur(B);
+  const out=new Uint8Array(SEAN*SEAN*4);for(let j=0;j<SEAN;j++)for(let i=0;i<SEAN;i++){const q=(j+4)*E+i+4,o=(j*SEAN+i)*4;out[o]=Math.round(D[q]*255/64);out[o+1]=Math.round(O[q]*255);out[o+2]=Math.round(B[q]*255);out[o+3]=255;}
+  return out;
+}
+
 function workerMain(){
   const EDS=new Map(); // changes per chunk, as the page sent them
   onChunkGen=c=>{const e=EDS.get(DIM+'/'+c.cx+'/'+c.cz);if(e)applyEdits(c,e,DIM);};
@@ -3809,6 +3921,7 @@ function workerMain(){
       for(const k of EDS.keys()){const q=k.split('/').map(Number);if(q[0]!==j.d||Math.max(Math.abs(q[1]-j.x),Math.abs(q[2]-j.z))>j.r)EDS.delete(k);}return;}
     try{
       if(j.k==='c')chunkJob(j,(r,t)=>self.postMessage(r,t));
+      else if(j.k==='w'){const d=seaTile(j.tx,j.tz);self.postMessage({k:'w',id:j.id,d},[d.buffer]);}
       else{DIM=0;chunks=DIMCHUNKS[0];const r=farTile(j);self.postMessage({k:'f',id:j.id,...r},[r.pos.buffer,r.col.buffer,r.idx.buffer]);}
     }catch(e){self.postMessage({k:'bad',id:j.id,why:String(e&&e.stack||e).slice(0,400)});}
   };
@@ -4576,11 +4689,117 @@ function lightShader(sh){
 }
 const entMat=new THREE.MeshBasicMaterial({map:tex,vertexColors:true,alphaTest:0.5});
 matSolid.onBeforeCompile=lightShader;
+// --- waves ---------------------------------------------------------------------
+// The sea is the water the game draws anyway; the graphics card lifts its corners. Two kinds of waves, both only sums of a few curves of place and shared time,
+// so every player has the same sea without a word over the network, and seaOff(x,z) knows its height for boats, swimmers and submarines:
+//   out at sea five long waves with sharp crests (SEAW: length, height, direction, blocks and radians);
+//   towards a beach one breaker after the other (SURF: from crest to crest in blocks, seconds between them, height), which follows the distance to the shore.
+// SEAMAP says where they are allowed to be how high (seaTile). GLSL and JavaScript here have to say the same. See docs/sea-waves.md.
+const SEAT0=7200,SEAW=[[58,0.52,0.1],[37,0.34,-0.5],[23,0.2,0.75],[14.5,0.12,-0.95],[9,0.065,0.35]].map(([l,a,d])=>{const k=2*Math.PI/l;return {a,x:Math.cos(d)*k,z:Math.sin(d)*k,w:Math.round(Math.sqrt(9.8*k)*SEAT0/(2*Math.PI))*2*Math.PI/SEAT0};});
+const SURF={l:34,t:SEAT0/1088,h:2.3};
+const SEAMAP=new Uint8Array(128*128*4),seaTex=new THREE.DataTexture(SEAMAP,128,128,THREE.RGBAFormat,THREE.UnsignedByteType);seaTex.magFilter=seaTex.minFilter=THREE.LinearFilter;seaTex.wrapS=seaTex.wrapT=THREE.RepeatWrapping;seaTex.generateMipmaps=false;
+// Reuse one small repeating texture instead of generating noise per water pixel.
+const rippleTex=(()=>{
+  const data=new Uint8Array(64*64*4);let seed=517;
+  for(let i=0;i<data.length;i++){seed=Math.imul(seed,1664525)+1013904223|0;data[i]=seed>>>24;}
+  const t=new THREE.DataTexture(data,64,64,THREE.RGBAFormat);
+  t.magFilter=t.minFilter=THREE.LinearFilter;t.wrapS=t.wrapT=THREE.RepeatWrapping;t.needsUpdate=true;return t;
+})();
+const SEAU={uRipple:{value:rippleTex},uSeaLite:{value:false},uSeaMap:{value:seaTex},uSeaW:{value:SEAW.map(()=>new THREE.Vector4())},uSeaO:{value:new THREE.Vector4(0,0,64,0)},uSeaG:{value:new THREE.Vector4()},uSeaL:{value:new THREE.Vector3(0,1,0)},uSeaC:{value:new THREE.Color()}};
+const SEAGL=`uniform bool uSeaLite;uniform sampler2D uSeaMap;uniform vec3 uSeaC;uniform vec4 uSeaW[5],uSeaO,uSeaG;varying vec4 vSea;varying vec2 vSeaP;varying float vSeaF;
+vec4 seaMap(vec2 p){return texture2D(uSeaMap,(mod(uSeaO.xy,512.0)+p)/512.0);}
+float seaAt(vec2 p,vec4 m,out float foam){float h=0.0,d=m.x*64.0;foam=0.0;
+ if(m.y>0.004){for(int i=0;i<5;i++){float s=sin(dot(uSeaW[i].xy,p)+uSeaW[i].w)*0.5+0.5;h+=uSeaW[i].z*(s*s*sqrt(s)-0.38);}foam=smoothstep(0.85,1.9,h*m.y)*0.55;h*=m.y;}
+ if(m.z>0.004){float u=d/${SURF.l}.0+uSeaG.x,n=floor(u),q=u-n;n=mod(n,64.0);
+  float c=smoothstep(0.36,0.5,q)*(1.0-smoothstep(0.5,0.9,q)),b=smoothstep(60.0,26.0,d)*smoothstep(0.5,11.0,d)*(0.62+0.38*fract(n*0.618034))*(0.74+0.26*sin((p.x+uSeaG.z)*0.045+n*1.7)*sin((p.y+uSeaG.w)*0.041-n*2.3));
+  h+=m.z*uSeaG.y*b*(c-0.13);
+  foam+=m.z*(smoothstep(0.3,0.75,c*b)*smoothstep(27.0,15.0,d)*step(q,0.56)+smoothstep(0.46,0.5,q)*(1.0-smoothstep(0.5,0.95,q))*smoothstep(22.0,8.0,d)*b*0.75+smoothstep(6.0,1.0,d)*(0.35+0.4*c));}
+ return h;}
+`,SEAFR=`
+ if(uSeaO.w>0.0&&vSeaF>0.0&&uSeaLite){
+  vec2 uv=floor((mod(uSeaO.xy,512.0)+vSeaP)*8.0)*0.00390625;
+  float n=texture2D(uRipple,uv+vec2(fract(uSway/32.0),0.0)).r;
+  diffuseColor.rgb*=1.0+clamp(vSea.z*0.18,-0.3,0.34)+(n-0.5)*0.15*vSeaF;
+  float froth=smoothstep(0.22,0.55,vSea.w-n*0.4);
+  diffuseColor.rgb=mix(diffuseColor.rgb,vec3(0.95,0.98,1.0)*max(uAmb,uMin)*vLght.y,froth);
+  diffuseColor.a=mix(diffuseColor.a,1.0,froth);
+ }else if(uSeaO.w>0.0&&vSeaF>0.0){vec2 g=floor((mod(uSeaO.xy,512.0)+vSeaP)*8.0),q=(g+0.5)/8.0;float px=seaR(g);
+  vec2 rp=vec2(sin(q.x*1.9+sin(q.y*1.3+uSway*1.1)*1.7),sin(q.y*2.1+sin(q.x*1.2-uSway*0.9)*1.6))*0.055*vSeaF;
+  vec3 n=normalize(vec3(-vSea.x-rp.x,1.0,-vSea.y-rp.y)),e=normalize(vec3(uSeaC.x-vSeaP.x,uSeaC.y,uSeaC.z-vSeaP.y));float k=max(uAmb,uMin)*vLght.y,dn=dot(n.xz,uSeaL.xz);
+  diffuseColor.rgb*=clamp(1.0+vSea.z*0.14+dn*0.9,0.55,1.7);
+  if(gl_FrontFacing){float fr=pow(1.0-clamp(dot(n,e),0.0,1.0),4.0)*vSeaF;diffuseColor.rgb=mix(diffuseColor.rgb,fogColor*(0.85+0.3*n.y),fr*0.55*vLght.y);diffuseColor.a=mix(diffuseColor.a,1.0,fr*0.7);
+   diffuseColor.rgb+=vec3(1.0,0.93,0.76)*step(0.35,pow(max(0.0,dot(reflect(-e,n),uSeaL)),70.0)*(0.5+px))*0.5*k*vSeaF;}
+  if(vSea.w>0.02){float fo=vSea.w*1.3-seaN(q*0.8+vec2(uSway*0.13,0.0))*0.55-seaN(q*2.6-vec2(0.0,uSway*0.2))*0.4-px*0.12; // foam lies in patches, not in dots
+   if(fo>0.0){diffuseColor.rgb=mix(diffuseColor.rgb,vec3(0.95,0.98,1.0)*min(1.0,k*1.2),min(0.95,0.6+fo*1.5));diffuseColor.a=mix(diffuseColor.a,1.0,0.85);}}}`;
+const RUNFR=` // the rivers of the island: falls are white threads that rush down, a river carries its ripples along, and foams at every step
+ if(vRun.x>0.5){float r=vRun.x,k=max(max(uAmb,uMin)*vLght.y,vLght.x);vec2 o=mod(uSeaO.xy,512.0)+vSeaP;
+  if(r<1.5){vec2 q=floor(vec2(o.x+o.y,vWp.y)*8.0)/8.0;float v=mod(q.y+uSway*8.0,1024.0),n=uSeaLite?texture2D(uRipple,vec2(q.x*2.0,v*0.25)/64.0).r:seaN(vec2(q.x*1.9,v*0.16))*0.55+seaN(vec2(q.x*4.6+9.0,v*0.42))*0.45;
+   diffuseColor.rgb=mix(vec3(0.42,0.63,0.86),vec3(0.95,0.98,1.0),smoothstep(0.28,0.68,n))*min(1.0,k*1.1);diffuseColor.a=0.86+0.12*smoothstep(0.3,0.7,n);}
+  else{
+   vec2 q=floor(o*8.0)/8.0,w=vRun.yz*2.6;
+   // Crossfade two drifts. Each restarts only when invisible, even on a bend.
+   float s=uSway*0.45,f=fract(s),g=fract(s+0.5);
+   vec2 a=texture2D(uRipple,(q-w*f)/32.0).rg,b=texture2D(uRipple,(q-w*g)/32.0).ba;
+   vec2 v=mix(a,b,abs(1.0-2.0*f));
+   float n=v.x*0.7+v.y*0.3;
+   diffuseColor.rgb*=0.85+0.34*n;
+   float c=r>19.5?smoothstep(0.38,0.62,n)*0.9:smoothstep(0.65,0.8,n)*0.21;
+   diffuseColor.rgb=mix(diffuseColor.rgb,vec3(0.93,0.97,1.0)*min(1.0,k*1.2),c);diffuseColor.a=mix(diffuseColor.a,0.95,c);}}`;
+const SEAT=new Map();let seaGain=0,seaS=0,seaTs=0,seaOn=kept('waves')!=='0',seaX=1e9,seaZ=0,seaOx=0,seaOz=0;const _sm=[0,0,0];
+function seaMapAt(x,z){ // as the graphics card reads it: between the four dots around
+  const u=x/4-0.5,v=z/4-0.5,i=Math.floor(u),j=Math.floor(v),f=u-i,g=v-j,a=((j&127)*128+(i&127))*4,b=((j&127)*128+(i+1&127))*4,c=((j+1&127)*128+(i&127))*4,d=((j+1&127)*128+(i+1&127))*4;
+  for(let k=0;k<3;k++)_sm[k]=((SEAMAP[a+k]*(1-f)+SEAMAP[b+k]*f)*(1-g)+(SEAMAP[c+k]*(1-f)+SEAMAP[d+k]*f)*g)/255;return _sm;}
+const sst=(a,b,v)=>{v=(v-a)/(b-a);v=v<0?0:v>1?1:v;return v*v*(3-2*v);};
+function seaOff(x,z){ // how much higher than at rest the sea stands here right now
+  if(!seaOn||DIM!==0||seaGain<=0||Math.abs(x-camera.position.x)>190||Math.abs(z-camera.position.z)>190)return 0;
+  const m=seaMapAt(x,z);let h=0;
+  if(m[1]>0.004){for(const w of SEAW){const s=Math.sin(w.x*x+w.z*z-w.p)*0.5+0.5;h+=w.a*2.2*seaS*(s*s*Math.sqrt(s)-0.38);}h*=m[1];}
+  if(m[2]>0.004){const d=m[0]*64,u=d/SURF.l+seaTs,n0=Math.floor(u),q=u-n0,n=n0%64,c=sst(0.36,0.5,q)*(1-sst(0.5,0.9,q)),f=n*0.618034%1;
+    h+=m[2]*SURF.h*seaGain*(0.8+0.25*seaS)*sst(60,26,d)*sst(0.5,11,d)*(0.62+0.38*f)*(0.74+0.26*Math.sin((x-seaOx+seaOx%8192)*0.045+n*1.7)*Math.sin((z-seaOz+seaOz%8192)*0.041-n*2.3))*(c-0.13);}
+  return h;
+}
+const seaTilt=(x,z,yaw,l,w)=>{const s=Math.sin(yaw),c=Math.cos(yaw);return [(seaOff(x-s*l,z-c*l)-seaOff(x+s*l,z+c*l))/(2*l),(seaOff(x+c*w,z-s*w)-seaOff(x-c*w,z+s*w))/(2*w)];}; // how steep towards the bow, and to the right
+const wetBlock=(x,y,z)=>{ // the block there, as far as swimming goes: in a crest there is water, in a trough there is none
+  const X=Math.floor(x),Z=Math.floor(z),b=getBlock(X,Math.floor(y),Z);
+  if(DIM===0&&y>SEA-2&&(b===AIR||b===WATER)){
+    const r=riverInfo(X,Z);
+    if(r&&r.rel<1&&r.fdx!==undefined&&Math.abs(y-r.surf)<3&&getBlock(X,r.surf,Z)===WATER&&getBlock(X,r.surf+1,Z)===AIR){
+      return y<riverHeight(x,z,r)+(r.surf===SEA?seaOff(x,z):0)?WATER:AIR;
+    }
+  }
+  if(DIM!==0||Math.abs(y-SEA)>4)return b;const o=seaOff(x,z);if(Math.abs(o)<0.02)return b;
+  if(o<0)return isWaterAny(b)&&getBlock(X,Math.floor(y-o),Z)===AIR?AIR:b;if(b!==AIR)return b;for(let q=Math.floor(y)-1;q>=Math.floor(y-o);q--){const c=getBlock(X,q,Z);if(c!==AIR)return isWaterAny(c)?c:b;}return b;};
+const seaShove=(x,z)=>{const m=seaMapAt(x,z);if(m[2]<0.05)return 1;const u=m[0]*64/SURF.l+seaTs;return u-Math.floor(u)<0.52?1.5:0;}; // a breaker shoves towards the beach with its front; its back does not pull out to sea again
+function seaCarry(dt){ // the water takes a swimmer along: up and down with every wave, less the deeper one is, and in front of a breaker towards the beach
+  const h=DIM===0?seaOff(P.x,P.z):0,d=SEA+0.9+h-P.y-1.2,k=Math.exp(-Math.max(0,d)*0.35);if(P.seaH!==null&&P.seaH!==undefined)P.seaD=Math.max(-0.25,Math.min(0.25,(h-P.seaH)*k));P.seaH=h;
+  if(k>0.2&&_sm[2]>0.05&&h){const g=seaTilt(P.x,P.z,0,0.8,0.8),q=8*k*dt*seaShove(P.x,P.z);P.vz+=g[0]*q;P.vx-=g[1]*q;}
+}
+function seaFloat(k,dt,ws,low){ // something that floats follows the water at once, but swings a little: k.vy; low: how far it stands above the water
+  const vw=k.wsl!==undefined&&dt>0?Math.max(-7,Math.min(7,(ws-k.wsl)/dt)):0,e=Math.abs(ws-(k.wsl===undefined?ws:k.wsl))>0.9?0:vw,ty=ws+low;k.wsl=ws;
+  k.vy+=(ty-k.y)*14*dt*(ty>k.y?1.8:1);k.vy=e+(k.vy-e)*Math.exp(-6*dt);}
+function takeSea(q,d){q.d=d;const X=(q.tx&3)*SEAN,Z=(q.tz&3)*SEAN;for(let j=0;j<SEAN;j++)SEAMAP.set(d?d.subarray(j*SEAN*4,(j+1)*SEAN*4):new Uint8Array(SEAN*4),((Z+j)*128+X)*4);seaTex.needsUpdate=true;}
+function seaFrame(dt){ // every frame
+  SEAU.uSeaLite.value=isTouch||saver;
+  const x=camera.position.x,z=camera.position.z,U=SEAU,on=seaOn&&DIM===0,t=furnNow()%SEAT0;U.uSeaO.value.w=on&&seaGain>0?1:0;if(!on)return;
+  if(Math.hypot(x-seaX,z-seaZ)>120)seaGain=0;seaX=x;seaZ=z; // somewhere else at once: the waves rise again when the map of that place is here
+  const X=Math.floor((x-192)/128),Z=Math.floor((z-192)/128);let miss=0,want=null,wd=1e9;
+  for(const [k,q] of SEAT)if(q.tx<X||q.tx>X+3||q.tz<Z||q.tz>Z+3){q.dead=true;SEAT.delete(k);}
+  for(let a=0;a<4;a++)for(let b=0;b<4;b++){const k=(X+a)+','+(Z+b);let q=SEAT.get(k);if(!q){SEAT.set(k,q={tx:X+a,tz:Z+b,job:0,d:null});takeSea(q,null);}if(q.d)continue;const d=Math.max(Math.abs(q.tx*128+64-x),Math.abs(q.tz*128+64-z));if(d<128)miss++;if(d<wd){wd=d;want=q;}}
+  if(want&&![...SEAT.values()].some(q=>q.job)){
+    if(POOL.length){const o=POOL[POOL.length-1];want.job=++jobN;JOBS.set(jobN,{o,sea:want});o.w.postMessage({k:'w',id:jobN,tx:want.tx,tz:want.tz});}
+    else if(!queue.length)takeSea(want,seaTile(want.tx,want.tz));}
+  if(miss)seaGain=Math.max(0,seaGain-dt);else seaGain=Math.min(1,seaGain+dt*0.4);
+  const s=(0.68+0.2*Math.sin(t*2*Math.PI*9/SEAT0)+0.08*Math.sin(t*2*Math.PI*31/SEAT0))*(1+0.35*rainLvl)*(1+0.75*stormLvl);seaS+=(s*seaGain-seaS)*Math.min(1,dt*0.35+(seaS>s*seaGain?dt:0));
+  const ox=seaOx=Math.floor(x/64)*64,oz=seaOz=Math.floor(z/64)*64,T2=2*Math.PI;seaTs=t/SURF.t%64;U.uSeaO.value.set(ox,oz,Math.min(180,viewR,RD*16-4),seaGain>0?1:0);
+  SEAW.forEach((w,i)=>{w.p=w.w*t;U.uSeaW.value[i].set(w.x,w.z,w.a*2.2*seaS,((w.x*ox+w.z*oz-w.p)%T2+T2)%T2);});
+  U.uSeaG.value.set(seaTs,SURF.h*seaGain*(0.8+0.25*seaS),ox%8192,oz%8192);U.uSeaC.value.setRGB(x-ox,camera.position.y-SEA-0.875,z-oz);
+  U.uSeaL.value.copy(sun.position.y>camera.position.y?sun.position:moon.position).sub(camera.position).normalize();
+}
 // Looking through water: the longer the way to the ground, the less of it shows. alight.x carries the depth too: 2*depth+light.
 matWater.onBeforeCompile=sh=>{
-  lightShader(sh);
-  sh.vertexShader='varying float vWay;\nvarying vec3 vHat;\n'+sh.vertexShader.replace(SWAY,'').replace('vLght=alight;','float dep=floor(alight.x*0.5+0.001);vLght=vec2(alight.x-dep*2.0,alight.y);vWay=0.0;{vec2 d=position.xz-uHull[0].xz;vec2 t=uHullT[0];vHat=vec3(d.x*t.x-d.y*t.y,d.x*t.y+d.y*t.x-1.5,uHull[0].w*step(abs(position.y-uHull[0].y-4.5),0.6));}').replace('#include <project_vertex>','#include <project_vertex>\n if(dep>0.0){float up=dot(mvPosition.xyz,(viewMatrix*vec4(0.0,1.0,0.0,0.0)).xyz);vWay=up<0.0?dep*min(4.0,length(mvPosition.xyz)/max(0.01,-up)):0.0;}');
-  sh.fragmentShader='varying float vWay;\nvarying vec3 vHat;\n'+sh.fragmentShader.replace('#include <color_fragment>','#include <color_fragment>\n diffuseColor.a=1.0-(1.0-diffuseColor.a)*exp(-vWay/14.0);diffuseColor.rgb*=0.55+0.45*exp(-vWay/45.0);if(vHat.z>0.5&&abs(vHat.x)<0.53&&abs(vHat.y)<0.53)diffuseColor.a=0.0;');
+  lightShader(sh);Object.assign(sh.uniforms,SEAU);
+  sh.vertexShader=SEAGL+'varying float vWay;varying vec3 vRun;\nvarying vec3 vHat;\n'+sh.vertexShader.replace(SWAY,'').replace('vLght=alight;','float dep=floor(alight.x*0.5+0.001);vLght=vec2(alight.x-dep*2.0,alight.y);float run=floor(dep/100.0+0.001);dep-=run*100.0;vRun=vec3(run,0.0,0.0);if(run>1.5){float a=mod(run-2.0,18.0)*0.3926991;vRun.yz=vec2(cos(a),sin(a));}float pinned=step(1.5,vLght.y);vLght.y-=pinned*2.0;vWay=0.0;vSea=vec4(0.0);vSeaF=0.0;vSeaP=position.xz-uSeaO.xy;\n if(uSeaO.w>0.0&&abs(position.y-'+(SEA+0.875)+')<0.004){float f=(1.0-smoothstep(uSeaO.z*0.6,uSeaO.z*0.92,length(vSeaP-uSeaC.xz)));if(f>0.0){float fo;vec4 mp=seaMap(vSeaP);vSeaF=f*min(1.0,(mp.y+mp.z)*3.0);if(mp.y+mp.z>0.004){float h=seaAt(vSeaP,mp,fo);vSea.w=max(0.001,fo*f);if(!uSeaLite){float e;vec2 q=vSeaP+vec2(0.6,0.0);vSea.x=(seaAt(q,seaMap(q),e)-h)/0.6*f;q=vSeaP+vec2(0.0,0.6);vSea.y=(seaAt(q,seaMap(q),e)-h)/0.6*f;}h*=f*(1.0-pinned);transformed.y+=h;vSea.z=h;}}}{vec2 d=position.xz-uHull[0].xz;vec2 t=uHullT[0];vHat=vec3(d.x*t.x-d.y*t.y,d.x*t.y+d.y*t.x-1.5,uHull[0].w*step(abs(transformed.y-uHull[0].y-4.5),0.6));}').replace('#include <project_vertex>','#include <project_vertex>\n if(dep>0.0){float up=dot(mvPosition.xyz,(viewMatrix*vec4(0.0,1.0,0.0,0.0)).xyz);vWay=up<0.0?dep*min(4.0,length(mvPosition.xyz)/max(0.01,-up)):0.0;}');
+  sh.fragmentShader='uniform bool uSeaLite;uniform sampler2D uRipple;varying float vWay;varying vec3 vRun;\nvarying vec3 vHat;\nvarying vec4 vSea;\nvarying vec2 vSeaP;\nvarying float vSeaF;\nfloat seaR(vec2 p){return fract(sin(dot(mod(p,1024.0),vec2(12.9898,78.233)))*43758.5453);}\nfloat seaN(vec2 p){vec2 i=floor(p),f=p-i;f=f*f*(3.0-2.0*f);return mix(mix(seaR(i),seaR(i+vec2(1.0,0.0)),f.x),mix(seaR(i+vec2(0.0,1.0)),seaR(i+1.0),f.x),f.y);}\nuniform vec4 uSeaO,uSeaG;\nuniform vec3 uSeaL,uSeaC;\n'+sh.fragmentShader.replace('#include <color_fragment>','#include <color_fragment>\n diffuseColor.a=1.0-(1.0-diffuseColor.a)*exp(-vWay/14.0);diffuseColor.rgb*=0.55+0.45*exp(-vWay/45.0);if(vHat.z>0.5&&abs(vHat.x)<0.53&&abs(vHat.y)<0.53)diffuseColor.a=0.0;'+SEAFR+RUNFR);
 };
 
 // --- chunk meshes ------------------------------------------------------------
@@ -4620,7 +4839,7 @@ function showChunk(c,S,W,L,typed){
   dropMesh(c);
   for(const k of ['signs','hoppers','beacons','jukes','fires','cmps','sens','buds','rods','nests'])c[k]=L[k];
   if(S&&S.p.length){c.mesh=new THREE.Mesh(partGeo(S,typed),matSolid);c.mesh.matrixAutoUpdate=false;scene.add(c.mesh);}
-  if(W&&W.p.length){c.wmesh=new THREE.Mesh(partGeo(W,typed),matWater);c.wmesh.renderOrder=2;c.wmesh.matrixAutoUpdate=false;scene.add(c.wmesh);}
+  if(W&&W.p.length){c.wmesh=new THREE.Mesh(partGeo(W,typed),matWater);c.wmesh.geometry.boundingSphere.radius+=3;c.wmesh.renderOrder=2;c.wmesh.matrixAutoUpdate=false;scene.add(c.wmesh);}
   c.made=(c.made||0)+1;if(!c.built)farHole(c,true);c.built=true;
 }
 function buildChunkMesh(cx,cz){ // right now, on the page itself
@@ -4676,7 +4895,7 @@ function startPool(){
     const url=URL.createObjectURL(new Blob(['const IN_WORKER=1;self.BLOCKDEFS='+JSON.stringify(MODDEF)+';'+CORESRC],{type:'text/javascript'}));
     for(let i=0;i<n;i++){
       const w=new Worker(url),o={w,i,know:new Map(),near:0,far:0,at:null};
-      w.onmessage=e=>{const r=e.data,j=JOBS.get(r.id);if(!j)return;JOBS.delete(r.id);quiet=0;j.o[j.far?'far':'near']--;if(r.k==='bad'){console.warn('worker',r.why);o.know.clear();w.postMessage({k:'keep',r:-1}); // it starts afresh
+      w.onmessage=e=>{const r=e.data,j=JOBS.get(r.id);if(!j)return;JOBS.delete(r.id);quiet=0;if(j.sea){j.sea.job=0;if(r.d&&!j.sea.dead)takeSea(j.sea,r.d);return;}j.o[j.far?'far':'near']--;if(r.k==='bad'){console.warn('worker',r.why);o.know.clear();w.postMessage({k:'keep',r:-1}); // it starts afresh
         if(j.far){j.far.job=0;j.far.bad=performance.now()+20000;}else{jobEnd(j);if(chunks===DIMCHUNKS[j.d])buildChunkMesh(j.cx,j.cz);}return;}arrived.push([j,r]);};
       w.onerror=e=>{e.preventDefault();poolGone();};
       w.postMessage({k:'hi',tavg:TILEAVG,small:isTouch,off:[...OFF]});POOL.push(o);
@@ -4684,7 +4903,7 @@ function startPool(){
   }catch(e){poolGone();}
 }
 function poolGone(){ // no workers here: the page does it all itself, as before, and sees less far
-  for(const o of POOL)o.w.terminate();POOL.length=0;for(const [k,c] of again)dirty.set(k,c);for(const j of [...JOBS.values(),...arrived.map(a=>a[0])]){const c=!j.far&&j.d===DIM&&chunks.get(j.key);if(c&&c.built)dirty.set(j.key,c);}again.clear();JOBS.clear();arrived=[];BUSY.clear();queued.clear();queue=[];
+  for(const o of POOL)o.w.terminate();POOL.length=0;for(const q of SEAT.values())q.job=0;for(const [k,c] of again)dirty.set(k,c);for(const j of [...JOBS.values(),...arrived.map(a=>a[0])]){const c=!j.far&&j.d===DIM&&chunks.get(j.key);if(c&&c.built)dirty.set(j.key,c);}again.clear();JOBS.clear();arrived=[];BUSY.clear();queued.clear();queue=[];
   if(RD>5)RD=5;FAR=0;
 }
 const BUSY=new Map(); // chunk -> its job
@@ -5162,8 +5381,8 @@ function updatePlayer(dt){
 
   if(spec){P.fly=true;P.y=Math.max(LOW()-8,Math.min(WH+80,P.y));}
   const wx=Math.floor(P.x),wzz=Math.floor(P.z);
-  const fb1=getBlock(wx,Math.floor(P.y+(P.swim?0.25:0.4)),wzz);
-  const fb2=getBlock(wx,Math.floor(P.y+(P.swim?0.5:1.2)),wzz);
+  const fb1=wetBlock(P.x,P.y+(P.swim?0.25:0.4),P.z);
+  const fb2=wetBlock(P.x,P.y+(P.swim?0.5:1.2),P.z);
   inWater=!spec&&(isFluid(fb1)||isFluid(fb2));
 
   if(!keys.KeyW&&!joyRun)sprintLatch=false;
@@ -5176,7 +5395,7 @@ function updatePlayer(dt){
   const web=!P.fly&&(fb1===WEB||fb2===WEB||getBlock(wx,Math.floor(P.y+0.05),wzz)===WEB);
   // under water one swims lying flat, where one looks; Shift or W twice: faster. Between low rocks one stays down
   if(P.swim){if(mz>0.3&&inWater)P.swimT=0.3;else P.swimT-=dt;if(P.fly||web||P.swimT<=0)standUp();}
-  else if(mz>0.3&&!P.fly&&!web&&!onLad&&!dead&&!P.rip&&isWaterAny(getBlock(wx,Math.floor(P.y+P.eye),wzz))&&getBlock(wx,Math.floor(P.y+P.eye+0.25),wzz)!==AIR)lieDown();
+  else if(mz>0.3&&!P.fly&&!web&&!onLad&&!dead&&!P.rip&&isWaterAny(wetBlock(P.x,P.y+P.eye,P.z))&&wetBlock(P.x,P.y+P.eye+0.25,P.z)!==AIR)lieDown();
   const swimming=P.swim&&inWater,fast=swimming&&(shift||sprintLatch)&&(food>6||!survival);
   if(P.swim)sp=swimming?(fast?5.8:3.9)*(besideDolphin(dt)?1.45:1)*(1+0.2*fxL(4))*(eatT>0||bowT>0?0.5:1):1.3;
   if(web)sp*=0.2;else if(!P.fly&&fb1>=BUSH+1&&fb1<BUSH+4)sp*=0.45;
@@ -5211,7 +5430,7 @@ function updatePlayer(dt){
     const up=spec?specV*0.86:12,ty=(keys.Space?up:0)+(shift?-up:0);
     P.vy+=(ty-P.vy)*(1-Math.exp(-10*dt));
   }else if(swimming){
-    const y=P.y+0.5,top=!isWaterAny(getBlock(wx,Math.floor(y+0.12),wzz)); // at the surface: a little leap, if one is fast enough
+    const y=P.y+0.5,top=!isWaterAny(wetBlock(P.x,y+0.12,P.z)); // at the surface: a little leap, if one is fast enough
     if(top)P.vy-=15*dt;else P.vy+=(Math.sin(pitch)*mz*sp+(keys.Space?2.6:0)-(keys.KeyC?2.6:0)-P.vy)*(1-Math.exp(-5*dt));
     P.strokeT=(P.strokeT||0)-dt*(fast?1.5:1);if(P.strokeT<=0){P.strokeT=1.1;SND.noise({dry:true,f:420+Math.random()*120,q:0.6,dur:0.7,vol:fast?0.13:0.08,type:'lowpass',atk:0.14,sweep:0.5});if(top)splashSound(0.08);}
   }else if(inWater){
@@ -5245,8 +5464,9 @@ function updatePlayer(dt){
   if(edge&&!bodyHits(P.x,P.y-0.6,P.z,PW,P.h)){P.z=pz;P.vz=0;}
   if(sprint||inWater)tire(Math.hypot(P.x-px,P.z-pz)*(sprint?0.1:0.01));
   if(inWater&&keys.Space&&P.hitWall&&!(swimming&&isWaterAny(getBlock(wx,Math.floor(P.y+1.4),wzz))))P.vy=Math.max(P.vy,6.4); // hop out of water
+  if(inWater&&!P.fly&&!spec)seaCarry(dt);else P.seaH=null;
   const vyBefore=P.vy;
-  const my=(P.vy+half)*dt;P.y+=my;if(!spec)collide(P,PW,P.h,1,my);
+  const my=(P.vy+half)*dt+(P.seaD||0);P.seaD=0;P.y+=my;if(!spec)collide(P,PW,P.h,1,my);
   if(!P.onGround&&P.vy<=0&&P.vy>-1.5&&!P.fly&&(bodyHits(P.x,P.y-0.012,P.z,PW,P.h)||(!P.down&&Math.abs(P.y-Math.round(P.y))<0.012&&getBlock(Math.floor(P.x),Math.round(P.y)-1,Math.floor(P.z))===SCAF)))P.onGround=true; // standing, even if this frame was too short to touch down
   if(P.y<LOW()-16&&!dead){
     if(survival&&!P.fly){iframe=0;damagePlayer(1000,undefined,undefined,true);}
@@ -5273,7 +5493,7 @@ function updatePlayer(dt){
   const landed=P.onGround&&!wasGround;if(P.glide||onLad||inWater||P.fly)P.wind=undefined;
   iframe-=dt;lastDmgT+=dt;
   const feetB=getBlock(Math.floor(P.x),Math.floor(P.y+0.2),Math.floor(P.z));
-  const headB=getBlock(Math.floor(P.x),Math.floor(P.y+P.eye),Math.floor(P.z));
+  const headB=wetBlock(P.x,P.y+P.eye,P.z);
   const springy=P.onGround&&!wasGround&&vyBefore<-4&&!sneaking()&&getBlock(Math.floor(P.x),Math.floor(P.y-0.2),Math.floor(P.z))===SLIMEB;
   if(P.fly&&!spec&&landed&&vyBefore<0)P.fly=false; // flown down onto the ground: walk on
   if(springy&&!P.fly){P.vy=-vyBefore*0.82;P.onGround=false;mobVoice('slime',0.3,false,1);}
@@ -5373,8 +5593,9 @@ let third=[0,1,2][kept('view')]||0,ME=null;const nextView=()=>{third=(third+1)%3
 function lookBack(){
   if(!third)return;
   const s=third===1?1:-1,cp=Math.cos(pitch),d=[Math.sin(yaw)*cp*s,-Math.sin(pitch)*s,Math.cos(yaw)*cp*s],c=camera.position;
-  const h=raycastVox(c.x,c.y,c.z,d[0],d[1],d[2],4),l=Math.max(0.4,(h&&isSolid(h.b)?h.t:4)-0.25);
+  const far=riding&&riding.def&&riding.def.cam||pass&&pass.cam||4,h=raycastVox(c.x,c.y,c.z,d[0],d[1],d[2],far),l=Math.max(0.4,(h&&isSolid(h.b)?h.t:far)-0.25);
   c.x+=d[0]*l;c.y+=d[1]*l;c.z+=d[2]*l;
+  if(riding||pass){const w=waterSurfY(c.x,P.y,c.z);if(w!==null&&P.y+P.eye>w&&c.y<w+0.7)c.y=w+0.7;} // on the water the view from behind stays above it
   if(third===2)camera.rotation.set(-pitch,yaw+Math.PI,0);
 }
 function updateMe(dt){
@@ -5384,7 +5605,7 @@ function updateMe(dt){
   ME.group.visible=true;
   dressAvatar(ME,heldT(),armorLook());
   if(swingT>0.98)ME.swing=1;
-  ME.sit=!!mount||!!riding||!!pass;ME.swim=P.swim;ME.glide=!!P.glide;ME.guard=shieldUp();ME.pitch=pitch;ME.x=P.x;ME.y=P.y;ME.z=P.z;ME.yaw=yaw;
+  ME.sit=!!mount||!!riding||!!pass;ME.stands=!!(riding&&riding.def&&riding.def.stands&&riding.def.stands(riding));ME.swim=P.swim;ME.glide=!!P.glide;ME.guard=shieldUp();ME.pitch=pitch;ME.x=P.x;ME.y=P.y;ME.z=P.z;ME.yaw=yaw;
   ME.group.visible=true;modHook('self',ME);poseAvatar(ME,Math.min(8,Math.hypot(P.vx,P.vz)),dt);
 }
 
@@ -7209,8 +7430,12 @@ function boardPass(m){
 function boardBoat(k){ // the bench behind somebody who rows
   const r=REM.get(k.owner);if(!r||r.dim!==DIM)return false;
   if(inRear(k,r)){toast('No room left in it');return true;}
-  pass={o:k.owner,n:k.n,boat:true,lost:0,yaw:k.group.rotation.y};P.fly=false;P.glide=false;P.rip=null;keys={};mineHeld=placeHeld=false;
+  pass={o:k.owner,n:k.n,boat:true,cam:k.def?k.def.cam:0,lost:0,yaw:k.group.rotation.y};P.fly=false;P.glide=false;P.rip=null;keys={};mineHeld=placeHeld=false;
   toast('You sit behind '+r.name+'. SPACE gets out');SND.tone({f:340,dur:0.12,vol:0.2,type:'triangle',slide:1.3});return true;
+}
+function keepSeat(){ // the friend's boat or plane has just moved on: I and my view go along at once, or a fast one would leave me a step behind
+  const r=pass&&pass.boat&&REM.get(pass.o),m=r&&r.dim===DIM&&r.ents.get(pass.n);if(!m||!m.def)return;
+  const s=m.def.seat(m,true),d=[s[0]-P.x,s[1]-P.y,s[2]-P.z];if(Math.hypot(...d)>20)return;[P.x,P.y,P.z]=s;camera.position.x+=d[0];camera.position.y+=d[1];camera.position.z+=d[2];
 }
 function outOfBoat(){
   const r=REM.get(pass.o),m=r&&r.dim===DIM&&r.ents.get(pass.n);pass=null;keys={};
@@ -7222,7 +7447,7 @@ function rideBoat(dt){
   if(m){const w=m.group.rotation.y;
     if([...REM.values()].some(q=>q.boat&&q.boat[2]&&q.boat[0]===pass.o&&q.boat[1]===pass.n&&q.dim===DIM&&!q.dead&&q.id<MYID)){pass=null;toast('Somebody else was quicker');return false;}
     if(Math.hypot(m.x-P.x,m.z-P.z)>60){pass=null;return false;}
-    pass.lost=0;[P.x,P.y,P.z]=benchAt(m,w,REAR);turnHead(w,angDiff(w,pass.yaw));pass.yaw=w;}
+    pass.lost=0;[P.x,P.y,P.z]=m.def?m.def.seat(m,true):benchAt(m,w,REAR);turnHead(w,angDiff(w,pass.yaw));pass.yaw=w;}
   P.vx=P.vy=P.vz=0;P.onGround=true;sitCam(dt,false);
   if(keys.KeyC||keys.ShiftLeft||keys.ShiftRight)outOfBoat();
   return true;
@@ -9438,6 +9663,24 @@ function aimTargets(){
 }
 // --- boats: a wooden hull with two oars and room for two (called kayak in here: the first ones were) ---------------
 const KAYAKS=[];
+// Vehicles of mods go the way boats go (KAYAKS): asked for, taken along, seen by the others. A mod has a list vehicles of
+// {kind, item, w, h, hint, build() -> {group,...}, drive(k,dt,c) one step, c: what the rider wants or null, look(k,dt,ghost) puts the model in place,
+//  pack(k) -> [number, whole number up to 4095] for the others, seat(k,rear) -> feet of who sits in it, and if wanted seats: 2, stands(k), cam (blocks behind it), free (the view does not turn with it), roll}.
+const VEH=new Map(),vehOf=t=>{for(const v of VEH.values())if(v.item===t)return v.mod.on?v:null;return null;},vehItem=k=>k.cart?MCART:k.def?k.def.item:KAYAKI;
+function spawnVeh(def,x,y,z,w){
+  const m=def.build();m.group.rotation.order='YXZ';scene.add(m.group);const k={x,y,z,vx:0,vy:0,vz:0,yaw:w,yawV:0,w:def.w,h:def.h,onGround:false,hitWall:false,rider:false,dim:DIM,oar:0,bobT:0,def,...m};KAYAKS.push(k);def.look(k,0.016);return k;
+}
+function vehTick(k,dt){
+  const d=k.def,on=k.rider&&playing&&!mapOpen&&!cmdOpen&&!invOpen,w=k.yaw,ax=v=>Math.abs(v)<0.15?0:Math.max(-1,Math.min(1,v));
+  d.drive(k,dt,k.rider?{f:on?ax((keys.KeyW?1:0)-(keys.KeyS?1:0)-joyY):0,t:on?ax((keys.KeyA?1:0)-(keys.KeyD?1:0)-joyX):0,yaw,pitch}:null);
+  if(k.y<LOW()-20){killKayak(KAYAKS.indexOf(k));return;}
+  d.look(k,dt);if(!k.rider)return;
+  if(dead){dismountKayak();return;}
+  rideTick(dt);if(!d.free)turnHead(k.yaw,k.yaw-w);[P.x,P.y,P.z]=d.seat(k,false);P.vx=P.vy=P.vz=0;P.onGround=true;
+  camera.position.set(P.x,P.y+P.eye,P.z);camera.rotation.set(pitch,yaw,(d.roll||0)*k.group.rotation.z*Math.cos(yaw-k.yaw));lookBack();
+  curFov+=(72+Math.min(16,Math.max(0,Math.hypot(k.vx,k.vz)-5)*0.45)-curFov)*Math.min(1,dt*4);setFov();
+  if(keys.KeyC||keys.ShiftLeft||keys.ShiftRight){keys={};dismountKayak();}
+}
 let riding=null;
 // ---- minecarts ----
 const CARTS=[];
@@ -9514,7 +9757,7 @@ function updateCarts(dt){
 const WANTV=new Map(); // what we asked for
 function takeVeh(v,ride){
   if(!v.ghost){if(ride)mountKayak(v);return;}
-  if(v.ex&1||(v.kind==='kayak'&&inRear(v))){toast('Somebody sits in it');return;}
+  if(v.ex&1||(v.kind!=='cart'&&inRear(v))){toast('Somebody sits in it');return;}
   const k=v.owner+'/'+v.n,w=WANTV.get(k),t=performance.now();
   if(w&&t-w.at<1500)return;
   if(WANTV.size>50)WANTV.clear();
@@ -9523,15 +9766,15 @@ function takeVeh(v,ride){
 function giveVeh(r,n){
   const v=Number.isInteger(n)&&[...KAYAKS,...CARTS].find(o=>o.nid===n&&o.dim===DIM);
   if(!v||v.rider||(!v.cart&&inRear(v,r))||Math.hypot(r.tx-v.x,r.ty-v.y,r.tz-v.z)>12)return;
-  NET.event({t:'vehok',to:r.id,i:n,k:v.cart?'cart':'kayak',x:v.x,y:v.y,z:v.z,w:v.yaw,d:DIM});
+  NET.event({t:'vehok',to:r.id,i:n,k:v.cart?'cart':v.def?v.def.kind:'kayak',x:v.x,y:v.y,z:v.z,w:v.yaw,d:DIM});
   if(v.cart)killCart(v);else killKayak(KAYAKS.indexOf(v));
 }
 function gotVeh(id,m){
   const k=id+'/'+m.i,w=WANTV.get(k);
   if(!w)return;
   WANTV.delete(k);
-  if(!w.ride||m.d!==DIM||!fin(m.x,m.y,m.z,m.w)||!near(m.x,m.z,20)||Math.abs(m.y-P.y)>20){giveOrDrop(m.k==='cart'?MCART:KAYAKI,1,0);return;} // too far off by now: keep it as an item
-  const v=m.k==='cart'?spawnCart(m.x,m.y,m.z,m.w):spawnKayak(m.x,m.y,m.z,m.w);
+  if(!w.ride||m.d!==DIM||!fin(m.x,m.y,m.z,m.w)||!near(m.x,m.z,20)||Math.abs(m.y-P.y)>20){giveOrDrop(m.k==='cart'?MCART:VEH.has(m.k)?VEH.get(m.k).item:KAYAKI,1,0);return;} // too far off by now: keep it as an item
+  const v=m.k==='cart'?spawnCart(m.x,m.y,m.z,m.w):VEH.has(m.k)?spawnVeh(VEH.get(m.k),m.x,m.y,m.z,m.w):spawnKayak(m.x,m.y,m.z,m.w);
   if(!dead&&!mount&&!riding&&playing)mountKayak(v);
 }
 function buildKayak(){
@@ -9578,7 +9821,7 @@ function mountKayak(k){
   pass=null;riding=k;k.rider=true;
   keys={};mineHeld=placeHeld=false;
   k.trip=0;k.sy=undefined;P.glide=false;P.fly=false;
-  toast(k.cart?'W / S push, SPACE gets out':'W / S row, A / D turn, SPACE gets out');
+  toast(k.def?k.def.hint:k.cart?'W / S push, SPACE gets out':'W / S row, A / D turn, SPACE gets out');
   SND.tone({f:340,dur:0.12,vol:0.2,type:'triangle',slide:1.3});
 }
 function dismountKayak(){
@@ -9605,7 +9848,8 @@ const benchAt=(k,w,f)=>[k.x-Math.sin(w)*f,k.y-0.32,k.z-Math.cos(w)*f],REAR=-0.62
 const inRear=(k,not)=>{const o=k.ghost?k.owner:MYID,n=k.ghost?k.n:k.nid;return !!(pass&&pass.boat&&pass.o===o&&pass.n===n)||[...REM.values()].some(q=>q!==not&&q.boat&&q.boat[2]&&q.boat[0]===o&&q.boat[1]===n&&q.dim===DIM&&!q.dead);};
 function seatPlayers(){ // the others say which boat they sit in: they are drawn in it, not where they were a moment ago
   for(const r of REM.values())if(r.boat&&r.dim===DIM&&!r.dead){
-    const [o,n,rear]=r.boat,w=REM.get(o),b=o===MYID?KAYAKS.find(k=>k.nid===n&&k.dim===DIM):w&&w.dim===DIM&&w.ents.get(n);if(!b||!b.oars||Math.hypot(b.x-r.tx,b.z-r.tz)>9)continue;
+    const [o,n,rear]=r.boat,w=REM.get(o),b=o===MYID?KAYAKS.find(k=>k.nid===n&&k.dim===DIM):w&&w.dim===DIM&&w.ents.get(n);if(!b||!(b.oars||b.def)||Math.hypot(b.x-r.tx,b.z-r.tz)>(b.def?70:9))continue;
+    if(b.def){r.stands=!!(b.def.stands&&b.def.stands(b));[r.x,r.y,r.z]=b.def.seat(b,!!rear);r.group.position.set(r.x,r.y,r.z);continue;}
     const [x,,z]=benchAt(b,b.group.rotation.y,rear?REAR:inRear(b,r)?0.2:-0.12);r.x=x;r.y=b.y-0.32;r.z=z;r.group.position.set(r.x,r.y,r.z);
   }
 }
@@ -9615,11 +9859,11 @@ function kayakAtRay(){ // the boat or cart in the crosshair, also somebody else'
   const cp=Math.cos(pitch);
   const dx=-Math.sin(yaw)*cp,dy=Math.sin(pitch),dz=-Math.cos(yaw)*cp;
   const h=rayFromCamera(),gh=[];let best=null,bt=h&&isSolid(h.b)?h.t+0.3:1e9;
-  for(const r of REM.values())if(r.dim===DIM)for(const e of r.ents.values())if(e.kind==='kayak'||e.kind==='cart')gh.push(e);
+  for(const r of REM.values())if(r.dim===DIM)for(const e of r.ents.values())if(e.kind==='kayak'||e.kind==='cart'||e.def)gh.push(e);
   for(const k of [...KAYAKS,...CARTS,...gh]){
     if(k===riding||(!k.ghost&&k.dim!==DIM))continue;
-    const w=k.cart||k.kind==='cart'?0.55:1.0;
-    const t=rayBox(P.x,P.y+P.eye,P.z,dx,dy,dz,k.x-w,k.y-0.1,k.z-w,k.x+w,k.y+0.75,k.z+w);
+    const w=k.cart||k.kind==='cart'?0.55:k.def&&k.def.reach||1.0;
+    const t=rayBox(P.x,P.y+P.eye,P.z,dx,dy,dz,k.x-w,k.y-0.1,k.z-w,k.x+w,k.y+(k.def?Math.max(0.5,k.def.h):0.75),k.z+w);
     if(t!==null&&t<4.2&&t<bt){bt=t;best=k;}
   }
   vehT=bt;return best;
@@ -9629,7 +9873,11 @@ function waterSurfY(x,y,z){
   for(let dy=2;dy>=-3;dy--){
     const yy=Math.floor(y)+dy;
     if(yy<LOW()||yy>=WH)continue;
-    if(isWaterAny(getBlock(fx,yy,fz))&&!isWaterAny(getBlock(fx,yy+1,fz)))return yy+0.82;
+    const t=getBlock(fx,yy,fz);
+    if(isWaterAny(t)&&!isWaterAny(getBlock(fx,yy+1,fz))){
+      const r=t===WATER&&channel(fx,yy,fz);
+      return (r?riverHeight(x,z,r)-0.055:yy+0.82)+(yy===SEA?seaOff(x,z):0);
+    }
   }
   return null;
 }
@@ -9715,7 +9963,7 @@ function updateDrops(dt){
     d.mesh.visible=d.dim===DIM;
     if(d.dim!==DIM){if(d.life<=0)killDrop(i);continue;}
     if(d.life<=0||d.y<LOW()-20){killDrop(i);continue;}
-    const fb=getBlock(Math.floor(d.x),Math.floor(d.y+0.1),Math.floor(d.z));
+    const fb=wetBlock(d.x,d.y+0.1,d.z);
     if(isLavaAny(fb)&&isNeth(d.t)){d.vy=1.2;d.vx*=0.9;d.vz*=0.9;}
     else if(isLavaAny(fb)){SND.noise({f:2500,q:0.6,dur:0.25,vol:0.12,type:'highpass'});killDrop(i);continue;}
     if(d.reel>0&&!dead){d.reel-=dt;d.pkT=0;const a=P.x-d.x,b=P.y+0.8-d.y,c=P.z-d.z,l=Math.hypot(a,b,c)||1;if(l<1.5||l>45)d.reel=0;d.vx=a/l*11;d.vy=b/l*11;d.vz=c/l*11;}
@@ -9751,7 +9999,7 @@ function updateKayaks(dt){
     const k=KAYAKS[i];
     k.group.visible=k.dim===DIM;
     if(k.dim!==DIM||(!k.rider&&!near(k.x,k.z,120)))continue;
-    k.bobT+=dt;
+    k.bobT+=dt;if(k.def){vehTick(k,dt);continue;}
     let f=0,t=0;
     if(k.rider&&playing&&!mapOpen&&!cmdOpen&&!invOpen){
       f=Math.max(-1,Math.min(1,(keys.KeyW?1:0)-(keys.KeyS?1:0)-joyY));t=Math.max(-1,Math.min(1,(keys.KeyA?1:0)-(keys.KeyD?1:0)-joyX));
@@ -9761,13 +10009,15 @@ function updateKayaks(dt){
     const ws=waterSurfY(k.x,k.y+0.4,k.z),inW=ws!==null&&k.y<ws+0.35;
     const under=inW?0:k.onGround?getBlock(Math.floor(k.x),Math.floor(k.y-0.2),Math.floor(k.z)):AIR,ice=under===ICE;
     // on water it glides, on land it hardly moves, on ice it flies
-    const drag=inW?2.1:ice?0.4:k.onGround?9:0.2,push=inW||ice?16.8:k.onGround?18:0;
+    const [sf,sr]=inW&&ws>SEA-3?seaTilt(k.x,k.z,k.yaw,0.95,0.6):[0,0];
+    const drag=inW?(k.rider&&sf<-0.08?1.6:2.1):ice?0.4:k.onGround?9:0.2,push=inW||ice?16.8:k.onGround?18:0;
     const fx=-Math.sin(k.yaw),fz=-Math.cos(k.yaw),a=(f>0?f*push:f*push*0.22)+(f===0&&t?push*0.08:0);
+    if(k.rider&&(sf||sr)){const q=dt*seaShove(k.x,k.z);k.vx+=(-9.8*sf*fx-5*sr*-fz)*q;k.vz+=(-9.8*sf*fz-5*sr*fx)*q;} // down the wave; only with somebody aboard, or empty boats would drift away
     k.vx+=fx*a*dt;k.vz+=fz*a*dt;k.yawV+=t*(inW||ice?6.6:k.onGround?3.6:0)*dt;
     if(inW){
       const ty=ws-0.14,wasFalling=k.vy<-7;
-      k.vy+=(ty-k.y)*14*dt*(ty>k.y?1.8:1);
-      k.vy*=Math.exp(-6*dt);
+      seaFloat(k,dt,ws,-0.14);
+      if(k.rider&&(k.spray=(k.spray||0)-dt)<=0&&sf>0.12&&Math.hypot(k.vx,k.vz)>3.5){k.spray=1.3;SND.noise({f:900,q:0.5,dur:0.45,vol:0.22,type:'lowpass',sweep:0.5});for(const q of [-0.6,0.6])blockParticles(Math.floor(k.x+fx*1.2-fz*q),Math.floor(k.y),Math.floor(k.z+fz*1.2+fx*q),WATER);} // the bow cuts into a wave
       if(wasFalling&&Math.abs(k.y-ty)<0.8){        // splashdown
         SND.noise({f:800,q:0.4,dur:0.5,vol:0.4,type:'lowpass'});
         for(let s2=0;s2<3;s2++)blockParticles(Math.floor(k.x),Math.floor(k.y),Math.floor(k.z),WATER);
@@ -9776,7 +10026,7 @@ function updateKayaks(dt){
       const cv=currentAt(Math.floor(k.x),Math.floor(k.y),Math.floor(k.z))
              ||currentAt(Math.floor(k.x),Math.floor(k.y-1),Math.floor(k.z));
       if(cv){k.vx+=cv[0]*6*dt;k.vz+=cv[1]*6*dt;}
-    }else{k.vy-=24*dt;if(k.vy<-40)k.vy=-40;}
+    }else{k.wsl=undefined;k.vy-=24*dt;if(k.vy<-40)k.vy=-40;}
     const fr=Math.exp(-drag*dt);k.vx*=fr;k.vz*=fr;k.yawV*=Math.exp(-2.4*dt);
     if(!k.rider&&!inW&&k.onGround)k.yawV*=fr;
     const sp=Math.hypot(k.vx,k.vz),cap=ice?18:12;
@@ -9799,8 +10049,8 @@ function updateKayaks(dt){
     }
     g.position.set(k.x,k.y+(inW?Math.sin(k.bobT*1.7)*0.02:0),k.z);
     g.rotation.order='YXZ';g.rotation.y=k.yaw;
-    g.rotation.z=inW?Math.sin(k.bobT*1.3)*0.02+k.yawV*0.02:0;
-    g.rotation.x+=((inW?Math.sin(k.bobT*1.1)*0.014:0)+Math.max(-0.5,Math.min(0.5,k.onGround?0:k.vy*0.045))-g.rotation.x)*Math.min(1,dt*10);
+    k.rl=(k.rl||0)+(Math.atan(sr)*0.8-(k.rl||0))*Math.min(1,dt*8);g.rotation.z=inW?Math.sin(k.bobT*1.3)*0.02+k.yawV*0.02+k.rl:0;
+    g.rotation.x+=((inW?Math.sin(k.bobT*1.1)*0.014+Math.atan(sf)*0.9:Math.max(-0.5,Math.min(0.5,k.onGround?0:k.vy*0.045)))-g.rotation.x)*Math.min(1,dt*10);
     if(k.rider){
       if(dead){dismountKayak();continue;}
       rideTick(dt);turnHead(k.yaw,turn);
@@ -9809,7 +10059,7 @@ function updateKayaks(dt){
       k.seat=(k.seat||0)+((inRear(k)?0.2:-0.12)-(k.seat||0))*Math.min(1,dt*6);
       [P.x,,P.z]=benchAt(k,k.yaw,k.seat);P.y=k.sy-0.32;
       P.vx=P.vy=P.vz=0;P.onGround=true;
-      camera.position.set(P.x,P.y+P.eye,P.z);camera.rotation.set(pitch,yaw,0);lookBack();
+      camera.position.set(P.x,P.y+P.eye,P.z);camera.rotation.set(pitch,yaw,g.rotation.z*0.3*Math.cos(yaw-k.yaw));lookBack();
       curFov+=(72+Math.max(0,sp-6)*0.8-curFov)*Math.min(1,dt*4);setFov();
       if(keys.KeyC||keys.ShiftLeft||keys.ShiftRight){keys={};dismountKayak();}
     }
@@ -10032,7 +10282,7 @@ function interact(){ // right click on something that reacts by itself; true if 
     const am=aimTargets().mob;
     if(am&&useMob(am))return true;
     const tk=kayakAtRay();
-    if(tk){if(tk.ghost&&tk.kind==='kayak'&&tk.ex&1&&boardBoat(tk))return true;takeVeh(tk,true);return true;}
+    if(tk){if(tk.ghost&&(tk.kind==='kayak'||tk.def&&tk.def.seats>1)&&tk.ex&1&&boardBoat(tk))return true;takeVeh(tk,true);return true;}
   }
   const h=rayFromCamera();
   if(!h)return false;
@@ -10205,6 +10455,13 @@ function doPlace(first=true){
     const y=onW?(waterSurfY(x,w.y+0.5,z)||w.y+0.5)-0.14:h?h.y+(h.ny>0?1.01:0.01):0;
     if((!onW&&!h)||bodyHits(x,y+0.02,z,0.55,0.48)){refuse();return;}
     useHeld();spawnKayak(x,y,z,yaw);blockSound(PLANKS,'place');swing();return;
+  }
+  const vd=vehOf(it);
+  if(vd){
+    if(!first)return;
+    const w=fluidAhead(),onW=w&&isWaterAny(w.b),x=onW?w.x+0.5:h?h.x+0.5+h.nx*(h.ny?0:1.1):0,z=onW?w.z+0.5:h?h.z+0.5+h.nz*(h.ny?0:1.1):0,y=onW?(waterSurfY(x,w.y+0.5,z)||w.y+0.5)-0.1:h?h.y+(h.ny>0?1.01:0.01):0;
+    if((!onW&&!h)||bodyHits(x,y+0.02,z,vd.w,vd.h)){toast('There is no room for it here');refuse();return;}
+    useHeld();spawnVeh(vd,x,y,z,yaw);blockSound(PLANKS,'place');swing();return;
   }
   if(it===EYEI){
     if(DIM!==0){toast('The eye only seeks strongholds in the Overworld');return;}
@@ -10389,7 +10646,7 @@ function tryBreakKayak(){
   if(!k)return false;
   const a=aimTargets();if(a.mob&&(a.t<vehT||k.ex&1))return false; // somebody stands in front of it or sits in it
   if(k.ghost){takeVeh(k,false);return true;}
-  const it=k.cart?MCART:KAYAKI;
+  const it=vehItem(k);
   if(survival){giveOrDrop(it,1,0);toast('+1 '+NAMES[it]);}
   blockParticles(Math.floor(k.x),Math.floor(k.y),Math.floor(k.z),k.cart?IRONBLK:PLANKS);
   SND.noise({f:900,q:0.7,dur:0.15,vol:0.2});
@@ -13614,7 +13871,7 @@ const nightC=new THREE.Color(0.015,0.03,0.09);
 const duskC=new THREE.Color(1.0,0.5,0.25);
 const wtint=$('wtint');
 function eyeFluid(){
-  const q=modHook('scope'),b=q?getBlock(Math.floor(q[0]),Math.floor(q[1]),Math.floor(q[2])):getBlock(Math.floor(P.x),Math.floor(P.y+P.eye),Math.floor(P.z)); // or where the periscope looks from
+  const q=modHook('scope'),b=q?getBlock(Math.floor(q[0]),Math.floor(q[1]),Math.floor(q[2])):wetBlock(P.x,P.y+P.eye,P.z); // or where the periscope looks from
   return isSrc(b)?WATER:b===LAVA?b:AIR;
 }
 function updateEnv(dt){
@@ -13649,7 +13906,7 @@ function updateEnv(dt){
     if(c.position.z-camera.position.z>CLR)c.position.z-=2*CLR;
     if(c.position.z-camera.position.z<-CLR)c.position.z+=2*CLR;
   });
-  const ef=eyeFluid();SWAYT.value=furnNow()%7200;
+  seaFrame(dt);const ef=eyeFluid();SWAYT.value=furnNow()%7200;
   if(ef!==WATER){DEEPC.value.set(1,1,1);CAUS.value=0;SEAV.hide();}
   if(ef===WATER){
     const rv=riverInfo(Math.floor(P.x),Math.floor(P.z)),dp=DIM!==0?0:Math.max(0,(rv&&rv.rel<1?Math.max(SEA,rv.surf):SEA)-P.y-P.eye),k=Math.exp(-dp/26),c=Math.exp(-Math.max(0,dp-8)/48),see=Math.min(RD*16-6,48+102*c); // clear near the top; the sun does not reach the deep sea
@@ -13848,7 +14105,7 @@ function loop(at){
   renderer.render(scene,camera);
   renderer.clearDepth();
   }
-  if(!third&&!(riding&&riding.oar)&&!mapOpen&&!spec&&!modHook('seated'))renderer.render(handScene,handCam);
+  if(!third&&!(riding&&(riding.oar||riding.def))&&!mapOpen&&!spec&&!modHook('seated'))renderer.render(handScene,handCam);
   if(shotFlag){
     shotFlag=false;
     try{
@@ -13978,6 +14235,8 @@ function dressAvatar(r,held,look){ // what someone holds and wears
   if(c[3])for(const l of r.legs)put(l,mbox(0.3,0.22,0.32,c[3],0,-0.62,-0.02));
 }
 function poseAvatar(r,sp,dt){
+  if(r.stands&&r.sit){r.sit=false;poseAvatar(r,0,dt);r.sit=true;r.arms[0].rotation.set(0.3,0,-0.9);r.arms[1].rotation.set(0.3,0,0.9);r.rode=true;return;} // on a surfboard: arms out
+  if(r.rode){r.rode=false;r.arms.forEach(m=>m.rotation.z=0);}
   r.phase+=sp*dt*2.1;
   const amp=r.sit?0:Math.min(0.9,sp*0.17),sw=Math.sin(r.phase)*amp;
   r.legs[0].rotation.x=r.sit?1.45:sw;r.legs[1].rotation.x=r.sit?1.45:-sw;
@@ -14106,6 +14365,7 @@ function makeGhost(kind,fl){
     const b=pack(MODEL[kind]()),baby=!!(fl&1);
     return {mob:true,...b,base:baby?0.55:b.base||1,baby,w:baby?b.w*0.6:b.w,h:baby?b.h*0.58:b.h};
   }
+  {const v=VEH.get(kind);if(v&&v.mod.on){const m=v.build();m.group.rotation.order='YXZ';return {...m,legs:[],base:1,def:v};}}
   const g=new THREE.Group();
   if(kind==='kayak'){const k=buildKayak();g.add(k.group);return {group:g,legs:[],base:1,oars:k.oars,row:k.row};}
   if(kind==='cart'){g.add(buildCart());g.rotation.order='YXZ';return {group:g,legs:[],base:1,tilt:true};}
@@ -14145,7 +14405,8 @@ function onEnts(id,m){
       scene.add(g.group);r.ents.set(n,g);
     }
     keep.add(n);
-    if(Math.hypot(x-g.x,y-g.y,z-g.z)>8){g.x=x;g.y=y;g.z=z;}
+    if(Math.hypot(x-g.x,y-g.y,z-g.z)>(g.def?70:8)){g.x=x;g.y=y;g.z=z;}
+    if(g.def){const t=performance.now(),a=(t-(g.at||t))/1000;g.gv=a>0.05&&a<1.5&&Math.hypot(x-g.tx,z-g.tz)<60?[(x-g.tx)/a,(y-g.ty)/a,(z-g.tz)/a]:[0,0,0];g.at=t;} // fast ones: go on as they went
     g.tx=x;g.ty=y;g.tz=z;g.tyaw=yw;g.fl=fl;
     if(g.ex!==ex){g.ex=ex;if(g.look)g.look(ex);sizeMob(g);}
   }
@@ -14159,7 +14420,8 @@ function updateGhosts(dt){
     if(r.ents.size&&(t-r.entT>4000||r.dim!==DIM)){clearGhosts(r);continue;}
     for(const g of r.ents.values()){
       const ox=g.x,oz=g.z;
-      g.x+=(g.tx-g.x)*k;g.y+=(g.ty-g.y)*k;g.z+=(g.tz-g.z)*k;g.yaw+=angDiff(g.tyaw,g.yaw)*k;g.age+=dt;
+      if(g.def&&g.gv){const a=Math.min(0.6,(t-g.at)/1000+(r.lag||0.1)),q=1-Math.exp(-7*dt);g.x+=g.gv[0]*dt+(g.tx+g.gv[0]*a-g.x)*q;g.y+=g.gv[1]*dt+(g.ty+g.gv[1]*a-g.y)*q;g.z+=g.gv[2]*dt+(g.tz+g.gv[2]*a-g.z)*q;}
+      else{g.x+=(g.tx-g.x)*k;g.y+=(g.ty-g.y)*k;g.z+=(g.tz-g.z)*k;}g.yaw+=angDiff(g.tyaw,g.yaw)*k;g.age+=dt;
       const sp=dt>0?Math.min(6,Math.hypot(g.x-ox,g.z-oz)/dt):0;
       g.phase+=sp*dt*5;
       const amp=sp>0.15?(g.wild&&g.h>2?.26:.55):0;
@@ -14179,6 +14441,8 @@ function updateGhosts(dt){
       g.group.scale.setScalar(g.base*((g.fl&2)&&g.mob&&!g.sway?1+0.17*(0.5+0.5*Math.sin(g.age*24)):1));
       g.group.position.set(g.x,g.y,g.z);
       if(g.spear){g.group.children[0].rotation.set(-g.fl,g.yaw,0);g.group.rotation.y=0;}else if(!g.fire)g.group.rotation.y=g.yaw;
+      if(g.def)g.def.look(g,dt,true);
+      if(g.oars&&DIM===0&&Math.abs(g.ty-SEA-0.7)<2.6){const s=waterSurfY(g.x,g.y+0.4,g.z);if(s!==null&&Math.abs(s-0.14-g.y)<1){g.y=s-0.14;g.group.position.y=g.y;const q=seaTilt(g.x,g.z,g.yaw,0.95,0.6),e=Math.min(1,dt*8);g.group.rotation.order='YXZ';g.group.rotation.x+=(Math.atan(q[0])*0.9-g.group.rotation.x)*e;g.group.rotation.z+=(Math.atan(q[1])*0.8-g.group.rotation.z)*e;}} // the same sea here: it lies on the wave I see
       if(g.arrow)g.group.children[0].rotation.x=-g.fl;
       if(g.tilt)g.group.rotation.x=g.fl;
       if(g.line)bobLine(g.line,r.x-Math.cos(r.yaw)*-0.35-Math.sin(r.yaw)*0.6-g.x,r.y+1.5-g.y,r.z-Math.sin(r.yaw)*0.35-Math.cos(r.yaw)*0.6-g.z);
@@ -14225,7 +14489,7 @@ function mirrorDragon(D,dt){
 
 // ---- sending ----
 let posLast='',posSent=0,entAt=0,entMany=false,netRan=0;const MV={x:0,y:0,z:0,ox:0,oy:0,oz:0}; // MV: how fast I really move
-const VER=22;let verTold=false,startT=0; // goes up with every round that adds blocks or items
+const VER=23;let verTold=false,startT=0; // goes up with every round that adds blocks or items
 function tellNew(){if(verTold)return;verTold=true;toast('There is a newer Blockcraft. Reload the page to get it');chatLine(null,'There is a newer Blockcraft. Please reload the page');}
 window.addEventListener('newversion',e=>{ // from index.html: the new version is already on this computer
   let k='blockcraft.new',had;try{had=sessionStorage.getItem(k);sessionStorage.setItem(k,e.detail);}catch(x){}
@@ -14253,7 +14517,7 @@ function netSendEnts(){
   const l=[],q=v=>Math.round(v*100)/100;
   const add=(o,kind,x,y,z,w,fl,ex)=>{if(l.length<60){const e=[o.nid||(o.nid=++netEntId),kind,q(x),q(y),q(z),q(w),fl];if(ex)e.push(ex);l.push(e);}};
   if(seen){
-    const boat=k=>add(k,'kayak',k.x,k.y,k.z,k.yaw,0,(k.rider?1:0)|k.oar);if(riding&&!riding.cart&&riding.dim===DIM)boat(riding); // first: somebody may sit in it
+    const boat=k=>{if(!k.def)return add(k,'kayak',k.x,k.y,k.z,k.yaw,0,(k.rider?1:0)|k.oar);const [a,b]=k.def.pack(k);add(k,k.def.kind,k.x,k.y,k.z,k.yaw,q(a),b|(k.rider?1:0));};if(riding&&!riding.cart&&riding.dim===DIM)boat(riding); // first: somebody may sit in it
     const drops=l=>{for(const d of l)add(d,'i'+d.t,d.x,d.y,d.z,0,d.pkT<=0?1:0);};
     const here=DROPS.filter(d=>d.dim===DIM);
     drops(here.slice(0,20)); // a big herd must not hide what lies on the ground
@@ -14565,7 +14829,7 @@ function netFresh(){ // net.js is about to send: what is true right now
   netSendPos();if(!entMany||t-entAt>=180){entAt=t;netSendEnts();}
 }
 function updateNet(dt){
-  updatePlayers(dt);updateGhosts(dt);processDirty();
+  updatePlayers(dt);updateGhosts(dt);keepSeat();processDirty();
   netRan=performance.now();
   if(dt>0){const k=Math.min(1,dt*20),far=Math.hypot(P.x-MV.ox,P.y-MV.oy,P.z-MV.oz)>Math.max(1,60*dt);for(const a of ['x','y','z']){MV[a]=far?0:MV[a]+((P[a]-MV['o'+a])/dt-MV[a])*k;MV['o'+a]=P[a];}}
   netHudT+=dt;if(netHudT>=0.5){netHudT=0;updateNetHud();}
@@ -14575,7 +14839,7 @@ function updateNet(dt){
 // Whoever switches one on does it for everybody (kept with the world, like the clock). A mod gets G to work with and gives back
 // {id,name,about,commands,enable,disable,mayStop} and any of the functions that are called here and there with modHook. Its blocks, things, ore and recipes
 // it describes in window.BLOCKDEFS (see MODDEF). The game itself knows none of them: without the file, or with the mod off, it is the plain game.
-const MODG={port:PORT,settled:()=>!!NET&&NET.stores.some(s=>s.ready), // settled: what the world keeps has arrived
+const MODG={mbox,move:moveEnt,sea:waterSurfY,seaOff,tilt:seaTilt,float:seaFloat,angDiff,port:PORT,settled:()=>!!NET&&NET.stores.some(s=>s.ready), // settled: what the world keeps has arrived
   atlas:tex,texOf,uvOf:(t,u,v)=>[(t&7)*0.125+UVPAD+u*(0.125-2*UVPAD),1-((t>>3)+1)*ROWV+UVPADV+v*(ROWV-2*UVPADV)], // the pictures of the blocks
   B:{DSTI,SPLANK,BPLANK,SPRUCELOG,LAMP,COPB,SHELF,WOOLR,WOOLB,WOOLK,WOOLO,WOOLY,FURN,CRAFT,CHEST,HAY,MELON,LADDER,COBBLE},
   P,SND,SEA,WORLD,MYID,REM,scene,camera,getBlock,built:(x,z)=>chunks.has(ckey(x>>4,z>>4)),isSolid,heightAt,topAt,overAt,roughHeight:baseHeightAt,toast,toward,touch:isTouch,
@@ -14606,6 +14870,7 @@ const MODG={port:PORT,settled:()=>!!NET&&NET.stores.some(s=>s.ready), // settled
     for(const m of [...MOBS])if(!m.dead&&Math.hypot(m.x-cx,m.y-cy,m.z-cz)<r*2.2)damageMob(m,999,false);
   }};
 const MODS=(window.BLOCKMODS||[]).map(f=>Object.assign(f(MODG),{on:false,by:''})),MODKEY='blockcraft.mods.'+WORLD,modOf=c=>MODS.find(m=>m.on&&Object.hasOwn(m.commands,c));
+for(const m of MODS)for(const v of m.vehicles||[]){v.mod=m;VEH.set(v.kind,v);}
 function modHook(f,...a){for(const m of MODS)if(m.on&&m[f]){const r=m[f](...a);if(r)return r;}return null;}
 function modThings(id,on){ // the things of a mod come or go with it, its ore too
   const l=MODDEF.filter(d=>d.id===id);for(const d of l)for(const q of d.things||[])if(on)OFF.delete(q.t);else OFF.add(q.t);
@@ -14629,7 +14894,7 @@ function seamTurn(s,on){ // land that is here already: only the ore changes, and
 }
 function modSet(m,on,by){
   if(m.on===on)return;
-  if(on){modThings(m.id,true);m.on=true;m.by=by;m.enable();}else{m.disable();m.on=false;modThings(m.id,false);}
+  if(on){modThings(m.id,true);m.on=true;m.by=by;m.enable();}else{m.disable();m.on=false;for(const k of KAYAKS.filter(k=>k.def&&k.def.mod===m)){killKayak(KAYAKS.indexOf(k));if(survival)giveOrDrop(k.def.item,1,0);}modThings(m.id,false);}
   for(const c of Object.keys(m.commands)){const i=CMD_LIST.indexOf(c);if(on&&i<0)CMD_LIST.push(c);else if(!on&&i>=0)CMD_LIST.splice(i,1);}
   if(modP.style.display==='flex')modRows();
 }
