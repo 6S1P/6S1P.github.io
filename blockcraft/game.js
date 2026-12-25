@@ -13389,8 +13389,8 @@ function pastGo(d){ // -1 older, 1 newer; past the newest comes back what was be
 let cmdBuf='',cmdTabIdx=-1,cmdTabList=[],cmdTabStem='';
 let skySet=0; // /weather for everybody: 0 comes and goes by itself, 1 clear, 2 rain, 3 thunderstorm
 const SKIES=['auto','clear','rain','thunder'],SKYOF={auto:0,normal:0,reset:0,clear:1,sun:1,sunny:1,rain:2,rainy:2,thunder:3,storm:3,thunderstorm:3};
-const CMD_LIST=['gamemode','time','weather','tp','difficulty','seed','mod','help','kill'];
-const CMD_SPEC={difficulty:[['peaceful','normal']],gamemode:[['survival','creative','spectator']],weather:[SKIES],sub:[['summon','spawn','reset']],
+const CMD_LIST=['animals','gamemode','time','weather','tp','difficulty','seed','mod','help','kill'];
+const CMD_SPEC={animals:[['off']],difficulty:[['peaceful','normal']],gamemode:[['survival','creative','spectator']],weather:[SKIES],sub:[['summon','spawn','reset']],
   time:[['set'],['day','night','noon','midnight','sunrise','sunset']],get tp(){return [['pier','mountain',...[...REM.values()].map(r=>r.name)]];}};
 function cmdCandidates(buf){
   const parts=buf.replace(/^\//,'').split(' ');
@@ -13483,10 +13483,112 @@ function tpCommand(p){
   if(!survival){let air=true;for(let k=0;k<4;k++)if(getBlock(Math.floor(P.x),Math.floor(P.y)-k,Math.floor(P.z))!==AIR)air=false;P.fly=air;}
   toast('With '+r.name);
 }
+// A private, stationary field guide. Only the finished meshes enter this scene.
+// No MOBS, block edits, persistent pets, AI, collisions, or network updates.
+const LINEUP=[
+  ['crab','frog','bee','rabbit','cat','chicken','parrot','duck','gull','fox','turtle','fish'],
+  ['squid','angler','goat','wolf','pig','sheep','monkey','dolphin','manta','jelly','shoal','tuna'],
+  ['strider','hoglin','panda','deer','giraffe','elephant','cow','horse','whale','shark','swordf','grouper']
+];
+const LINEUP_NAMES={gull:'Seagull',fish:'Reef fish',shoal:'School fish',goat:'Mountain goat',turtle:'Sea turtle',manta:'Manta ray',jelly:'Jellyfish',angler:'Anglerfish',swordf:'Swordfish'};
+let lineup=null;
+function clearLineup(){
+  if(!lineup)return;
+  for(const m of lineup.children){
+    m.geometry.dispose();
+    if(m.material.map&&m.material.map!==skinTex)m.material.map.dispose();
+    m.material.dispose();
+  }
+  lineup=null;
+}
+function lineupModel(k){
+  if(k==='jelly'||k==='angler'||k==='shoal')return SEAV.sample(k);
+  const b=MODEL[k]?MODEL[k]():wildModel(k),g=b.group;
+  if(b.look)b.look(k==='fish'?2:0);
+  if(b.flap)b.flap(.23,0);
+  if(k==='giraffe'){b.wild.neck.rotation.x=-.28;b.head.rotation.x=.22;}
+  if(k==='elephant')for(const p of b.wild.trunk)p.rotation.x=.17;
+  if(k==='manta'||k==='whale'||k==='gull')b.wild.wings.forEach((p,i)=>p.rotation.z=(i?1:-1)*(k==='whale'?-.3:.32));
+  return g;
+}
+function showLineup(arg){
+  if(arg&&arg!=='off'){toast('Use /animals or /animals off');return;}
+  clearLineup();
+  if(arg==='off'){toast('Animal display cleared');return;}
+  const gallery=new THREE.Scene(),cv=document.createElement('canvas');
+  cv.width=cv.height=1024;
+  const ctx=cv.getContext('2d');
+  ctx.font='bold 58px Arial,sans-serif';ctx.textAlign='center';ctx.textBaseline='middle';
+  // Bake all poses, stands and nameplates into three draw calls, even on a phone.
+  const batches=Array.from({length:3},()=>({p:[],c:[],uv:[],idx:[]}));
+  const v=new THREE.Vector3();
+  function bake(obj,sign=-1){
+    obj.updateMatrixWorld(true);
+    obj.traverseVisible(o=>{
+      if(!o.isMesh)return;
+      const g=o.geometry,{position:a,color:c,uv}=g.attributes;
+      const which=sign>=0?2:o.material===skinMat?1:0,B=batches[which],n=B.p.length/3;
+      for(let i=0;i<a.count;i++){
+        v.fromBufferAttribute(a,i).applyMatrix4(o.matrixWorld);B.p.push(v.x,v.y,v.z);
+        if(which===2)B.uv.push((sign%4+uv.getX(i))/4,1-(Math.floor(sign/4)+1-uv.getY(i))/10);
+        else{
+          if(c)B.c.push(c.getX(i),c.getY(i),c.getZ(i));else B.c.push(1,1,1);
+          if(which===1)B.uv.push(uv.getX(i),uv.getY(i));
+        }
+      }
+      if(g.index){for(const i of g.index.array)B.idx.push(n+i);}
+      else for(let i=0;i<a.count;i++)B.idx.push(n+i);
+    });
+    obj.traverse(o=>{if(o.isMesh&&o.material!==skinMat)o.geometry.dispose();});
+  }
+  for(let row=0;row<LINEUP.length;row++)for(let i=0;i<LINEUP[row].length;i++){
+    const k=LINEUP[row][i],n=row*12+i,r=[9,13,17][row],a=(i-5.5)*.179;
+    const base=new THREE.Group(),model=lineupModel(k);
+    model.rotation.y=Math.PI-(i<6?-1:1)*(['whale','shark','swordf','grouper','fish','shoal','dolphin','tuna'].includes(k)?1.15:.58);
+    if(k==='manta'||k==='crab')model.rotation.x=.52;
+    if(k==='whale'||k==='shark'||k==='swordf')model.rotation.z=-.25;
+    model.updateMatrixWorld(true);
+    const bounds=new THREE.Box3(),part=new THREE.Box3();
+    model.traverseVisible(o=>{
+      if(!o.isMesh)return;
+      if(!o.geometry.boundingBox)o.geometry.computeBoundingBox();
+      bounds.union(part.copy(o.geometry.boundingBox).applyMatrix4(o.matrixWorld));
+    });
+    const size=bounds.getSize(new THREE.Vector3()),mid=bounds.getCenter(new THREE.Vector3());
+    const scale=r*.135/Math.max(size.x,size.y,size.z*.84);
+    model.scale.setScalar(scale);
+    // Keep the low swimming poses visible above the lip of the upper shelves.
+    const lift=['whale','shark','swordf','grouper','fish','shoal','dolphin','manta','tuna','gull'].includes(k)?.038:0;
+    model.position.set(-mid.x*scale,-bounds.min.y*scale+.02+lift*r,-mid.z*scale);
+    base.add(model,mbox(r*.157,r*.016,r*.123,0x233949,0,-r*.008,0),
+      mbox(r*.157,r*.004,r*.123,[0x80e1bf,0xffc663,0x80cbff][row],0,0,0));
+    base.position.set(Math.sin(a)*r,[.27,2.62,6.6][row],-Math.cos(a)*r);base.rotation.y=-a;
+    bake(base);
+    const x=n%4*256,y=Math.floor(n/4)*102.4;
+    ctx.fillStyle='#142531';ctx.fillRect(x,y,256,103);
+    ctx.fillStyle='#fff8de';ctx.fillText(LINEUP_NAMES[k]||k[0].toUpperCase()+k.slice(1),x+128,y+51,238);
+    const plate=new THREE.Mesh(new THREE.PlaneGeometry(r*.155,r*.052),mobMat);
+    plate.position.copy(base.position);plate.position.y-=r*.029;plate.rotation.y=-a;
+    plate.translateZ(r*.062);bake(plate,n);
+  }
+  const labels=new THREE.CanvasTexture(cv);
+  for(const [i,b] of batches.entries()){
+    const geo=new THREE.BufferGeometry();
+    geo.setAttribute('position',new THREE.Float32BufferAttribute(b.p,3));
+    if(b.c.length)geo.setAttribute('color',new THREE.Float32BufferAttribute(b.c,3));
+    if(b.uv.length)geo.setAttribute('uv',new THREE.Float32BufferAttribute(b.uv,2));
+    geo.setIndex(b.idx);
+    gallery.add(new THREE.Mesh(geo,new THREE.MeshBasicMaterial({vertexColors:i!==2,map:[null,skinTex,labels][i]})));
+  }
+  gallery.position.set(P.x,P.y,P.z);gallery.rotation.y=yaw;gallery.userData.dim=DIM;
+  lineup=gallery;
+  toast('Frozen animals · Look around · /animals off to clear');
+}
 function execCmd(str){
   const raw=str.trim().replace(/^\//,'');
   if(!raw)return;
   const p=raw.split(/\s+/),c=p[0].toLowerCase();
+  if(c==='animals')return showLineup(p[1]);
   if(c==='gamemode'||c==='gm'){
     const a=(p[1]||'').toLowerCase();
     if(a==='survival'||a==='s'||a==='0'){setMode(true);keep('mode','survival');toast('Game mode: Survival');}
@@ -13512,7 +13614,7 @@ function execCmd(str){
   else if(c==='kill'){if(survival)damagePlayer(999,P.x+1,P.z);else toast('Only in survival');}
   else if(c==='mod')modCommand(p);
   else if(modOf(c))modOf(c).commands[c](p);
-  else if(c==='help'){toast('/gamemode  /difficulty  /time set  /weather  /tp  /seed  /mod  /kill'+MODS.filter(m=>m.on).map(m=>Object.keys(m.commands).map(q=>'  /'+q).join('')).join(''));}
+  else if(c==='help'){toast('/animals  /gamemode  /difficulty  /time set  /weather  /tp  /seed  /mod  /kill'+MODS.filter(m=>m.on).map(m=>Object.keys(m.commands).map(q=>'  /'+q).join('')).join(''));}
   else toast('Unknown command: /'+c);
 }
 $('cmdinput').readOnly=true;
@@ -13894,7 +13996,13 @@ const SEAV=(()=>{
     const sun=Math.max(0,light-0.35)*Math.exp(-dp/15)*(dp>0.4?1:0);for(let i=0;i<RN;i++){const m=rays[i];m.visible=sun>0.01;if(!m.visible)continue;const S=11,gx=Math.floor(cx/S)+(i%4)-1.5+0.5,gz=Math.floor(cz/S)+((i/4)|0)-1,o=hash2(gx*7+3,gz*11),x=(gx+0.2+o*0.6)*S,z=(gz+0.2+hash2(gz,gx*3)*0.6)*S,d=Math.hypot(x-cx,z-cz);
       m.position.set(x,SEA+0.6,z);m.scale.set(1.6+o*3.4,20+o*13,1);m.rotation.set(0,Math.atan2(cx-x,cz-z),0.24+o*0.12);m.material.opacity=sun*0.34*(0.55+0.45*Math.sin(t*(0.35+o*0.4)+o*30))*Math.min(1,d/6)*Math.max(0,1-d/30);}
   }
-  return {update,hide(){if(grp.visible)frame++;grp.visible=false;},get counts(){return {fish:fish.count,jelly:jelly.filter(m=>m.visible).length,angler:angs.filter(m=>m.visible).length};},halo};
+  function sample(k){
+    const g=(k==='jelly'?jellyG:k==='angler'?angG:fish.geometry).clone(),c=g.attributes.color;
+    const tint=k==='jelly'?JCOL[0]:k==='shoal'?FCOL[0]:[1,1,1];
+    for(let i=0;i<c.count;i++)c.setXYZ(i,c.getX(i)*tint[0],c.getY(i)*tint[1],c.getZ(i)*tint[2]);
+    return new THREE.Mesh(g,mobMat);
+  }
+  return {update,sample,hide(){if(grp.visible)frame++;grp.visible=false;},get counts(){return {fish:fish.count,jelly:jelly.filter(m=>m.visible).length,angler:angs.filter(m=>m.visible).length};},halo};
 })();
 // --- environment: day/night, fog, water tint ---------------------------------
 let tday=0.30,dayCount=1,shotFlag=false;
@@ -14137,6 +14245,10 @@ function loop(at){
   renderer.clear();
   renderer.render(scene,camera);
   renderer.clearDepth();
+  if(lineup){
+    if(DIM!==lineup.userData.dim||lineup.position.distanceTo(P)>64)clearLineup();
+    else{renderer.render(lineup,camera);renderer.clearDepth();}
+  }
   }
   if(!third&&!(riding&&(riding.oar||riding.def))&&!mapOpen&&!spec&&!modHook('seated'))renderer.render(handScene,handCam);
   if(shotFlag){
