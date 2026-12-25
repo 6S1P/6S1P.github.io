@@ -690,7 +690,7 @@ const endpoint='https://blockcraft-island-login.pages.dev';
 const $=id=>document.getElementById(id);
 const local=k=>{try{return localStorage.getItem(k);}catch{return null;}};
 const remember=(k,v)=>{try{if(v===null)localStorage.removeItem(k);else localStorage.setItem(k,v);}catch{}};
-const sessionKey='blockcraft.island.session.v1';
+const sessionKey='blockcraft.island.session.v1',nameKey='blockcraft.island.lastName';
 let token=local(sessionKey)||'';
 function forget(t){
   if(local(sessionKey)===t)remember(sessionKey,null);
@@ -709,7 +709,10 @@ async function api(op,data={},keepalive=false,retry=1){
       throw Object.assign(new Error(out.error),{status:res.status});
     }
     if(out.token){token=out.token;remember(sessionKey,token);}
-    if(op==='logout'||data.signOut)forget(t);
+    if(op==='logout'||data.signOut){
+      if(local(sessionKey)===t)remember(nameKey,null);
+      forget(t);
+    }
     if(op==='me'&&!out.user)forget(t);
     return out;
   }catch(e){
@@ -759,7 +762,7 @@ function session(account){
       try{
         current.capture?.();
         if(await sync('leave')){
-          close();try{sessionStorage.setItem('bc.travel',id);}catch{}
+          close();
           location.replace(url);
         }
       }finally{flushing=false;}
@@ -832,13 +835,13 @@ return new Promise(resolve=>{
     </svg><div class="acPlace"><a href="./legacy/" target="_top">Old world</a> <span>Island</span></div>
     </aside><form class="acForm" autocomplete="off">
     <h1 id="acTitle">Your player</h1><p id="acInfo">Connecting…</p>
-    <label id="acNameRow">Player name<input id="acName" maxlength="16" spellcheck="false" autocapitalize="words" autocomplete="username"></label>
+    <label id="acNameRow" hidden>Player name<input id="acName" maxlength="16" spellcheck="false" autocapitalize="words" autocomplete="username"></label>
     <div class="acPins" hidden>
       <label>4-digit PIN<input id="acPin" inputmode="numeric" type="password" autocomplete="off" maxlength="4" pattern="[0-9]{4}" placeholder="••••"></label>
       <label id="acAgainRow">Confirm PIN<input id="acAgain" inputmode="numeric" type="password" autocomplete="off" maxlength="4" pattern="[0-9]{4}" placeholder="••••"></label>
     </div>
     <p id="acError" role="alert" hidden></p>
-    <button id="acGo" class="acPrimary" disabled>Continue</button>
+    <button id="acGo" class="acPrimary" hidden disabled>Continue</button>
     <button id="acBack" type="button" hidden>Back</button>
     </form></section>`;
   $('overlay').inert=true;
@@ -854,25 +857,37 @@ return new Promise(resolve=>{
     $('acNameRow').hidden=step!=='name';
     root.querySelector('.acPins').hidden=!['login','register'].includes(step);
     $('acAgainRow').hidden=step!=='register';
-    pin.value=again.value='';go.textContent=action;go.disabled=false;
+    pin.value=again.value='';go.textContent=action;go.hidden=go.disabled=false;
     back.hidden=!alt;back.textContent=alt;message('');
   };
   const identify=()=>show('name','Who’s playing?','Use a nickname. Game owners can see when you join and leave.','Continue');
   const welcome=()=>show('ready','Hi, '+user.name,'You’re signed in on this browser.','Play','Switch player');
   async function init(){
+    take=null;
     user=token?(await api('me')).user:null;
-    let travel;try{travel=sessionStorage.getItem('bc.travel');sessionStorage.removeItem('bc.travel');}catch{}
+    let notice;try{notice=sessionStorage.getItem('bc.message');sessionStorage.removeItem('bc.message');}catch{}
     if(window.BATTLE&&user?.id!==window.BATTLE.id){location.replace('./?room='+encodeURIComponent(room));return;}
-    if(user&&(travel===user.id||window.BATTLE)){await play();return;}
-    input.value='';
+    // A browser that was just moved out of the world must not try to reclaim it.
+    if(user&&!notice){await play(true);return;}
+    input.value=local(nameKey)||'';
     user?welcome():identify();
-    try{message(sessionStorage.getItem('bc.message'));sessionStorage.removeItem('bc.message');}catch{}
+    message(notice);
   }
-  async function play(){
+  async function play(resuming=false){
     const backup='blockcraft.pending.'+room+'.'+user.id;
     let pending;try{pending=JSON.parse(local(backup));}catch{}
-    const data=await api('enter',{id:user.id,take,pending});
+    const enter=()=>api('enter',{id:user.id,take,pending});
+    let data=await enter();
+    // On a fast reload the previous page's final save may still be in flight.
+    // Retry without permission to take over a session on another device.
+    if(resuming&&data.conflict&&performance.getEntriesByType('navigation')[0]?.type==='reload'){
+      for(const ms of [250,750]){
+        await new Promise(done=>setTimeout(done,ms));
+        data=await enter();if(!data.conflict)break;
+      }
+    }
     if(data.conflict){take=data.conflict;show('move','Already playing','Continue as '+user.name+' here? The other browser will leave. If it’s offline, you’ll resume from the last saved progress.','Continue here','Cancel');return;}
+    remember(nameKey,data.name);
     remember(backup,null);
     window.islandAccount=session(data);
     $('nameIn').value=data.name;$('nameIn').readOnly=true;
@@ -898,7 +913,7 @@ return new Promise(resolve=>{
         if(!/^\d{4}$/.test(pin.value))throw Error('Enter four digits.');
         if(stage==='register'&&again.value!==pin.value)throw Error('PINs do not match.');
         const data=await api(stage,{name:input.value,pin:pin.value,confirm:again.value});
-        user=data.user;welcome();
+        user=data.user;welcome();go.disabled=back.disabled=true;
       }
       await play();
     }catch(e){
@@ -908,15 +923,18 @@ return new Promise(resolve=>{
     finally{working=false;go.disabled=back.disabled=false;}
   }
   form.onsubmit=e=>{e.preventDefault();action(false);};back.onclick=()=>action(true);
-  init().catch(()=>show('retry','Connection lost','Check your connection to the Island.','Try again'));
+  init().catch(e=>{
+    if(e.status===401){user=null;input.value=local(nameKey)||'';identify();message(e.message);}
+    else show('retry','Could not join',e.message||'Check your connection to the Island.','Try again');
+  });
 });
 
 };</script>
 <script>
 // Loads the game. github.io is very slow on some networks, so the same files are also fetched from faster mirrors.
 // tools/stamp.mjs fills in COMMIT and HASH when publishing; a file whose hash differs is refused, wherever it came from.
-const COMMIT='fcf9ca619156360cc0ed683a08078da0dfda7cfa',HASH={"ui.js":"sha384-Ct0zmgf+rJBQE05UqkrbXHVS9BiyxzCHbg+xjvyOkpXWxLXUGtl7QewGZcMS0eOZ","three.min.js":"sha384-CI3ELBVUz9XQO+97x6nwMDPosPR5XvsxW2ua7N1Xeygeh1IxtgqtCkGfQY9WWdHu","net.js":"sha384-JpmG1KNN7hR6NQY7MZg5UkzysMfvlVF3i88qlmJEZEl46oJkvaS/DFm3Rj/jvCrF","submarine.js":"sha384-LjMar27CTpQBM/rMiovmnQnav9d8a7UyiexwUqHF/x4ullCKNHmUg9za7DAatGul","furniture.js":"sha384-AO6ZZciU3MhQTG5VJ1Gu3iaa/vclK6GlcBlbFcVTuP19O6r7b6bGozAtmC7gjl/8","rides.js":"sha384-Q0xSMRkQx5kgS5DPzPl85wfIa9/qv97mH31nNlh5wBdnbY2q23gOte7CORVQ2rc0","trees.js":"sha384-IFUQOs+vvFPiH+9D/P0aoVZOo8mgWBGRfMSOu7lKN/S2R9YQWBQoEit9aD99Wgfl","island.js":"sha384-3N8y/j9e0eN3uBSzpcG9TIC5dvQNmwC/t2AVArrX83N61L186gfU7ACnf8tOMIIS","island.txt":"sha384-NY8iXQN4wDfCWkHU6oCOpt7Som6DXMQWN5aVf+T8QcWBpUH/49TCCqjuQ2ssJwXJ","island-harbour.js":"sha384-a+BwKJPxEL1gjyVKo9klxivst63gVBNofvcaFrgFn8DwLvHYnk0TjS/CL9fxIn6M","battle.js":"sha384-VFfWAXYn6/9w+D1Yo6+dwdXe9s0kXLBZO1gqMPxFVwFQwVy/CKESMzpGXs2Tj3pO","game.js":"sha384-beRAGH79g2D6gtIUn7fAPvXwE1env1PmoqTfJFf7ZJv81u5t65WY20Hxy40ywSxL","secp256k1.js":"sha384-tvICOhOIwMzsjBtbBp9oQkfROFau+vOfOHddfDpm2+45gbv696xEnfdsNhnFGjoD"},BUILT=1798209320450;
-const SIZE={"ui.js":38302,"three.min.js":603445,"net.js":44126,"submarine.js":190272,"furniture.js":6670,"rides.js":11585,"trees.js":24529,"island.js":19584,"island.txt":960716,"island-harbour.js":19703,"battle.js":8675,"game.js":1288854,"secp256k1.js":61858}; // bytes of every file, for the percentage
+const COMMIT='4786fa04fef46753269a20601ce77ba46d1b7f68',HASH={"ui.js":"sha384-Ct0zmgf+rJBQE05UqkrbXHVS9BiyxzCHbg+xjvyOkpXWxLXUGtl7QewGZcMS0eOZ","three.min.js":"sha384-CI3ELBVUz9XQO+97x6nwMDPosPR5XvsxW2ua7N1Xeygeh1IxtgqtCkGfQY9WWdHu","net.js":"sha384-JpmG1KNN7hR6NQY7MZg5UkzysMfvlVF3i88qlmJEZEl46oJkvaS/DFm3Rj/jvCrF","submarine.js":"sha384-LjMar27CTpQBM/rMiovmnQnav9d8a7UyiexwUqHF/x4ullCKNHmUg9za7DAatGul","furniture.js":"sha384-AO6ZZciU3MhQTG5VJ1Gu3iaa/vclK6GlcBlbFcVTuP19O6r7b6bGozAtmC7gjl/8","rides.js":"sha384-Q0xSMRkQx5kgS5DPzPl85wfIa9/qv97mH31nNlh5wBdnbY2q23gOte7CORVQ2rc0","trees.js":"sha384-IFUQOs+vvFPiH+9D/P0aoVZOo8mgWBGRfMSOu7lKN/S2R9YQWBQoEit9aD99Wgfl","island.js":"sha384-3N8y/j9e0eN3uBSzpcG9TIC5dvQNmwC/t2AVArrX83N61L186gfU7ACnf8tOMIIS","island.txt":"sha384-NY8iXQN4wDfCWkHU6oCOpt7Som6DXMQWN5aVf+T8QcWBpUH/49TCCqjuQ2ssJwXJ","island-harbour.js":"sha384-a+BwKJPxEL1gjyVKo9klxivst63gVBNofvcaFrgFn8DwLvHYnk0TjS/CL9fxIn6M","battle.js":"sha384-VFfWAXYn6/9w+D1Yo6+dwdXe9s0kXLBZO1gqMPxFVwFQwVy/CKESMzpGXs2Tj3pO","game.js":"sha384-IZPNldVtjhc0eL6J71iYYPVJW3uFVp6xizwdnLgns5CLO1zf5MOZw5gf6LxQwRj4","secp256k1.js":"sha384-tvICOhOIwMzsjBtbBp9oQkfROFau+vOfOHddfDpm2+45gbv696xEnfdsNhnFGjoD"},BUILT=1798210104199;
+const SIZE={"ui.js":38302,"three.min.js":603445,"net.js":44126,"submarine.js":190272,"furniture.js":6670,"rides.js":11585,"trees.js":24529,"island.js":19584,"island.txt":960716,"island-harbour.js":19703,"battle.js":8675,"game.js":1288848,"secp256k1.js":61858}; // bytes of every file, for the percentage
 (async()=>{
   const room=(new URLSearchParams(location.search).get('room')||'').toLowerCase();
   const isle=!room||/^(t-)?island/.test(room);
