@@ -12,6 +12,47 @@
 if(!(f&&f.id==='sideways')&&'ontouchstart' in window&&matchMedia('(pointer:coarse)').matches)document.documentElement.className='shell';}
 </script>
 <script>
+// Blockcraft's own lettering, shared with the menu prototype.
+(()=>{
+// ---- the letters: 5 wide, 8 high, a base 32 digit a row. The browser gets them as a font that is put together here ----
+const ABC="ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789.,:;!?'\"()[]{}<>/\\+-=_*&%#@$|~`^×·•…ß°",
+ BITS='ehhvhhh0uhhuhhu0ehggghe0uhhhhhu0vgguggv0vgguggg0fggjhhf0hhhvhhh0s88888s01111hhe0hikokih0ggggggv0hrllhhh0hpljhhh0ehhhhhe0uhhuggg0ehhhlid0uhhukih0fgge11u0v4444440hhhhhhe0hhhhaa40hhhllrh0hha4ahh0hha44440v1248gv000e1fhf0ggmphhu000ehghe011djhhf000ehvgf068u8888000fhhf1uggmphhh0g0ggggg010111hheggikoki0gggggg8000qllhh000uhhhh000ehhhe000mphugg00djhf1100mpggg000fge1u088s8884000hhhjd000hhha4000hhlla000ha4ah000hhhf1u00v248v0ehjlphe04c4444e0eh1248v0eh161he026aiv220vgu11he068guhhe0v1124440ehhehhe0ehhf12c000000gg000000ggg0gg00gg00gg00gggggggg0g0eh124040gg000000kk00000048ggg840g84448g0sgggggs0s44444s0488g8840g88488g0248g8420g84248g0122488g0g88422100044v440000v000000v00v000000000v00k8k000cicdiid0ji448ip0aavavaa0ehnlngf04fge1u40gggggggg009li000g80000004ah0000000ha4ah0000oo00000cuuc00000000l0cikmhhm08k800000';
+function letters(){
+  const G=[[0,null,4]],base={},put=(c,r)=>{let w=0;for(let x=0;x<5;x++)if(r.some(q=>q>>4-x&1))w=x+1;G.push([c,r,w+1]);};
+  [...ABC].forEach((c,i)=>{base[c]=[0,0,...[...BITS.substr(i*8,8)].map(q=>parseInt(q,32))];put(c.charCodeAt(0),base[c]);});G.push([32,null,4],[160,null,4]);
+  const MARK={'\u0300':[8,4],'\u0301':[2,4],'\u0302':[4,10],'\u0303':[9,22],'\u0308':[10,0],'\u030a':[4,10,4],'\u030c':[10,4],'\u0327':[4]}; // the same letters with something above them
+  for(let c=0xc0;c<0x180;c++){
+    const [a,m,z]=String.fromCharCode(c).normalize('NFD');if(z||!m||!MARK[m]||!base[a])continue;
+    let r=[...base[a]],k=MARK[m];if(a==='i'){r=r.map((q,i)=>i<4?0:q>>1);k=k.map(q=>q<<1&28);}
+    if(m==='\u0327')r[9]|=4;else{const top=r.findIndex((q,i)=>q&&(i>3||a<'a'));k.forEach((q,i)=>r[Math.max(0,top-k.length+i)]|=q);}
+    put(c,r);
+  }
+  G.sort((a,b)=>a[0]-b[0]);
+  const U=128,s=(a,...v)=>{for(const x of v)a.push(x>>8&255,x&255);return a;},l=(a,...v)=>{for(const x of v)s(a,x>>>16,x);return a;};
+  const glyf=[],loca=[0],hmtx=[],n=G.length;let most=0;
+  for(const [,r,w] of G){
+    s(hmtx,w*U,0);
+    if(r){
+      const box=[];r.forEach((q,y)=>{for(let x=0;x<5;x++){if(!(q>>4-x&1))continue;const a=x;while(x<4&&q>>3-x&1)x++;const o=box.find(b=>b[0]===a&&b[1]===x+1&&b[3]===y);if(o)o[3]++;else box.push([a,x+1,y,y+1]);}});
+      const Y=y=>(9-y)*U,xy=box.flatMap(([a,b,t,e])=>[[a*U,Y(e)],[a*U,Y(t)],[b*U,Y(t)],[b*U,Y(e)]]),X=xy.map(p=>p[0]),V=xy.map(p=>p[1]);most=Math.max(most,box.length);
+      s(glyf,box.length,Math.min(...X),Math.min(...V),Math.max(...X),Math.max(...V),...box.map((_,i)=>i*4+3),0);
+      for(let i=0;i<xy.length;i++)glyf.push(1);
+      for(const k of [0,1])xy.forEach((p,i)=>s(glyf,p[k]-(i?xy[i-1][k]:0)));
+      while(glyf.length&3)glyf.push(0);
+    }
+    loca.push(glyf.length);
+  }
+  const C=G.slice(1),m=C.length+1,lg=Math.floor(Math.log2(m)),T={
+    'OS/2':l(s([],0,640,400,5,0,512,512,0,0,512,512,0,512,128,384,0,0,0,0,0,0),0,0,0,0,0x20202020).concat(s([],0x40,32,C[C.length-1][0],7*U,-U,0,9*U,U)),
+    cmap:s(l(s([],0,1,3,1),12),4,16+m*8,0,m*2,2<<lg,lg,m*2-(2<<lg),...C.map(g=>g[0]),65535,0,...C.map(g=>g[0]),65535,...C.map((g,i)=>i+1-g[0]),1,...Array(m).fill(0)),
+    glyf,head:s(l(s([],1,0,1,0),0,0x5f0f3cf5),3,8*U,0,0,0,0,0,0,0,0,0,-U,6*U,9*U,0,8,2,1,0),hhea:s([],1,0,7*U,-U,0,6*U,0,0,5*U,1,0,0,0,0,0,0,0,n),hmtx,loca:l([],...loca),
+    maxp:s([],1,0,n,most*4,most,0,0,1,0,0,0,0,0,0,0,0),name:s([],0,0,6),post:l([],0x30000,0,0,0,0,0,0,0)};
+  const tags=Object.keys(T).sort(),head=s([],1,0,tags.length,128,3,tags.length*16-128),body=[];
+  for(const t of tags){for(const c of t)head.push(c.charCodeAt(0));l(head,0,12+tags.length*16+body.length,T[t].length);for(const b of T[t])body.push(b);while(body.length&3)body.push(0);}
+  return new Uint8Array(head.concat(body)).buffer;
+}
+try{const f=new FontFace('Blockcraft',letters(),{weight:'100 900'});document.fonts.add(f);f.load().catch(()=>{});}catch(e){}
+})();
 // Our own pixel pictures for buttons and texts: no emojis, which every phone draws differently. # full, = lighter, + half.
 window.PX=(()=>{
   const A={
@@ -102,114 +143,123 @@ kbd{background:#31353d;border:1px solid #14161a;border-bottom:3px solid #101216;
 @keyframes pulse{50%{opacity:.4}}
 #vcur{position:absolute;left:0;top:0;width:17px;height:23px;display:none;pointer-events:none;z-index:40;background:#fff;clip-path:polygon(0 0,0 76%,30% 62%,50% 100%,66% 93%,47% 57%,84% 52%);filter:drop-shadow(1px 1px 0 #000) drop-shadow(-1px 0 0 #000) drop-shadow(0 -1px 0 #000)}
 .spec #hotbar,.spec #blockname,.spec #bInv{display:none!important}
-.icell.hov{border-color:#fff;background:rgba(255,255,255,.10)}
+.icell.hov{background:#dcdcdc}
 .slot.hov{border-color:#cfd3da}
 #hint{position:absolute;top:38%;left:50%;transform:translateX(-50%);color:#fff;font-size:13px;font-weight:bold;text-shadow:2px 2px 0 #000;display:none;animation:pulse 1.3s infinite}
-#inv{position:absolute;inset:0;display:none;align-items:center;justify-content:center;pointer-events:none;background:rgba(8,10,16,.45)}
-.ipanel{background:#1d2026;border:4px solid #000;box-shadow:0 0 0 4px #3a3f4a,10px 10px 0 rgba(0,0,0,.5);padding:16px 18px 18px;pointer-events:auto;max-width:min(92vw,560px)}
-.ititle{color:#7ec850;font-weight:bold;letter-spacing:3px;font-size:16px;text-shadow:2px 2px 0 #234010}
-.ihint{color:#8b919c;font-size:11px;margin-top:3px}
+#inv{position:absolute;inset:0;display:none;align-items:center;justify-content:center;pointer-events:none;background:rgba(0,0,0,.54);
+  --face:#c6c6c6;--raised:inset 3px 3px #fff,inset -3px -3px #656565;
+  font:16px Blockcraft,monospace;font-synthesis:none;color:#353535}
+.ipanel{background:var(--face);border:3px solid #101010;box-shadow:var(--raised);padding:16px 18px 18px;pointer-events:auto;max-width:min(92vw,560px)}
+.ititle{font-size:18px}
+.ihint{font-size:12px;margin-top:6px;color:#444}
 .win #xp,.win #lvl,.win #hotbar,.win #hearts,.win #food,.win #armor,.win #blockname{visibility:hidden}
 .plist,#recipes{scrollbar-width:thin;scrollbar-color:#565b66 #14161c}
 .book{width:248px;align-self:center}
 #inv{gap:18px}
-.igrid{display:grid;gap:3px;width:fit-content}
+.igrid{display:grid;width:fit-content}
 #invbody>.igrid:first-child{margin:10px auto 0}
 .igrid.main{margin:10px auto 0}
 #invbody>.igrid.two{max-height:max(120px,min(292px,calc(100vh - 330px)));overflow-x:hidden}
 .igrid.plist{max-height:min(46vh,300px);overflow-y:auto;margin:10px auto 0;padding-right:6px}
-/* Creative inventory. The folders and items scroll separately, with search and the hotbar always in reach. */
-#bagBrand,#bagHead,#folders{display:none}
+/* The creative catalogue has a book of tabs along its left edge. */
+#bagHead,#folders{display:none}
 #inv.creative{inset:var(--st) var(--sr) var(--sb) var(--sl);align-items:center}
 #inv.creative.typing{right:max(var(--sr),var(--kr,0px));bottom:max(var(--sb),var(--kb,0px))}
 #inv.creative #inventoryPanel{
-  --rail:clamp(142px,24vw,190px);--pad:clamp(7px,1.6vh,14px);
-  width:min(736px,100% - 24px);height:min(568px,100% - 24px);max-width:none;max-height:none;zoom:1;overflow:hidden;padding:0;
-  display:grid;grid-template-columns:var(--rail) minmax(0,1fr);grid-template-rows:auto auto minmax(0,1fr) auto;
-  grid-template-areas:"brand search" "folders title" "folders items" "folders hint";
-  border:3px solid #090c10;box-shadow:0 0 0 3px #56616d,7px 8px 0 #0007;background:#232933;color:#ecf0f5;container-type:size}
-.creative #bagBrand,.creative #bagHead{display:flex;align-items:center;gap:9px;background:#303945;border-top:3px solid #465363;border-bottom:3px solid #10151b}
-#bagBrand{grid-area:brand;color:#b9ed86;font-size:clamp(15px,2.4vw,19px);font-weight:bold;letter-spacing:1px;padding-left:var(--pad);text-shadow:2px 2px #10151b}
-#bagBrand .px{height:18px;color:#a0da61}
-#bagHead{grid-area:search;padding:8px var(--pad);position:relative}
-#bagSearch{display:flex;align-items:center;flex:1;min-width:0;height:40px;gap:10px;padding:0 9px;color:#a9b8c9;background:#111820;border:2px solid #596574;box-shadow:inset 0 3px #0004;cursor:text}
-#bagSearch:focus-within{border-color:#a4dc67;color:#a4dc67}
+  --rail:clamp(150px,26vw,204px);--pad:18px;--p:3px;
+  width:min(746px,100% - 24px);height:min(557px,100% - 24px);max-width:none;max-height:none;zoom:1;overflow:visible;
+  display:grid;grid-template-columns:var(--rail) auto minmax(0,1fr);grid-template-rows:auto minmax(0,1fr) auto;
+  grid-template-areas:"folders title search" "folders items items" "folders hint hint";
+  position:relative;isolation:isolate;container-type:size;
+  padding:0;background:none;border:none;box-shadow:none}
+#inv.creative #inventoryPanel:before{
+  content:"";position:absolute;inset:0 0 0 var(--rail);z-index:-1;background:var(--face);
+  border:var(--p) solid #101010;box-shadow:var(--raised);
+  clip-path:polygon(0 3px,3px 3px,3px 0,calc(100% - 3px) 0,calc(100% - 3px) 3px,100% 3px,100% calc(100% - 3px),calc(100% - 3px) calc(100% - 3px),calc(100% - 3px) 100%,3px 100%,3px calc(100% - 3px),0 calc(100% - 3px))}
+.creative #ititle{grid-area:title;display:flex;align-items:center;font-size:20px;padding:0 18px 0 var(--pad)}
+.creative #bagHead{grid-area:search;display:flex;align-items:center;gap:10px;position:relative;padding:14px var(--pad) 12px 0}
+#bagSearch{display:flex;align-items:center;flex:1;min-width:0;height:38px;gap:10px;padding:0 8px;color:#ccc;background:#373737;border:var(--p) solid;border-color:#555 #fff #fff #555;cursor:text}
+#bagSearch:focus-within{background:#1d1d1d;color:#fff}
 #bagSearch .px{height:16px;flex:none}
-#bagQ{width:100%;min-width:0;height:100%;padding-right:28px;background:none;border:0;color:white;font:bold 16px 'Courier New',monospace;outline:none;user-select:text;-webkit-user-select:text}
-#bagQ::placeholder{color:#a9b8c9;font-weight:normal}
-#bagHead button,#folders button,.none button{cursor:pointer;font-family:inherit;font-weight:bold;border:0;color:inherit}
-#bagHead button{width:40px;height:40px;font-size:19px;background:#424e5d;box-shadow:inset 0 -3px #25303b,inset 0 2px #59697c;flex:none}
+#bagQ{width:100%;min-width:0;height:100%;padding-right:26px;background:none;border:0;color:white;font:16px Blockcraft,monospace;outline:none;user-select:text;-webkit-user-select:text}
+#bagQ:placeholder-shown{padding-right:0}
+#bagQ::placeholder{color:#d0d0d0}
+#bagHead button,#folders button,.none button{cursor:pointer;font:inherit;color:inherit;border-radius:0}
+#bagHead button,.none button{width:38px;height:38px;font-size:20px;background:#b2b2b2;border:2px solid #222;box-shadow:var(--raised);flex:none}
 #bagHead button *{pointer-events:none}
-#bagHead #bagClear{position:absolute;right:calc(var(--pad) + 49px);background:none;box-shadow:none;color:#b7c4d4;font-size:15px}
-#bagHead button.hov,#bagHead button:hover,#bagHead button:focus-visible{color:#fff;background:#8b4143}
-.creative #folders{display:block;grid-area:folders;overflow-y:auto;touch-action:pan-y;background:#161d25;border-right:2px solid #10151b}
-#folders,.creative .plist{scrollbar-width:thin;scrollbar-color:#758494 #131922;overscroll-behavior:contain}
-#folders button{display:flex;align-items:center;gap:8px;width:100%;height:44px;text-align:left;padding:0 8px;border-left:4px solid transparent;border-bottom:1px solid #293240;background:#161d25;font-size:14px;color:#dce4ed;touch-action:pan-y}
-#folders button:first-child{position:sticky;top:0;z-index:1;border-bottom:2px solid #424e5d}
+#bagHead #bagClear{position:absolute;right:calc(var(--pad) + 48px);background:none;box-shadow:none;border:none;color:#ddd;font-size:16px}
+#bagHead button.hov,#bagHead button:focus-visible,.none button.hov{background:#8e9cb3;color:white}
+.creative #folders{display:block;grid-area:folders;overflow-y:auto;touch-action:pan-y;direction:rtl;margin:8px -8px 8px 0;scrollbar-width:thin;scrollbar-color:#999 transparent}
+#folders,.creative .plist{overscroll-behavior:contain}
+#folders button{display:flex;direction:ltr;align-items:center;gap:8px;width:calc(100% - 10px);margin:0 0 0 10px;height:50px;padding:0 13px 0 10px;text-align:left;font-size:16px;line-height:1;
+  background:#ababab;color:#333;touch-action:pan-y;border:var(--p) solid #121212;border-right:none;box-shadow:inset var(--p) var(--p) #dadada,inset -8px 0 #606060,inset 0 calc(-1 * var(--p)) #737373;
+  clip-path:polygon(0 6px,3px 6px,3px 3px,6px 3px,6px 0,100% 0,100% 100%,6px 100%,6px calc(100% - 3px),3px calc(100% - 3px),3px calc(100% - 6px),0 calc(100% - 6px))}
+#folders button:first-child{position:sticky;top:0;z-index:1}
 #folders button[hidden]{display:none}
-#folders button.hov,#folders button:focus-visible{background:#344251}
-#folders button.cur{background:#334b33;color:#c3f797;border-left-color:#a7e96c}
-#folders canvas,#folders .px{width:26px;height:26px;image-rendering:pixelated;flex:none}
-#folders .px{padding:4px}
-#folders small{margin-left:auto;color:#a1adba;font-size:12px}
-#folders button span{flex:1}
-#folders .cur small{color:inherit}
-#folders .empty{color:#8994a2}
+#folders button.hov,#folders button:focus-visible{background:#dadada}
+#folders button.cur{width:100%;margin-left:0;background:var(--face);color:#202020;box-shadow:inset var(--p) var(--p) #fff,inset 0 calc(-1 * var(--p)) #858585}
+#folders canvas,#folders .px{width:32px;height:32px;image-rendering:pixelated;flex:none}
+#folders .px{padding:6px}
+#folders small{margin-left:auto;font-size:14px;color:#414141}
 #folders .empty canvas{opacity:.45}
-.creative #ititle{grid-area:title;display:flex;align-items:center;justify-content:space-between;font-size:16px;letter-spacing:1px;text-shadow:none;color:#b9ed86;padding:var(--pad) var(--pad) 8px}
-.creative #ititle small{font-weight:normal;letter-spacing:0;color:#c2cedc;font-size:13px}
-.creative #invbody{grid-area:items;display:flex;flex-direction:column;padding:0 var(--pad);min-height:0;gap:var(--pad)}
-.creative #invbody>.igrid{grid-template-columns:repeat(9,minmax(0,1fr))!important;gap:4px;width:100%;margin:0;padding-right:9px}
-.creative #invbody>.plist{flex:1;min-height:0;max-height:none;align-content:start;padding-right:1px;overflow-y:scroll;overflow-x:hidden;scrollbar-gutter:stable}
-.creative .icell{width:100%;height:auto;aspect-ratio:1;background:#141a22;box-shadow:inset 0 3px #0e131a;border:1px solid #434f5f;border-radius:2px;padding:clamp(3px,.65vw,6px)}
-.creative .icell.hov{background:#354254;border-color:#e4eaf1}
-.creative #invbody>.main{border-top:2px solid #485463;padding-top:var(--pad)}
-.creative .main .icell{background:#303a46;border:2px solid #647080}
-.creative .main .cur{background:#394e38;border-color:#a1e568;box-shadow:inset 0 0 0 1px #a1e568}
-.creative .main .icell:before{content:attr(data-num);position:absolute;top:0;left:2px;color:#eef2f7;font-size:11px;text-shadow:1px 1px #111}
-.creative #ihint{grid-area:hint;margin:7px var(--pad) var(--pad);font-size:12px;color:#b7c5d2}
-.creative #ihint b{color:#def4c6}
-.none{grid-column:1/-1;text-align:center;padding:16px 2px;color:#c2cedc;font-size:14px}
-.none button{display:block;margin:10px auto 0;padding:12px;background:#385535}
+.creative #invbody{grid-area:items;display:flex;flex-direction:column;padding:0 var(--pad);min-height:0;gap:16px}
+.creative #invbody>.igrid{grid-template-columns:repeat(9,minmax(0,1fr))!important;width:100%;margin:0;padding-right:var(--gutter,20px)}
+.creative #invbody>.plist{flex:1;min-height:0;max-height:none;align-content:start;padding-right:0;overflow-y:scroll;overflow-x:hidden;scrollbar-gutter:stable;scrollbar-width:auto;scrollbar-color:auto}
+/* Empty spaces continue the slot pattern without adding interactive cells. */
+.creative .plist:not(:has(.none)){
+  background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='18' height='18' viewBox='0 0 18 18' shape-rendering='crispEdges'%3E%3Cpath fill='%23fff' d='M0 0h18v18H0z'/%3E%3Cpath fill='%23393939' d='M0 0h18l-1 1H1v16l-1 1z'/%3E%3Cpath fill='%238b8b8b' d='M1 1h16v16H1z'/%3E%3C/svg%3E");
+  background-size:calc(100% / 9) auto;background-attachment:local}
+.creative .plist::-webkit-scrollbar{width:20px}
+.creative .plist::-webkit-scrollbar-track{background:#787878;border-left:6px solid var(--face)}
+.creative .plist::-webkit-scrollbar-thumb{background:var(--face);border-left:6px solid var(--face);box-shadow:inset 0 3px #fff,inset 3px 0 #fff,inset 0 -3px #686868,inset -3px 0 #686868}
+.creative .icell{width:100%;height:auto;aspect-ratio:1;padding:1px;border-width:var(--p)}
+.creative .main .icell:before{content:attr(data-num);position:absolute;top:2px;left:3px;color:#eee;font-size:12px;text-shadow:1px 1px #333}
+.creative #ihint{grid-area:hint;margin:11px var(--pad) 16px;text-align:center;font-size:16px;line-height:1.1}
+.none{grid-column:1/-1;text-align:center;padding:16px 2px;font-size:16px}
+.none button{display:block;width:auto;height:auto;margin:12px auto 0;padding:10px;font-size:16px}
 .win:has(#inv.creative) #bX,.touchy #inv.creative #tip{display:none}
+@media(max-height:510px),(max-width:720px){
+  #inv.creative #inventoryPanel{--p:2px;--pad:12px;max-width:704px}
+}
 @container (max-width:660px){
-  #folders button{padding:0 5px;gap:5px;font-size:13px}
-  #folders canvas,#folders .px{width:22px;height:22px}
-  #bagQ{font-size:16px}
-  .creative #invbody>.igrid{gap:3px}
+  #folders button{padding:0 10px 0 6px;gap:5px;font-size:14px}
+  #folders canvas,#folders .px{width:26px;height:26px}
+  .creative #ititle{font-size:16px}
+  #bagHead{gap:6px}
+  #bagHead #bagClear{right:calc(var(--pad) + 44px)}
 }
 @container (max-height:430px){
-  #bagHead{padding-block:3px}
-  .creative #ititle{font-size:14px;padding-block:5px}
-  .creative #ihint{margin-block:4px;font-size:11px}
-  #folders button{height:42px}
+  .creative #bagHead{padding-block:8px}
+  .creative #ititle{font-size:16px}
+  .creative #invbody{gap:10px}
+  .creative #ihint{margin-block:7px 11px;font-size:14px}
+  #folders button{height:43px}
 }
 @container (max-height:245px){
   .creative #ihint,.creative #invbody>.main{display:none}
-  .creative #invbody{padding-bottom:4px}
+  .creative #invbody{padding-bottom:10px}
 }
 @container (max-width:490px){
-  .creative #invbody>.plist{grid-template-columns:repeat(5,minmax(0,1fr))!important}
-  .creative.typing #invbody>.main,.creative.typing #ihint{display:none}
-  #bagQ{padding-right:16px}
-  #bagSearch{padding-inline:3px;gap:4px}
+  .creative #invbody>.plist{grid-template-columns:repeat(5,minmax(0,1fr))!important;background-size:20% auto}
+  .creative.typing #invbody>.main,.creative.typing #ihint,.creative #ititle{display:none}
+  .creative #bagHead{grid-column:2/4;padding-left:var(--pad)}
   #bagSearch .px{display:none}
 }
 .irow{display:flex;align-items:center;justify-content:center;gap:18px;margin-top:10px;min-height:138px}
-.icell{position:relative;width:44px;height:44px;background:rgba(0,0,0,.38);border:2px solid #565b66;border-radius:3px;padding:4px;cursor:pointer}
-.icell.cur{border-color:#aab0bb}
+.icell{position:relative;width:44px;height:44px;background:#8b8b8b;border:2px solid;border-color:#393939 white white #393939;padding:2px;cursor:pointer}
+.icell.cur{z-index:1;border-color:white;box-shadow:0 0 0 2px #222,inset 0 0 0 1px #333}
 .icell canvas,#curitem canvas{width:100%;height:100%;image-rendering:pixelated;display:block}
 .icell.ghost canvas{opacity:.16;filter:grayscale(1)}
 .icell.no{opacity:.35}
-.arrow{color:#8b919c;font-size:26px}
-.def{color:#8b919c;font-size:11px;line-height:1.6;text-align:center}.def b{color:#fff;font-size:15px}
+.arrow{color:#666;font-size:26px}
+.def{color:#444;font-size:12px;line-height:1.6;text-align:center}.def b{color:#222;font-size:15px}
 .fcol{display:flex;flex-direction:column;align-items:center;gap:4px}
 .fire{width:26px;height:26px;display:flex;align-items:flex-end;background:#111;border:1px solid #3a3f4a}.fire i{display:block;width:100%;background:linear-gradient(#ffd84a,#f0641c)}
 .prog{width:70px;height:12px;background:#111;border:1px solid #3a3f4a}.prog i{display:block;height:100%;background:#e8e8ea}
 .wear{position:absolute;left:4px;right:4px;bottom:3px;height:3px;background:#000}.wear b{display:block;height:100%}
 #curitem{position:absolute;width:36px;height:36px;margin:-18px 0 0 -18px;display:none;z-index:38;pointer-events:none}
 #curitem .cnt{position:absolute;right:0;bottom:-2px;font-size:11px;font-weight:bold;color:#fff;text-shadow:1px 1px 0 #000}
-#tip{position:absolute;display:none;z-index:39;pointer-events:none;background:rgba(18,6,30,.95);border:2px solid #3b1a6b;color:#b9bdc8;font-size:12px;line-height:1.5;padding:4px 9px;white-space:nowrap}
+#tip{position:absolute;display:none;z-index:39;pointer-events:none;background:rgba(18,6,30,.95);border:2px solid #3b1a6b;box-shadow:0 0 0 2px #12061e;color:#ccc;font-size:16px;text-shadow:2px 2px #111;line-height:1.4;padding:4px 9px;white-space:nowrap}
 #tip b{color:#fff;display:block}#tip i{color:#ffb066}
 #touch{position:absolute;inset:0;display:none}
 /* a phone: the stick comes to the left thumb, the buttons lie under the right one */
@@ -258,8 +308,8 @@ kbd .px{max-width:1.1em}.touchy #settings .panel{max-height:calc(100vh - 14px);o
 .touchy #hud{white-space:pre-wrap;max-width:calc(50vw - 104px - var(--sl))}.touchy #bossbar{top:calc(54px + var(--st))}.touchy #players{top:calc(62px + var(--st))}.touchy .toast{font-size:12px;padding:4px 10px}.touchy #toasts{top:calc(60px + var(--st))}
 #sleepFade{position:absolute;inset:0;background:#000;opacity:0;pointer-events:none}
 .slot .cnt{position:absolute;bottom:0;right:3px;font-size:10px;font-weight:bold;color:#fff;text-shadow:1px 1px 0 #000}
-.icell .cnt{position:absolute;bottom:0;right:3px;font-size:10px;font-weight:bold;color:#fff;text-shadow:1px 1px 0 #000}
-#recipes{display:grid;grid-template-columns:repeat(4,44px);gap:3px;margin-top:10px;max-height:min(56vh,370px);overflow-y:auto}
+.icell .cnt{position:absolute;bottom:0;right:1px;font-size:16px;color:#fff;text-shadow:2px 2px #333}
+#recipes{display:grid;grid-template-columns:repeat(4,44px);margin-top:10px;max-height:min(56vh,370px);overflow-y:auto}
 #dmgflash{position:absolute;inset:0;background:radial-gradient(ellipse at center,rgba(200,0,0,0) 40%,rgba(200,0,0,.55) 100%);opacity:0;transition:opacity .12s}
 #hearts,#food,#armor{position:absolute;bottom:74px;left:50%;transform:translateX(-221px);image-rendering:pixelated;display:none}
 #food{transform:translateX(21px)}#armor{bottom:92px}
@@ -391,7 +441,6 @@ kbd .px{max-width:1.1em}.touchy #settings .panel{max-height:calc(100vh - 14px);o
     <div class="play"><i data-px="play"></i> CLICK TO CONTINUE</div></div></div>
   <div id="inv">
     <div class="ipanel" id="inventoryPanel">
-      <div id="bagBrand"><i data-px="folder"></i>CREATIVE</div>
       <div id="bagHead">
         <label id="bagSearch"><i data-px="find"></i>
           <input id="bagQ" type="text" maxlength="40" placeholder="Search all items" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="search">
@@ -489,8 +538,8 @@ kbd .px{max-width:1.1em}.touchy #settings .panel{max-height:calc(100vh - 14px);o
 <script>
 // Loads the game. github.io is very slow on some networks, so the same files are also fetched from faster mirrors.
 // tools/stamp.mjs fills in COMMIT and HASH when publishing; a file whose hash differs is refused, wherever it came from.
-const COMMIT='929c915c6926bcf9f9a49ef80f81c122ec983267',HASH={"three.min.js":"sha384-CI3ELBVUz9XQO+97x6nwMDPosPR5XvsxW2ua7N1Xeygeh1IxtgqtCkGfQY9WWdHu","net.js":"sha384-EJ6V4aR2UlEWlTLdCrOPhzXyJ4FOPivfzteEj2SpKRQVqZMcn5TQfsFmcjCeCrvE","submarine.js":"sha384-n3inGBwRQCQKXIy+6HjUBfny6Jrw1P3tRTr3ii5rZmG8igrxfE9zpi99K3RU+BLe","game.js":"sha384-uJWGpFuiF0K71yk+3X4igXMAoj05ErvEGNvNfHWIcGGHYJRmmP/l1+UB5A2LQsCQ","secp256k1.js":"sha384-tvICOhOIwMzsjBtbBp9oQkfROFau+vOfOHddfDpm2+45gbv696xEnfdsNhnFGjoD"},BUILT=1798179303598;
-const SIZE={"three.min.js":603445,"net.js":28147,"submarine.js":185842,"game.js":1082735,"secp256k1.js":61858}; // bytes of every file, for the percentage
+const COMMIT='f8ceac49ed934521b5d962ebdad2a26ad3caa6e2',HASH={"three.min.js":"sha384-CI3ELBVUz9XQO+97x6nwMDPosPR5XvsxW2ua7N1Xeygeh1IxtgqtCkGfQY9WWdHu","net.js":"sha384-EJ6V4aR2UlEWlTLdCrOPhzXyJ4FOPivfzteEj2SpKRQVqZMcn5TQfsFmcjCeCrvE","submarine.js":"sha384-n3inGBwRQCQKXIy+6HjUBfny6Jrw1P3tRTr3ii5rZmG8igrxfE9zpi99K3RU+BLe","game.js":"sha384-D+BGUkeATwdBug8DIfM/bw3gQlSg7ZNmXVYgqVE9oGDO+sf+8lHlE3DpQMmzTDdb","secp256k1.js":"sha384-tvICOhOIwMzsjBtbBp9oQkfROFau+vOfOHddfDpm2+45gbv696xEnfdsNhnFGjoD"},BUILT=1798179414343;
+const SIZE={"three.min.js":603445,"net.js":28147,"submarine.js":185842,"game.js":1082916,"secp256k1.js":61858}; // bytes of every file, for the percentage
 (async()=>{
   if(document.documentElement.className==='shell'){
     const f=document.createElement('iframe'),u=new URL(location.href),probe=document.createElement('div');f.id='sideways';f.title='Blockcraft';f.allow='fullscreen; autoplay; screen-wake-lock';
