@@ -10538,6 +10538,7 @@ function showName(t){
 }
 function select(i){
   sel=(i+9)%9;eatT=0;bowT=0;
+  if(invOpen&&ui.kind==='inv'&&!survival)invChanged();
   [...hotbarEl.children].forEach((s,j)=>s.classList.toggle('sel',j===sel));
   showName(heldT());
   updateHandMesh();
@@ -11278,10 +11279,13 @@ function slotClick(k,btn,shift,s){
 }
 function uiMouse(x,y,btn,shift){
   const el=document.elementFromPoint(x,y);
-  if(el===bagQ){bagQ.focus();return;}
+  if(el?.closest('#bagSearch')){bagQ.focus();return;}
+  if(el?.closest('#bagClear,[data-clear]')){bagQ.value='';renderInv();return;}
+  if(el?.closest('#bagClose')){closeInventory();return;}
   if(document.activeElement===bagQ){bagQ.blur();if(isTouch)noKeys();}
   if(!el)return;
-  const s=el.closest('[data-k]'),r=el.closest('[data-r]'),tb=el.closest('[data-tab]');if(tb){setBag(+tb.dataset.tab);return;}
+  const s=el.closest('[data-k]'),r=el.closest('[data-r]'),tb=el.closest('[data-tab]');if(tb){setBag(+tb.dataset.tab,true);return;}
+  if(isTouch&&ui.kind==='inv'&&!survival&&s?.dataset.k[0]==='i'&&!CUR&&btn===0){select(+s.dataset.k.slice(1));return;}
   const tr=el.closest('[data-tr]'),en=el.closest('[data-en]');
   if(tr){doTrade(+tr.dataset.tr,shift);invChanged();return;}
   if(en){doEnchant(+en.dataset.en);return;}
@@ -11313,16 +11317,26 @@ function fillRecipe(r,shift){ // recipe book: lays the ingredients out; shift cr
   SND.tone({f:520,dur:0.05,vol:0.12,type:'square',filter:1500});
   invChanged();
 }
-// ---- the bag of those who build freely: sorted into tabs, with a search. A thing that is in no list lands in the last tab ----
-const BAG=[['Building',BRICK,'3 9 16 15 14 416 11 18 12 8 417 418 763 764 770 784 474 475 5 35 46 761 762 472 473 747-749 887 745 746 485 453-455 250 50 248 10 408 409 19-21 462 719 709-713 106-108 419-423 785 795 805 815 825 835 845 109 113 117 424-428 787 797 807 817 827 837 847 105 400 384 286 327 101 871'],
+// Each creative item has one home. The last folder also catches new items without a category.
+const BAG=[
+  ['Building',BRICK,'3 9 16 15 14 416 11 18 12 747-749 887 745 746 485 453-455 250 50 248 10 408 409 19-21 462 719 709-713 105 400 384 286 327 101 871'],
+  ['Wood',LOG,'8 417 418 763 764 770 784 474 475 5 35 46 761 762 472 473'],
+  ['Stairs & slabs',109,'109 113 117 424-428 787 797 807 817 827 837 847 106-108 419-423 785 795 805 815 825 835 845'],
   ['Colours',WOOLR,'25-34 429-448 872-881 357-365'],
-  ['Nature',GRASS,'1 45 2 4 17 13 22 7 23 41-44 141 708 484 461 6 47 765 766 121 122 767 768 38-40 450 783 769 597 37 24 620 614 615 465 466 140 638 415 888 890-912 459 469 49 251 470 471 476-483 36 744 750 753'],
-  ['Home',CHEST,'65 449 760 452 704 637 66 72 77 73 463 464 139 867 138 255 254 410 628 646 467 491-496 468 855 859 694 244 411'],
-  ['Redstone and travel',REDST,'323 142 143 756 157 167 147 178 179 666 658 690 751 203 215 451 456-458 48 717 241 242 330 71'],
-  ['Tools and fighting',292,'290-309 372-376 310-321 497-500 377-380 345 284 285 382 366 506 1057 1056 67 325 333 281-283 1047 1049 1050 329 331 332 326 1053 1052 1058 371 288 70 1054'],
-  ['Food and potions',APPLE,'269 328 270 273-280 1041 1042 334-337 1060-1067 1026-1030 1034-1036 621 1037 1039 1040 1043 268 1033 341 346-355'],
-  ['Materials',GEM,'256-267 271 272']].map(([name,icon,l])=>({name,icon,l:l.split(' ').flatMap(s=>{const [a,b]=s.split('-').map(Number);return range(a,(b||a)-a+1);})}));
-for(const d of THINGS){const b=BAG.find(b=>b.name===d.bag);if(b)b.l.push(d.t);}
+  ['Home',CHEST,'66 72 77 73 463 464 139 867 138 255 254 410 628 646 467 491-496 468 855 859 694 244 411'],
+  ['Lighting',449,'65 449 760 452 704 637 36 478 143 756'],
+  ['Nature',GRASS,'1 45 2 4 17 13 22 7 23 41-44 141 708 484 461 6 47 765 766 121 122 767 768 38-40 450 783 769 597 37 24 620 614 615 465 466 140 638 415 469 49 251 470 471 476 477 479-483 744 750 753'],
+  ['Ocean',897,'888 890-912 459'],
+  ['Redstone',REDST,'323 142 157 167 147 178 179 666 658 690 751 203 215 451 456-458 48 717'],
+  ['Travel',71,'71 241 242 330 1047 1049 1050 329 331 332 326 1053 1058 288 70'],
+  ['Tools',292,'290-293 372 294-297 373 298-301 374 306-309 376 67 325 333 281-283 1052 1054'],
+  ['Combat',305,'302-305 375 345 284 285 382 366 506 1057 1056 371 310-321 497-500 377-380'],
+  ['Food',APPLE,'269 328 270 273-280 1041 1042 334-337 1060-1067 1026-1030 1034-1036 621 1037 1039 1040 1043 268 1033'],
+  ['Brewing',348,'341 346-355 339 340 342-344'],
+  ['Materials',GEM,'256-267 271 272']
+].map(([name,icon,l])=>({name,icon,l:l.split(' ').flatMap(s=>{const [a,b]=s.split('-').map(Number);return range(a,(b||a)-a+1);})}));
+const bagNames={'Tools and fighting':'Tools','Redstone and travel':'Redstone','Food and potions':'Food'};
+for(const d of THINGS){const b=BAG.find(b=>b.name===(bagNames[d.bag]||d.bag));if(b)b.l.push(d.t);}
 {const all=new Set(INV_BLOCKS),had=new Set();for(const b of BAG)b.l=b.l.filter(t=>all.has(t)&&!had.has(t)&&had.add(t));BAG[BAG.length-1].l.push(...INV_BLOCKS.filter(t=>!had.has(t)));}
 const HAN={};for(const s of ('Grass=草方块 草地|Dirt=泥土|Stone=石头|Sand=沙子|Gravel=沙砾 砂砾|Snow=雪 雪块|Ice=冰|Water=水|Lava=岩浆 熔岩|Log=橡木原木 木头|Birch Log=白桦原木 木头|Spruce Log=云杉原木 木头|Jungle Log=丛林原木 木头|Cherry Log=樱花原木 木头|Leaves=橡树树叶 叶子|Planks=橡木木板|Plank=橡木|Cobblestone=圆石 鹅卵石|Mossy Cobble=苔石 圆石|Stone Bricks=石砖|Stone Brick=石砖|Sandstone=砂岩|Chiseled Sandstone=雕纹砂岩|Brick=砖块 红砖|Glass=玻璃|Glowstone=荧石 萤石|Iron Block=铁块|Gold Block=金块|Diamond Block=钻石块|Obsidian=黑曜石|Bedrock=基岩|Pumpkin=南瓜|Cactus=仙人掌|Tall Grass=草丛 高草|Poppy=虞美人 红花|Dandelion=蒲公英 黄花|Cornflower=矢车菊 蓝花|Ore=矿石|Coal=煤炭|Coal Ore=煤矿石|Torch=火把|Bed=床|Flint & Steel=打火石|Eye of Ender=末影之眼|Boat=船 小船|Dry Grass=干草地 草方块|TNT=TNT 炸药|Netherrack=下界岩 地狱岩|End Stone=末地石|'+
  'White=白色|Red=红色|Orange=橙色|Yellow=黄色|Green=绿色|Cyan=青色|Blue=蓝色|Purple=紫色|Pink=粉红色 粉色|Black=黑色|Wool=羊毛|Carpet=地毯|Stained Glass=染色玻璃 彩色玻璃|Banner=旗帜|Dye=染料|Kelp=海带|Tube Coral=管珊瑚|Brain Coral=脑纹珊瑚|Bubble Coral=气泡珊瑚|Fire Coral=火珊瑚|Horn Coral=鹿角珊瑚|Fan=扇|Block=块|Black Smoker=黑烟囱 热泉|Magma Block=岩浆块|Tube Worms=管虫|Glow Coral=发光珊瑚|Violet=紫罗兰色|Sea Anemone=海葵|Sea Whip=海鞭|Sulfur Crust=硫磺壳|Bone Block=骨块|Deep-Sea Ooze=深海软泥|Glowing Polyps=发光水螅|Rose=玫红|Deep Coral=深海珊瑚|Spear Gun=鱼枪|Tuff Bricks=凝灰岩砖|Heavy Core=沉重核心|Lectern=讲台|Scaffolding=脚手架|Painting=画|Armour Stand=盔甲架|'+
@@ -11342,28 +11356,102 @@ const OLDHAN='圓圆頭头磚砖橡橡樹树葉叶鐵铁鑽钻塊块礦矿銅铜
 const NEWHAN={};for(let i=0;i<OLDHAN.length;i+=2)NEWHAN[OLDHAN[i]]=OLDHAN[i+1];
 const FINDS=new Map();
 function bagFind(q){ // English by the beginnings of words or a part of the name, Chinese also with characters left out
-  q=[...q.toLowerCase().trim()].map(c=>NEWHAN[c]||c).join('');const ws=q.split(/\s+/).filter(Boolean);if(!ws.length)return null;
-  if(!FINDS.size)for(const b of BAG)for(const t of b.l)FINDS.set(t,[(NAMES[t]||'').toLowerCase(),hanOf(NAMES[t]||'').toLowerCase()]);
-  const han=/[\u3400-\u9fff]/,skip=(s,w)=>s.split(' ').some(n=>{let i=0;for(const c of n)if(c===w[i])i++;return i===w.length;}),rank=[[],[],[]];
-  for(const [t,[en,zh]] of FINDS){
-    let r=0;for(const w of ws){const k=en===w||zh.split(' ').includes(w)?0:han.test(w)?zh.includes(w)?1:skip(zh,w)?2:9:en.startsWith(w)||en.includes(' '+w)?0:en.includes(w)||zh.includes(w)?1:9;r=Math.max(r,k);}
+  q=[...q.toLowerCase().trim()].map(c=>NEWHAN[c]||c).join('');const ws=q.split(/[\s_-]+/).filter(Boolean);if(!ws.length)return null;
+  if(!FINDS.size)for(const b of BAG)for(const t of b.l){
+    const name=NAMES[t]||'',mod=MODDEF.find(m=>m.things?.some(d=>d.t===t));
+    const tags=[b.name,mod?.id==='sub'?'submarine':mod?.id,
+      [5,8,6,121,106,109,105,286,400,384].includes(t)?'oak':'',
+      /plank|log|birch|spruce|jungle|cherry|bamboo|warped|crimson/i.test(name)?'wood':'',
+      ARMR[t]?'armor armour':'',b.name==='Colours'?'colors':'',
+      b.name==='Lighting'?'light lamp':'',b.name==='Combat'?'weapons':'',
+      b.name==='Travel'?'transport':'',b.name==='Ocean'?'sea underwater':'',
+      b.name==='Home'?'decor furniture':'',/chest|shulker box/i.test(name)?'storage':''];
+    FINDS.set(t,[name.toLowerCase(),hanOf(name).toLowerCase(),tags.join(' ').toLowerCase().split(' ')]);
+  }
+  const han=/[\u3400-\u9fff]/,skip=(s,w)=>s.split(' ').some(n=>{let i=0;for(const c of n)if(c===w[i])i++;return i===w.length;}),rank=[[],[],[],[],[]];
+  for(const [t,[en,zh,tags]] of FINDS){
+    if(en===q||zh.split(' ').includes(q)){rank[0].push(t);continue;}
+    let r=1;for(const w of ws){
+      const k=han.test(w)?zh.includes(w)?1:skip(zh,w)?3:9:en.startsWith(w)?1:en.includes(' '+w)?2:en.includes(w)||zh.includes(w)?3:tags.some(s=>s.startsWith(w))?4:9;
+      r=Math.max(r,k);if(r===9)break;
+    }
     if(r<9)rank[r].push(t);
   }
   return rank.flat();
 }
-let bagTab=0;const bagQ=$('bagQ');
-function setBag(t){bagTab=t;bagQ.value='';scrollY=0;renderInv();SND.tone({f:520,dur:0.04,vol:0.1,type:'square',filter:1500});}
-bagQ.addEventListener('input',e=>{if(!invOpen)return;const l=bagFind(bagQ.value);if(e.isComposing&&l&&!l.length)return;scrollY=0;renderInv();}); // half a word that is still being put together finds nothing yet: the list stays
-bagQ.addEventListener('compositionend',()=>{if(invOpen){scrollY=0;renderInv();}});
+let bagTab=-1;const bagQ=$('bagQ'),folders=$('folders'),bagAll=BAG.flatMap(b=>b.l);
+const bagFolder=new Map(BAG.flatMap((b,i)=>b.l.map(t=>[t,i])));
+function setBag(t,keepQuery=false){
+  bagTab=t;if(!keepQuery)bagQ.value='';
+  renderInv();SND.tone({f:520,dur:0.04,vol:0.1,type:'square',filter:1500});
+}
+bagQ.addEventListener('input',e=>{if(invOpen&&!e.isComposing)renderInv();});
+bagQ.addEventListener('compositionend',()=>{if(invOpen)renderInv();});
 bagQ.addEventListener('keydown',e=>{
   e.stopPropagation();if(e.isComposing||e.keyCode===229)return;
   if(e.code==='Escape'){e.preventDefault();closeInventory();}else if(e.code==='Enter'||e.code==='NumpadEnter'){e.preventDefault();bagQ.blur();if(isTouch)noKeys();}
 });
 for(const [n,on] of [['focus',true],['blur',false]])bagQ.addEventListener(n,()=>invEl.classList.toggle('typing',on));
-let wantAll=false,scrollY=0,boxTop=0;
+// Keep the list mounted while choosing items. Only paint icons that are on screen or just below it.
+const bagCells=new Map(),bagGrid=document.createElement('div');
+let bagListKey='',lastBagQuery='';
+bagGrid.className='igrid plist';
+const paintBag=d=>{if(!d.firstChild)fillSlot(d,uget(d.dataset.k));};
+const bagObserver=typeof IntersectionObserver==='function'?new IntersectionObserver(entries=>{
+  for(const e of entries)if(e.isIntersecting){paintBag(e.target);bagObserver.unobserve(e.target);}
+},{root:bagGrid,rootMargin:'110px 0px'}):null;
+function renderBag(body){
+  if(!folders.children.length)for(let i=-1;i<BAG.length;i++){
+    const d=document.createElement('button');d.dataset.tab=i;
+    if(i<0)d.innerHTML=PX.of('tiles');else fillSlot(d,mk(BAG[i].icon));
+    const label=document.createElement('span');label.textContent=i<0?'All items':BAG[i].name;
+    d.append(label,document.createElement('small'));folders.appendChild(d);
+  }
+  const all=(bagFind(bagQ.value)||bagAll).filter(t=>!OFF.has(t)),counts=BAG.map(()=>0);
+  for(const t of all)counts[bagFolder.get(t)]++;
+  const query=bagQ.value.trim();
+  for(const d of folders.children){
+    const i=+d.dataset.tab,n=i<0?all.length:counts[i];
+    d.hidden=!!query&&i>=0&&i!==bagTab&&!n;
+    d.classList.toggle('cur',i===bagTab);d.classList.toggle('empty',!n);
+    d.setAttribute('aria-pressed',i===bagTab);d.lastChild.textContent=n;
+  }
+  if(query!==lastBagQuery){
+    folders.scrollTop=0;lastBagQuery=query;
+    if(!query&&bagTab>=0){
+      const d=folders.children[bagTab+1];
+      folders.scrollTop=Math.max(0,d.getBoundingClientRect().bottom-folders.getBoundingClientRect().bottom);
+    }
+  }
+  const l=bagTab<0?all:all.filter(t=>bagFolder.get(t)===bagTab),title=bagTab<0?'All items':BAG[bagTab].name;
+  bagQ.placeholder=bagTab<0?'Search all items':'Search in '+title;bagQ.setAttribute('aria-label',bagQ.placeholder);
+  $('bagClear').hidden=!bagQ.value;
+  const counter=document.createElement('small');counter.textContent=l.length+(l.length===1?' item':' items');
+  $('ititle').replaceChildren(title.toUpperCase(),counter);
+  const key=bagTab+'|'+query+'|'+l.join()+'|'+all.length;
+  if(bagGrid.parentNode!==body){body.replaceChildren(bagGrid);bagGrid.scrollTop=0;}
+  if(bagListKey!==key){
+    bagListKey=key;bagObserver?.disconnect();bagGrid.replaceChildren();
+    for(const t of l){
+      let d=bagCells.get(t);
+      if(!d){d=document.createElement('div');d.className='icell';d.dataset.k='p'+t;d.setAttribute('aria-label',NAMES[t]);bagCells.set(t,d);}
+      bagGrid.appendChild(d);if(!d.firstChild){if(bagObserver)bagObserver.observe(d);else paintBag(d);}
+    }
+    if(!l.length){
+      const msg=document.createElement('div'),action=document.createElement('button');msg.className='none';
+      msg.textContent='No matches in '+title;
+      if(all.length){action.dataset.tab=-1;action.textContent='Show all matches ('+all.length+')';}
+      else{action.dataset.clear='';action.textContent='Clear search';}
+      msg.appendChild(action);bagGrid.appendChild(msg);
+    }
+    bagGrid.scrollTop=0;
+  }
+  const old=body.querySelector('.main');if(old)old.remove();
+}
+let boxTop=0;
 function renderInv(){
-  const body=$('invbody'),book=$('recipes'),old=body.querySelector('.plist');
-  if(old){if(old.classList.contains('two'))boxTop=old.scrollTop;else scrollY=old.scrollTop;}
+  const body=$('invbody'),book=$('recipes'),old=body.querySelector('.two.plist');
+  if(old)boxTop=old.scrollTop;
   const grid=(cls,keys,cols)=>{
     const g=document.createElement('div');g.className='igrid '+(cls||'');g.style.gridTemplateColumns='repeat('+cols+',44px)';
     for(const k of keys){
@@ -11372,23 +11460,23 @@ function renderInv(){
       if(k[0]==='a'&&!s){d.classList.add('ghost');fillSlot(d,mk(k==='a4'?SHIELD:ARM0+1+(+k.slice(1))*3));}
       if(k[0]==='b'&&!s){d.classList.add('ghost');fillSlot(d,mk(k==='b4'?BLAZEP:k==='b3'?WARTI:BOTTLE));}
       if(k[0]==='i'&&+k.slice(1)===sel)d.classList.add('cur');
+      if(creative&&k[0]==='i')d.dataset.num=+k.slice(1)+1;
       fillSlot(d,s);g.appendChild(d);
     }
     return g;
   };
   const row=(...e)=>{const r=document.createElement('div');r.className='irow';r.append(...e);return r;};
   const tag=(c,h)=>{const d=document.createElement('div');d.className=c;d.innerHTML=h||'';return d;};
-  body.textContent='';bagQ.style.display=ui.kind==='inv'&&!survival?'':'none';
-  const k=ui.kind,craft=k==='inv'||k==='craft';
+  const k=ui.kind,creative=k==='inv'&&!survival,craft=k==='craft'||k==='inv'&&survival;
+  invEl.classList.toggle('creative',creative);bagQ.style.display=creative?'':'none';
+  if(!creative)body.textContent='';
   $('ititle').textContent={inv:survival?'INVENTORY':'BLOCKS AND ITEMS',craft:'CRAFTING TABLE',chest:'CHEST',furn:'FURNACE',ench:'ENCHANTING TABLE',brew:'BREWING STAND',anvil:'ANVIL',trade:(PROF[ui.prof]||'').toUpperCase()}[k];
   if(ui.title)$('ititle').textContent=ui.title;
-  $('ihint').innerHTML=isTouch?k==='trade'?'tap an offer &middot; hold: trade all you have':k==='inv'&&!survival?'tap: into the chosen slot of the bar &middot; hold: a full stack':'tap: take, put &middot; hold: half, one &middot; twice: move over':k==='trade'?'click an offer &middot; <b>Shift</b>+click trades all you have &middot; <b>E</b> closes':k==='inv'&&!survival?'click: into the selected hotbar slot &middot; <b>1-9</b> pick the slot &middot; <b>Shift</b> a full stack':
+  $('ihint').innerHTML=isTouch?k==='trade'?'tap an offer &middot; hold: trade all you have':'tap: take, put &middot; hold: half, one &middot; twice: move over':k==='trade'?'click an offer &middot; <b>Shift</b>+click trades all you have &middot; <b>E</b> closes':
     '<b>Left</b> take/put all &middot; <b>Right</b> half/one &middot; <b>Shift</b> move &middot; <b>E</b> closes';
-  if(k==='inv'&&!survival){
-    const here=l=>l&&l.filter(t=>!OFF.has(t)),found=here(bagFind(bagQ.value)),l=found||here(bagTab<0?BAG.flatMap(b=>b.l):BAG[bagTab].l),tabs=document.createElement('div');tabs.className='btabs';
-    for(let i=-1;i<BAG.length;i++){const d=document.createElement('div');d.className='icell btab'+(!found&&i===bagTab?' cur':'');d.dataset.tab=i;if(i<0)d.textContent='ALL';else fillSlot(d,mk(BAG[i].icon));tabs.appendChild(d);}
-    $('ititle').textContent=(found?'FOUND: '+l.length:bagTab<0?'EVERYTHING':BAG[bagTab].name).toUpperCase();
-    const g=grid('plist',l.map(t=>'p'+t),9);if(!l.length)g.appendChild(tag('none','nothing found'));body.append(tabs,g);g.scrollTop=scrollY;
+  if(creative){
+    renderBag(body);
+    $('ihint').textContent=isTouch?(SL[sel]?itemName(SL[sel])+' · Hold for full stack':'Tap slot, then item · Hold for full stack'):'1–9 select slot · Click to add · Shift+click for full stack';
   }else if(k==='inv')body.appendChild(row(grid('arm',['a0','a1','a2','a3','a4'],2),tag('def','ARMOUR<br><b>'+armorPts()+'</b> / 20'),grid('',range(0,4).map(i=>'g'+i),2),tag('arrow',PX.of('make')),grid('big',['o0'],1)));
   else if(k==='craft')body.appendChild(row(grid('',range(0,9).map(i=>'g'+i),3),tag('arrow',PX.of('make')),grid('big',['o0'],1)));
   else if(k==='trade'){
@@ -11431,7 +11519,7 @@ function renderInv(){
   if(ui.two){const q=body.firstChild;q.classList.add('plist','two');q.scrollTop=boxTop;}
   if(k!=='inv'||survival)body.appendChild(grid('main',invKeys.slice(9),9));
   body.appendChild(grid('main',invKeys.slice(0,9),9));
-  book.parentElement.style.display=craft&&survival||k==='craft'?'block':'none';
+  book.parentElement.style.display=craft?'block':'none';
   if(craft){
     const c=stock(),top=book.scrollTop,fams=new Set();
     book.textContent='';
@@ -11442,7 +11530,7 @@ function renderInv(){
     });
     book.scrollTop=top;
   }
-  hovEl=null;hovCell(cellAt(vcx,vcy));
+  hovCell(null);hovCell(cellAt(vcx,vcy));
   curEl.textContent='';fillSlot(curEl,CUR);
   curEl.style.display=CUR?'block':'none';
 }
@@ -11454,11 +11542,11 @@ function moveVcur(){
 }
 function cellAt(x,y){
   const el=document.elementFromPoint(x,y);
-  return el?el.closest('.icell'):null;
+  return el?el.closest('.icell,#inv button'):null;
 }
 function describe(c){
   const e=s=>s.replace(/[<>&]/g,'');
-  if(c.dataset.tab)return c.dataset.tab<0?'Everything':BAG[c.dataset.tab].name;
+  if(c.tagName==='BUTTON')return '';
   if(c.dataset.r){
     const r=RECIPES[+c.dataset.r],n={};
     for(const a of needs(r)){const t=a===undefined?0:a[0]>=WOOLW&&a[0]<=WOOLK&&a.length>4?'Any Wool':a[0]===PLANKS&&a.length>1?'Any Planks':a.length>1&&a.includes(LOG)?'Any Log':NAMES[a[0]];n[t]=(n[t]||0)+1;}
@@ -11467,6 +11555,7 @@ function describe(c){
   const s=uget(c.dataset.k);
   if(!s)return c.dataset.k[0]==='a'?['Helmet','Chestplate','Leggings','Boots','Shield or totem'][+c.dataset.k.slice(1)]:'';
   const o=['<b>'+e(itemName(s))+'</b>'],k=TOOL[s.t],w=wearMax(s.t);
+  if(c.dataset.k[0]==='p'&&bagTab<0)o.push(BAG[bagFolder.get(s.t)].name);
   if(s.t===SHIELD)o.push('worn in the other hand, '+(isTouch?'hold the button with the shield':'sneak (C)')+' to raise it');
   if(isPot(s.t)&&s.t>POT+1)o.push(['mends 2 hearts','mends 1 heart every 2 seconds','you run faster','you hit harder','fire and lava do no harm','you see in the dark','you can breathe under water','drains you down to half a heart'][s.t-POT-2]+(s.e&4?'<br>throw it':''));
   if(k)o.push('Attack '+(k.dmg+1));
@@ -11584,7 +11673,11 @@ function updateUi(dt){ // the window follows the shared world: someone else may 
   if(ui.kind==='furn'&&uiT<=0){uiT=0.25;furnLook(ui.x,ui.y,ui.z,furnGet(ui));renderInv();}
   if(ui.kind==='brew'&&uiT<=0){uiT=0.25;brewKeep(ui);renderInv();}
 }
-invEl.addEventListener('mousedown',e=>{if(!locked&&invOpen&&e.target.closest('.ipanel')){e.preventDefault();vcx=e.clientX;vcy=e.clientY;uiMouse(vcx,vcy,e.button,e.shiftKey);}});
+invEl.addEventListener('mousedown',e=>{if(!locked&&invOpen&&e.target!==bagQ&&e.target.closest('.ipanel')){e.preventDefault();vcx=e.clientX;vcy=e.clientY;uiMouse(vcx,vcy,e.button,e.shiftKey);}});
+invEl.addEventListener('click',e=>{ // keyboard activation of a folder or search control
+  if(e.detail||!invOpen||!e.target.closest('button'))return;
+  const r=e.target.getBoundingClientRect();uiMouse(r.left+r.width/2,r.top+r.height/2,0,false);
+});
 invEl.addEventListener('contextmenu',e=>e.preventDefault());
 window.addEventListener('mousemove',e=>{if(invOpen&&!locked){vcx=e.clientX;vcy=e.clientY;moveVcur();hovCell(cellAt(vcx,vcy));}});
 
@@ -11790,7 +11883,7 @@ canvas.addEventListener('contextmenu',e=>e.preventDefault());
 window.addEventListener('wheel',e=>{
   if(!playing&&!invOpen)return;
   e.preventDefault();
-  if(invOpen){const q=document.elementFromPoint(vcx,vcy),l=q&&q.closest('.plist,#recipes');if(l){l.scrollTop+=e.deltaY*(e.deltaMode===1?33:1);hovCell(cellAt(vcx,vcy));}return;}
+  if(invOpen){const q=document.elementFromPoint(vcx,vcy),l=q&&q.closest('.plist,#recipes,#folders');if(l){l.scrollTop+=e.deltaY*(e.deltaMode===1?33:1);hovCell(cellAt(vcx,vcy));}return;}
   const n=e.timeStamp,d=e.deltaY*(e.deltaMode===1?33:e.deltaMode===2?100:1); // when it was scrolled, not when a busy page got to it
   if(n-wheelT>250||d*wheelSum<0)wheelSum=0;
   wheelT=n;wheelSum+=d;
@@ -11879,6 +11972,10 @@ const shiftOf=e=>e.shiftKey;
 let tapSpace=false; // a tap shorter than a frame counts too
 let lastSpaceT=0,lastWT=0,sprintLatch=false;
 window.addEventListener('keydown',e=>{
+  if(invOpen&&ui.kind==='inv'&&!survival){
+    if(e.target.closest?.('#inv button')&&(e.code==='Space'||e.code==='Enter'))return;
+    if(e.code==='Slash'||(e.ctrlKey||e.metaKey)&&e.code==='KeyF'){e.preventDefault();bagQ.focus();bagQ.select();return;}
+  }
   if(e.code==='Space'&&!chatMode&&!signAt&&!bookAt){e.preventDefault();if(riding&&playing){dismountKayak();return;}if(pass&&pass.boat&&playing){outOfBoat();return;}}
   if(modP.style.display==='flex'){if(e.code==='Escape')closeMods();return;}
   if(helpP.style.display==='flex'){if(e.code==='Escape')helpP.style.display='none';return;}
@@ -12107,18 +12204,19 @@ if(isTouch){
   // windows with things: tap = take or put all, hold = half or one, tap twice = move it over; lists still scroll
   let last={k:'',at:0};
   invEl.addEventListener('touchstart',e=>{
-    if(!invOpen||e.touches.length>1)return;
+    if(!invOpen||e.touches.length>1||e.target===bagQ)return;
     const t=e.changedTouches[0],x=t.clientX,y=t.clientY,el=e.target;let live=true;
     const at=()=>{vcx=x;vcy=y;},tm=setTimeout(()=>{if(!live||!invOpen)return;live=false;buzz(12);at();const s=el.closest('[data-k]');uiMouse(x,y,s?2:0,!s||s.dataset.k[0]==='p');moveVcur();},380);
     const move=q=>{const p=q.changedTouches[0];if(Math.hypot(p.clientX-x,p.clientY-y)>10){live=false;clearTimeout(tm);}};
     const end=q=>{
+      el.removeEventListener('touchmove',move);el.removeEventListener('touchend',end);el.removeEventListener('touchcancel',end);
       clearTimeout(tm);if(q.cancelable)q.preventDefault();if(!live||q.type==='touchcancel'||!invOpen)return;live=false;at();
       const s=document.elementFromPoint(x,y),c=s&&s.closest('[data-k]'),k=c?c.dataset.k:'',n=performance.now();
       if(k&&k===last.k&&n-last.at<320&&CUR){ // the first tap took it: put it back and move it
         if(k[0]==='o'){giveOrDrop(CUR.t,CUR.n,CUR.d,CUR.e);CUR=null;}else clickSlot(k,0,false);
         if(!CUR)clickSlot(k,0,true);last={k:'',at:0};invChanged();
       }else{last={k:CUR?'':k,at:n};uiMouse(x,y,0,false);}
-      if(invOpen){flushInv();hovEl=null;hovCell(cellAt(x,y));moveVcur();}
+      if(invOpen){flushInv();hovCell(cellAt(x,y));moveVcur();}
     };
     el.addEventListener('touchmove',move,{passive:true});el.addEventListener('touchend',end,{passive:false});el.addEventListener('touchcancel',end);
   },{passive:true});
