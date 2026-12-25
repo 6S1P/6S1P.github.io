@@ -1592,7 +1592,7 @@ const touch={up:false,down:false,back:false,fire:false,box:null};
 const hotbar=document.getElementById('hotbar'),BARS=['hearts','food','armor','xp','lvl'].map(q=>document.getElementById(q));
 function touchShow(v,all=true){
   hotbar.style.visibility=(v&&all)||(me&&(me.st===5||me.st===16||me.st===17))?'hidden':''; // the screens of the pilot are down there
-  for(const e of BARS){e.style.marginBottom=v&&all?'-58px':'';e.style.visibility=(v&&me&&me.st===7)||(me&&(me.st===5||me.st===16||me.st===17))?'hidden':'';} // hearts and food go down with it, or make room for the chart
+  for(const e of BARS){e.style.marginBottom=v&&all?'-22px':'';e.style.visibility=(v&&me&&me.st===7)||(me&&(me.st===5||me.st===16||me.st===17))?'hidden':'';} // hearts and food go down with it, or make room for the chart
   if(!G.touch)return;
   if(!touch.box){const b=touch.box=document.createElement('div');b.style.cssText='position:absolute;right:calc(16px + var(--sr));bottom:calc(18px + var(--sb));display:none;flex-direction:column;gap:10px;pointer-events:auto';
     for(const [t,k] of [['torp','fire'],['fly','up'],['dive','down'],['x','']]){const e=document.createElement('button');e.className='tb';e.dataset.do=k||'leave';e.innerHTML=PX.of(t);e.style.position='relative';
