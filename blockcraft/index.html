@@ -447,7 +447,15 @@ kbd .px{max-width:1.1em}.touchy #settings .panel{max-height:calc(100vh - 14px);o
 #cmdbar{position:absolute;left:0;right:0;bottom:0;display:none;pointer-events:auto;z-index:35}
 #cmdbar input{width:100%;box-sizing:border-box;background:rgba(8,10,16,.86);border:none;border-top:2px solid #3a3f4a;color:#fff;font-family:inherit;font-size:15px;padding:9px 12px;outline:none}
 #cmdbar input{user-select:text;-webkit-user-select:text}
-#cmdhint{position:absolute;bottom:40px;left:8px;color:#8b919c;font-size:12px;text-shadow:1px 1px 0 #000;white-space:pre;pointer-events:none}
+#cmdhint{position:absolute;bottom:40px;left:8px;max-width:94%;box-sizing:border-box;color:#d8dee9;background:rgba(8,10,16,.76);padding:5px 8px;font-size:12px;text-shadow:1px 1px 0 #000;white-space:pre;overflow:hidden;text-overflow:ellipsis;pointer-events:none}
+#cmdhint:empty{display:none}
+#commandP{position:absolute;inset:0;display:none;align-items:center;justify-content:center;pointer-events:auto;background:rgba(8,10,16,.82);z-index:30}
+#commandP .panel{display:flex;flex-direction:column;box-sizing:border-box;width:min(580px,94vw);max-width:none;max-height:92vh;padding:16px;gap:10px}
+#commandP h1{font-size:21px;margin:0}
+#commandList{overflow-y:auto;touch-action:pan-y;text-align:left;font-size:13px;line-height:1.5;overflow-wrap:anywhere;background:#14161c;scrollbar-width:thin}
+#commandList div{padding:8px 12px;border-bottom:1px solid #363941}
+#commandList b{display:block;color:#ffe9a8;font-size:14px}
+#commandDone{align-self:center;flex-shrink:0;margin:0}
 /* a small phone lying on its side: the bar must fit between the two thumbs, windows must fit in height */
 @media(max-width:800px) and (max-height:480px){.touchy #hotbar,.touchy #hearts,.touchy #food,.touchy #armor,.touchy #xp,.touchy #lvl,.touchy #airRow,.touchy #bInv{zoom:.84}}
 @media(max-width:700px) and (max-height:480px){.touchy #hotbar,.touchy #hearts,.touchy #food,.touchy #armor,.touchy #xp,.touchy #lvl,.touchy #airRow,.touchy #bInv{zoom:.7}}
@@ -533,6 +541,11 @@ kbd .px{max-width:1.1em}.touchy #settings .panel{max-height:calc(100vh - 14px);o
       <div id="dirRow"><div id="dirBtn">DIRECT LINKS: <b>OFF</b></div><span>Friends move with less delay. Players in this world who also have it on can then see your internet address.</span></div>
       <div id="setBtn2"><i data-px="x"></i> CLOSE</div>
   </div></div>
+  <div id="commandP"><div class="panel" role="dialog" aria-labelledby="commandTitle">
+      <h1 id="commandTitle">COMMANDS</h1>
+      <div id="commandList" tabindex="0"></div>
+      <button type="button" class="lbtn" id="commandDone">DONE</button>
+  </div></div>
   <div id="helpP"><div class="panel">
       <h1 style="font-size:22px">CONTROLS</h1>
       <div class="ctl">
@@ -603,8 +616,8 @@ kbd .px{max-width:1.1em}.touchy #settings .panel{max-height:calc(100vh - 14px);o
 <script>
 // Loads the game. github.io is very slow on some networks, so the same files are also fetched from faster mirrors.
 // tools/stamp.mjs fills in COMMIT and HASH when publishing; a file whose hash differs is refused, wherever it came from.
-const COMMIT='2d419237f7ba79aa08737e530a764324731f7e32',HASH={"three.min.js":"sha384-CI3ELBVUz9XQO+97x6nwMDPosPR5XvsxW2ua7N1Xeygeh1IxtgqtCkGfQY9WWdHu","net.js":"sha384-JpmG1KNN7hR6NQY7MZg5UkzysMfvlVF3i88qlmJEZEl46oJkvaS/DFm3Rj/jvCrF","submarine.js":"sha384-ivyFylU9i8DnlM1bQPNllNJ8DSI0dJosat7zReHyGXOQx5eD8ZRY+DpYPGR3kxfG","furniture.js":"sha384-AO6ZZciU3MhQTG5VJ1Gu3iaa/vclK6GlcBlbFcVTuP19O6r7b6bGozAtmC7gjl/8","rides.js":"sha384-Q0xSMRkQx5kgS5DPzPl85wfIa9/qv97mH31nNlh5wBdnbY2q23gOte7CORVQ2rc0","trees.js":"sha384-IFUQOs+vvFPiH+9D/P0aoVZOo8mgWBGRfMSOu7lKN/S2R9YQWBQoEit9aD99Wgfl","island.js":"sha384-3N8y/j9e0eN3uBSzpcG9TIC5dvQNmwC/t2AVArrX83N61L186gfU7ACnf8tOMIIS","island.txt":"sha384-NY8iXQN4wDfCWkHU6oCOpt7Som6DXMQWN5aVf+T8QcWBpUH/49TCCqjuQ2ssJwXJ","island-harbour.js":"sha384-oJeY+NwX3+k1mtudAP8etgtM7hglJgC140giYY2a8ELos+OeJzgHqoxrIKNUfhTY","battle.js":"sha384-VFfWAXYn6/9w+D1Yo6+dwdXe9s0kXLBZO1gqMPxFVwFQwVy/CKESMzpGXs2Tj3pO","game.js":"sha384-lHBnxCKxUVe+fIBEHHpptU6IvhLA2lC4djoZZo64BcgAEF/uJGqgCkfJ+ZOnqQbi","secp256k1.js":"sha384-tvICOhOIwMzsjBtbBp9oQkfROFau+vOfOHddfDpm2+45gbv696xEnfdsNhnFGjoD"},BUILT=1798190713380;
-const SIZE={"three.min.js":603445,"net.js":44126,"submarine.js":190125,"furniture.js":6670,"rides.js":11585,"trees.js":24529,"island.js":19584,"island.txt":960716,"island-harbour.js":19686,"battle.js":8675,"game.js":1241565,"secp256k1.js":61858}; // bytes of every file, for the percentage
+const COMMIT='b077fe54b8bb4266ad8000e800d62ceda9dbac9a',HASH={"three.min.js":"sha384-CI3ELBVUz9XQO+97x6nwMDPosPR5XvsxW2ua7N1Xeygeh1IxtgqtCkGfQY9WWdHu","net.js":"sha384-JpmG1KNN7hR6NQY7MZg5UkzysMfvlVF3i88qlmJEZEl46oJkvaS/DFm3Rj/jvCrF","submarine.js":"sha384-ivyFylU9i8DnlM1bQPNllNJ8DSI0dJosat7zReHyGXOQx5eD8ZRY+DpYPGR3kxfG","furniture.js":"sha384-AO6ZZciU3MhQTG5VJ1Gu3iaa/vclK6GlcBlbFcVTuP19O6r7b6bGozAtmC7gjl/8","rides.js":"sha384-Q0xSMRkQx5kgS5DPzPl85wfIa9/qv97mH31nNlh5wBdnbY2q23gOte7CORVQ2rc0","trees.js":"sha384-IFUQOs+vvFPiH+9D/P0aoVZOo8mgWBGRfMSOu7lKN/S2R9YQWBQoEit9aD99Wgfl","island.js":"sha384-3N8y/j9e0eN3uBSzpcG9TIC5dvQNmwC/t2AVArrX83N61L186gfU7ACnf8tOMIIS","island.txt":"sha384-NY8iXQN4wDfCWkHU6oCOpt7Som6DXMQWN5aVf+T8QcWBpUH/49TCCqjuQ2ssJwXJ","island-harbour.js":"sha384-oJeY+NwX3+k1mtudAP8etgtM7hglJgC140giYY2a8ELos+OeJzgHqoxrIKNUfhTY","battle.js":"sha384-VFfWAXYn6/9w+D1Yo6+dwdXe9s0kXLBZO1gqMPxFVwFQwVy/CKESMzpGXs2Tj3pO","game.js":"sha384-Ga+FKGG6/rilKhhxvQAlw0oe0nurUd2MpY/rTEeDQH5H1NmVhtNGk1gxGS4Bv4Zn","secp256k1.js":"sha384-tvICOhOIwMzsjBtbBp9oQkfROFau+vOfOHddfDpm2+45gbv696xEnfdsNhnFGjoD"},BUILT=1798198444768;
+const SIZE={"three.min.js":603445,"net.js":44126,"submarine.js":190125,"furniture.js":6670,"rides.js":11585,"trees.js":24529,"island.js":19584,"island.txt":960716,"island-harbour.js":19686,"battle.js":8675,"game.js":1252670,"secp256k1.js":61858}; // bytes of every file, for the percentage
 (async()=>{
   const room=(new URLSearchParams(location.search).get('room')||'').toLowerCase();
   const isle=!room||/^(t-)?island/.test(room);
