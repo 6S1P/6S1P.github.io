@@ -473,7 +473,7 @@ const wr=(n,k,v)=>{v=clamp(Math.round(v),0,32767);if(rd(n,k)!==v)G.NET.edit(3,..
 const big=(n,k)=>rd(n,k)*32768+rd(n,k+1),wrBig=(n,k,v)=>{v=Math.round(v);wr(n,k,Math.floor(v/32768));wr(n,k+1,v%32768);};
 const OFF=2**29;
 function owner(){ // a number for this browser, so that your boat stays yours
-  if(meId)return meId;try{meId=+localStorage.getItem('blockcraft.me')||0;if(!meId){meId=1+Math.floor(Math.random()*(2**30-2));localStorage.setItem('blockcraft.me',meId);}}catch(e){meId=1+Math.floor(Math.random()*(2**30-2));}return meId;
+  if(meId)return meId;try{meId=+(window.islandAccount?.store||localStorage).getItem('blockcraft.me')||0;if(!meId){meId=1+Math.floor(Math.random()*(2**30-2));(window.islandAccount?.store||localStorage).setItem('blockcraft.me',meId);}}catch(e){meId=1+Math.floor(Math.random()*(2**30-2));}return meId;
 }
 function readSub(n){
   const x=(big(n,3)-OFF)/16,z=(big(n,5)-OFF)/16,y7=rd(n,7),y=(y7>16000?y7-32767:y7)/32,yaw=rd(n,8)/32768*TAU;let who='';for(let i=0;i<16;i++){const c=rd(n,32+i);if(!c)break;who+=String.fromCharCode(c);}
@@ -793,7 +793,7 @@ function cooking(dt){
 }
 // the bunks: here you wake up after you died
 let bed=null;const BEDKEY=()=>KEY+'.bed';
-function bunk(s){if(match)return;bed={n:s.n,x:G.spawnPt.x,z:G.spawnPt.z};try{localStorage.setItem(BEDKEY(),JSON.stringify(bed));}catch(e){}SND.noise({f:500,q:0.6,dur:0.3,vol:0.2});G.toast('You wake up here if you die');}
+function bunk(s){if(match)return;bed={n:s.n,x:G.spawnPt.x,z:G.spawnPt.z};try{(window.islandAccount?.store||localStorage).setItem(BEDKEY(),JSON.stringify(bed));}catch(e){}SND.noise({f:500,q:0.6,dur:0.3,vol:0.2});G.toast('You wake up here if you die');}
 function wake(){const s=on&&bed&&SUBS.get(bed.n);if(!s||s.over>0||bed.x!==G.spawnPt.x||bed.z!==G.spawnPt.z)return false;const q=[[1,0.9,-1],[2,0.9,6],[0,0,-5],[3,0.6,10.8]].find(q=>s.w[q[0]]<0.4);if(!q||sunk(s))return false;board(s,q[1],FLOOR+0.01,q[2]);return true;} // a bed ashore since then counts more
 
 // ---- uranium: the scanner on the left wall knows roughly where, and only while somebody sits at it ----
@@ -1778,14 +1778,14 @@ const deepInside=()=>on&&!!me&&inside(),scope=()=>{const s=scoping();return s?le
 // the place aboard is kept on this computer, so that you wake up where you were
 let want=null;const KEY='blockcraft.sub.'+G.WORLD;
 const rest=()=>{const q=isTube(me.st)?[0.2,FLOOR+0.01,TUBES[me.st-2]]:me.st?SEATS[me.st].out:[me.x,me.y,me.z];return {x:q[0],y:q[1],z:q[2]};};
-function save(){if(match)return;try{const s=me&&SUBS.get(me.n);if(me)localStorage.setItem(KEY,JSON.stringify({n:me.n,...rest(),px:P.x,py:P.y,pz:P.z}));else if(!want)localStorage.removeItem(KEY);if(s&&s.mine){saveSub(s);if(document.hidden)flush();}}catch(e){}}
+function save(){if(match)return;try{const s=me&&SUBS.get(me.n);if(me)(window.islandAccount?.store||localStorage).setItem(KEY,JSON.stringify({n:me.n,...rest(),px:P.x,py:P.y,pz:P.z}));else if(!want)(window.islandAccount?.store||localStorage).removeItem(KEY);if(s&&s.mine){saveSub(s);if(document.hidden)flush();}}catch(e){}}
 function comeBack(){
   const s=SUBS.get(want.n);if(!s){if((want.t=(want.t||0)+1)>1800)want=null;return;}
   if(Math.hypot(P.x-want.px,P.y-want.py,P.z-want.pz)<12||want.sure){const bad=want.y<FLOOR||(blocked(solidsOf(s),want.x,want.y+0.05,want.z)&&want.y<TOW-0.5);board(s,...(bad?[0,FLOOR+0.01,-5]:[want.x,want.y,want.z]));me.g=false;}want=null;
 }
 return {
   id:'sub',std:true,name:'Submarine',icon:'sub',about:'A big submarine for you and your friends. /sub brings one to deep water.',
-  enable(){if(on)return;on=true;scanT=0;try{const q=JSON.parse(localStorage.getItem(BEDKEY()));if(q&&fin(q.n,q.x,q.z))bed=q;}catch(e){}try{const q=JSON.parse(localStorage.getItem(KEY));if(q&&fin(q.n,q.x,q.y,q.z,q.px,q.py,q.pz)){want=q;scan();if(SUBS.has(q.n))comeBack();}}catch(e){}},
+  enable(){if(on)return;on=true;scanT=0;try{const q=JSON.parse((window.islandAccount?.store||localStorage).getItem(BEDKEY()));if(q&&fin(q.n,q.x,q.z))bed=q;}catch(e){}try{const q=JSON.parse((window.islandAccount?.store||localStorage).getItem(KEY));if(q&&fin(q.n,q.x,q.y,q.z,q.px,q.py,q.pz)){want=q;scan();if(SUBS.has(q.n))comeBack();}}catch(e){}},
   disable(){if(!on)return;if(me)leave();on=false;for(const s of [...SUBS.keys()])dropSub(s);for(const t of TORPS)if(t.m)G.scene.remove(t.m);for(const q of POPS)G.scene.remove(q.m);TORPS.length=POPS.length=NOISES.length=BANGS.length=0;job=weld=null;INK.clear();dirty.clear();hint.style.display=hud.style.display='none';xh.style.visibility='';if(hum)hum.g.gain.value=0;G.hulls([]);},
   join(r){const s=G.DIM===0&&r.j&&SUBS.get(r.j.n);if(!s)return false;board(s,0,FLOOR+0.01,-4.6);G.sendPos(true);return true;}, // to a friend who is aboard
   mayStop(){return [...SUBS.values()].some(s=>aboard(s).length)?'Somebody is aboard a submarine':'';},

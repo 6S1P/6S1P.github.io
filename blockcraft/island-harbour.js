@@ -295,7 +295,7 @@ window.Harbour=function(G){
     get open(){return !!menu;},close,
     act(){if(!aim())return false;show('home');return true;},
     send(m){if(choice)m.lobby=local().entry;},
-    receive(r,m){const e=m.lobby;r.entry=Array.isArray(e)&&e.length===4&&/^[a-z0-9]{7}$/.test(e[0])&&typeof e[1]==='boolean'&&/^\d{2,20}$/.test(e[2])&&typeof e[3]==='string'&&e[3].length<460?e:null;},
+    receive(r,m){const e=m.lobby;r.entry=Array.isArray(e)&&e.length===4&&/^(?:[a-z0-9]{7}|[a-f0-9]{16})$/.test(e[0])&&typeof e[1]==='boolean'&&/^\d{2,20}$/.test(e[2])&&typeof e[3]==='string'&&e[3].length<460?e:null;},
     tick(dt){
       again-=dt;if(again>0)return;again=.14;
       const near=G.DIM===0&&Math.hypot(G.P.x-X,G.P.z-Z)<80;

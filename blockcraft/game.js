@@ -4244,8 +4244,10 @@ if(typeof IN_WORKER!=='undefined')workerMain();
 const CORESRC=(()=>{const t=document.currentScript&&document.currentScript.textContent||'',i=t.search(/\n\(function\(\)\{\r?\n'use strict';/);return i>0?t.slice(0,i):'';})();
 const $=id=>document.getElementById(id);
 {const id=n=>+Object.keys(NAMES).find(t=>NAMES[t]===n);for(const m of MODDEF)for(const r of m.recipes||[])RECIPES.push({...r,g:r.g.map(n=>n?[id(n)]:0)});} // what the mods let you make
-// Settings stay on this device, also in the next world.
-const kept=k=>{try{return localStorage.getItem('blockcraft.'+k);}catch(e){return null;}},keep=(k,v)=>{try{localStorage.setItem('blockcraft.'+k,v);}catch(e){}};
+// Player data follows the account. Graphics and accessibility settings stay on this device.
+const ACCOUNT=window.islandAccount;
+const profileStore=()=>ACCOUNT?.store||localStorage;
+const kept=k=>{try{return profileStore().getItem('blockcraft.'+k);}catch(e){return null;}},keep=(k,v)=>{try{profileStore().setItem('blockcraft.'+k,v);}catch(e){}};
 const isTouch='ontouchstart' in window&&matchMedia('(pointer:coarse)').matches; // a laptop with a touchscreen is not a phone
 const TOUCHSAY=[[/W flies where you look, Space goes up, /,'The stick flies where you look, '+PX.c.fly+' goes up, '],[/W A S D ride, Space jumps, C gets off/,'The stick rides, '+PX.c.up+' jumps, '+PX.c.out+' gets off'],[/W \/ S (row|push)(, A \/ D turn)?, SPACE gets out/,'The stick: $1. '+PX.c.out+' gets out'],
   [/SPACE gets out/,PX.c.out+' gets out'],[/^press E, /,'open your bag, '],[/(Space: up, C: down)/,PX.c.fly+' '+PX.c.dive+' up, down'],[/by clicking/,'by tapping'],[/[Rr]ight-click/g,m=>m[0]==='R'?'Tap':'tap'],[/\bclick\b/g,'tap'],[/L or a tap closes/,'A tap closes']];
@@ -9857,10 +9859,10 @@ function updateTrials(dt){ // the player with the lowest number runs the fight; 
 let vaultsDone=null;
 function openVault(h){ // everybody can open each vault once
   const k=h.x+','+h.y+','+h.z,d=inTrial(h.x,h.y,h.z),key=SAVEKEY+'.vaults';if(!d||!d.vaults.has(k)){refuse();return;}
-  if(!vaultsDone){vaultsDone=new Set();try{const o=JSON.parse(localStorage.getItem(key));if(Array.isArray(o))o.forEach(q=>vaultsDone.add(q));}catch(e){}}
+  if(!vaultsDone){vaultsDone=new Set();try{const o=JSON.parse(profileStore().getItem(key));if(Array.isArray(o))o.forEach(q=>vaultsDone.add(q));}catch(e){}}
   if(vaultsDone.has(k)){toast('You have already opened this vault');refuse();return;}
   if(heldT()!==TKEY){toast('It needs a trial key: win a fight at a trial spawner');refuse();return;}
-  useHeld();vaultsDone.add(k);try{localStorage.setItem(key,JSON.stringify([...vaultsDone]));}catch(e){}
+  useHeld();vaultsDone.add(k);try{profileStore().setItem(key,JSON.stringify([...vaultsDone]));}catch(e){}
   const out=d.vaults.get(k)?[[HCORE,1,0]]:[],tab=LOOT_TAB.vault,sum=tab.reduce((a,l)=>a+l[3],0);
   for(let n=3+(Math.random()*2|0);n>0;n--){let w=Math.random()*sum,i=0;while((w-=tab[i][3])>0)i++;const l=tab[i];out.push([l[0],l[1]+(Math.random()*(l[2]-l[1]+1)|0),enchSet(l[0])?rollEnch(l[0],20,Math.random):0]);}
   const dx=P.x-h.x-0.5,dz=P.z-h.z-0.5,l=Math.hypot(dx,dz)||1;for(const [t,n,e] of out)spawnDrop(h.x+0.5+dx/l*0.9,h.y+0.7,h.z+0.5+dz/l*0.9,t,undefined,undefined,n,0,0.45,3.4,e);
@@ -13177,13 +13179,13 @@ function seeChunk(cx,cz){
 }
 const wasSeen=(cx,cz)=>{const b=SEEN.get((cx>>5)+','+(cz>>5)),i=(cx&31)+(cz&31)*32;return !!b&&!!(b[i>>3]>>(i&7)&1);};
 function loadMap(){
-  try{const o=JSON.parse(localStorage.getItem(SAVEKEY+'.map'))||{};for(const k in o)if(/^-?\d+,-?\d+$/.test(k)){const s=atob(o[k]);if(s.length===128)SEEN.set(k,Uint8Array.from(s,c=>c.charCodeAt(0)));}}catch(e){}
+  try{const o=JSON.parse(profileStore().getItem(SAVEKEY+'.map'))||{};for(const k in o)if(/^-?\d+,-?\d+$/.test(k)){const s=atob(o[k]);if(s.length===128)SEEN.set(k,Uint8Array.from(s,c=>c.charCodeAt(0)));}}catch(e){}
 }
 function saveMap(){
   if(window.BATTLE)return;
   if(!mapDirty)return;mapDirty=false;
   const o={};for(const [k,b] of SEEN)o[k]=btoa(String.fromCharCode(...b));
-  try{localStorage.setItem(SAVEKEY+'.map',JSON.stringify(o));}catch(e){}
+  try{profileStore().setItem(SAVEKEY+'.map',JSON.stringify(o));}catch(e){}
 }
 window.addEventListener('pagehide',saveMap);
 const MAPCOL=new Map();
@@ -13938,7 +13940,7 @@ function backdrop(el,shut,not){ // a click beside the panel closes it; not when 
   let on=false;el.addEventListener('mousedown',e=>{on=e.target===el&&!(not&&not());},true);
   el.addEventListener('click',e=>{if(!on||e.target!==el)return;on=false;e.stopPropagation();shut();});
 }
-const menuBtn=e=>e.target.closest('#setBtn,#nameRow');
+const menuBtn=e=>e.target.closest('#setBtn,#nameRow,#accountExit');
 function goPlay(){ // from the first screen: a name is all it asks for
   if(!booted)return;
   if(!named){document.body.classList.remove('ask');void overlay.offsetWidth;document.body.classList.add('ask');nameIn.focus();return;}
@@ -14635,7 +14637,7 @@ $('setBtn2').addEventListener('click',closeSettings);
 // Only a successful /op gets a recall slot. Reuse this tab's verified session,
 // never put the code in the input, chat log or saved history on recall.
 const OP_RECALL='/op'+'\u2022'.repeat(6);
-const PASTKEY='blockcraft.typed';let PAST=[],pastAt=-1,pastNew='';
+const PASTKEY='blockcraft.typed'+(ACCOUNT?'.'+ACCOUNT.id:'');let PAST=[],pastAt=-1,pastNew='';
 // Text that may hold the code of the ops, also with a small slip (no slash, a letter too many or too few, full-width signs): not sent, not kept, not repeated anywhere.
 const OPLIKE=[/^\W*(?:\w\W+)?(?:de)?(?:op|po|[i0]p|o[ol0i](?=\S)|[op](?=\d))\W{0,3}[^\s\d]*\d[\d\s]{2,}\d/i,/(?:^|\W)(?:\w?op|op\W)\d{4}/i,/^\W*\d{6,}\W*$/],codeLike=s=>{s=s.normalize('NFKC');return OPLIKE.some(r=>r.test(s));};
 const cmdWord=s=>s.trim().replace(/^[\/\s]+/,'').split(/\s+/)[0].toLowerCase(),isCmd=c=>CMD_LIST.includes(canonicalCmd(c)); // a word that is no command may be a mistyped /op
@@ -14878,7 +14880,7 @@ function locateCommand(p){
 // it separately so a save from another tab can't restore an old cooldown.
 function readHome(){
   try{
-    const h=JSON.parse(localStorage.getItem(SAVEKEY+'.home'));
+    const h=JSON.parse(profileStore().getItem(SAVEKEY+'.home'));
     if(h&&fin(h.x,h.y,h.z,h.look,h.at)&&Math.abs(h.x)<1e7&&Math.abs(h.z)<1e7&&h.y>YB&&h.y<WH&&h.at>0)return h;
   }catch(e){}
   return null;
@@ -14901,7 +14903,7 @@ function homeCommand(set){
     if(h&&h.at>=midnight)return toast('Home already set today. Try again after local midnight');
     if(DIM!==0||spec||P.fly||!P.onGround||riding||mount||pass||modHook('aboard')||!homeGround(P))
       return toast('Stand on safe, dry ground in the Overworld first');
-    try{localStorage.setItem(SAVEKEY+'.home',JSON.stringify({x:P.x,y:P.y,z:P.z,look:yaw,at}));}
+    try{profileStore().setItem(SAVEKEY+'.home',JSON.stringify({x:P.x,y:P.y,z:P.z,look:yaw,at}));}
     catch(e){return toast('Home could not be saved on this device');}
     return toast('Home set. Use /home to return');
   }
@@ -14985,7 +14987,7 @@ function goTo(r,say,aboard){ // to where another player is; false: nobody can st
 // The code is written down nowhere. /op with the code behind it makes a key from it, slowly, so that guessing takes long; OPPUB is the half of that key
 // that everybody may know (tools/opkey.mjs makes it for another code). With it anybody can close a message so that only ops can open it: that is how ops see
 // what the others typed. With the secret half an op signs "come here", and every player's game checks that before it moves anybody.
-const OPPUB='022ecf169f06c90995791f1e175079734153b8541c1e79cba1cda61c00d3e3cd00',OPKEY='blockcraft.op',FETCHED=new Map(),HEARD=new Set();let OP=null,opWait=0,opTry=0,opAt=0,bringT=-1e9,opQ=Promise.resolve(),opN=0;
+const OPPUB='022ecf169f06c90995791f1e175079734153b8541c1e79cba1cda61c00d3e3cd00',OPKEY='blockcraft.op'+(ACCOUNT?'.'+ACCOUNT.id:''),FETCHED=new Map(),HEARD=new Set();let OP=null,opWait=0,opTry=0,opAt=0,bringT=-1e9,opQ=Promise.resolve(),opN=0;
 try{const v=JSON.parse(sessionStorage.getItem(OPKEY));if(!window.BATTLE&&v&&v[0]===OPPUB)OP=v[1];}catch(e){} // until /deop or until this tab is closed
 const isOp=()=>!window.BATTLE&&!!OP,secp=async()=>import(await(window.SECP_URL||'./secp256k1.js')),utf8=s=>new TextEncoder().encode(s),toHex=b=>Array.from(b,x=>x.toString(16).padStart(2,'0')).join(''),unHex=s=>Uint8Array.from(s.match(/../g)||[],x=>parseInt(x,16));
 const isHex=(s,n,m=n)=>typeof s==='string'&&s.length>=n&&s.length<=m&&/^([0-9a-f]{2})+$/.test(s),sha256=async b=>new Uint8Array(await crypto.subtle.digest('SHA-256',b)),bringText=(from,to,at)=>sha256(utf8('bring|'+from+'|'+to+'|'+at));
@@ -16146,7 +16148,7 @@ function loop(at){
 // sent: each client runs the same flow rules from the same blocks.
 // Mobs, TNT, falling sand, kayaks and fireballs are simulated by the player who spawned them and shown to
 // the rest as "ghosts"; hits on a ghost are sent to its owner.
-const MYID=window.BATTLE?.id||Array.from(crypto.getRandomValues(new Uint8Array(6)),b=>(b%36).toString(36)).join('')+'0';
+const MYID=window.BATTLE?.id||ACCOUNT?.id||Array.from(crypto.getRandomValues(new Uint8Array(6)),b=>(b%36).toString(36)).join('')+'0';
 const REM=new Map(); // other players: id -> avatar + state
 const SAVEKEY='blockcraft.'+WORLD;
 const cleanName=s=>String(s||'').replace(/[\u0000-\u001f\u007f]/g,'').trim().slice(0,16);
@@ -16183,9 +16185,9 @@ function lookFor(id){ // keep the original palette and six haircuts until somebo
   let h=7;for(const c of id)h=(Math.imul(h,31)+c.charCodeAt(0))>>>0;
   return LOOKS.map(([n,l],i)=>{h=(Math.imul(h^h>>>13,0x5bd1e995)+i)>>>0;return i===5?'0':((h>>>8)%([6,7,6][i]||l.length)).toString(36);}).join('');
 }
-let myLook='';try{myLook=localStorage.getItem('blockcraft.look');}catch(e){}
+let myLook='';try{myLook=profileStore().getItem('blockcraft.look');}catch(e){}
 if(!goodLook(myLook))setLook(lookFor(MYID));
-function setLook(c){myLook=c;try{localStorage.setItem('blockcraft.look',c);}catch(e){}}
+function setLook(c){myLook=c;try{profileStore().setItem('blockcraft.look',c);}catch(e){}}
 const dim=(c,k)=>((c>>16)*k|0)<<16|((c>>8&255)*k|0)<<8|((c&255)*k|0);
 function sleeveTrim(shirt){return shirt===0xe4e4e4?0x394567:0xfff3d9;}
 function buildAvatar(code){
@@ -16621,7 +16623,7 @@ function wakeUp(){ // back from a locked screen, another app or another network
   if(!NET||document.hidden)return;const t=performance.now();for(const r of REM.values())if(t-r.t>3000)r.t=t; // they did not leave, I was away
   NET.wake();netSendPos(true);
 }
-document.addEventListener('visibilitychange',()=>{netSendPos(true);if(document.hidden){hidAt=Date.now();savePlayer();if(NET)NET.saveNow();}else if(Date.now()-hidAt>5000)wakeUp();});
+document.addEventListener('visibilitychange',()=>{netSendPos(true);if(document.hidden){hidAt=Date.now();savePlayer();if(ACCOUNT){saveMap();modHook('save');ACCOUNT.checkpoint();}if(NET)NET.saveNow();}else if(Date.now()-hidAt>5000)wakeUp();});
 window.addEventListener('online',wakeUp);window.addEventListener('pageshow',e=>{if(e.persisted)wakeUp();});
 if(navigator.connection&&navigator.connection.addEventListener)navigator.connection.addEventListener('change',()=>{clearTimeout(wakeUp.t);wakeUp.t=setTimeout(wakeUp,800);});
 // A phone may take the graphics away from a page that was in the background: load the page again and go on where one stood.
@@ -16781,6 +16783,7 @@ function updateNetHud(){
   }
 }
 function readName(){ // kept on this device with every letter, so that nobody has to type it twice
+  if(ACCOUNT){nameIn.value=ACCOUNT.name;return;}
   const n=cleanName(nameIn.value);named=!!n;if(!n||n===myName)return;
   myName=n;document.body.classList.remove('ask');keep('name',n);
 }
@@ -16858,7 +16861,7 @@ function savePlayer(){
   const dry=mount&&mount.kind==='strider'&&mount.dry;
   const at=dead?{...spawnPt,d:0}:dry?{x:dry[0],y:dry[1],z:dry[2],d:DIM}:{x:P.x,y:P.y+(riding?0.9:0),z:P.z,d:DIM};
   if(!dead&&pass&&pass.at)[at.x,at.y,at.z]=besideSeat()||pass.from; // next time one stands beside the chair
-  try{localStorage.setItem(SAVEKEY,JSON.stringify({x:at.x,y:at.y,z:at.z,d:at.d,yaw,pitch,survival,spec,hp:dead?20:hp,air,food,sat,exh,
+  try{profileStore().setItem(SAVEKEY,JSON.stringify({x:at.x,y:at.y,z:at.z,d:at.d,yaw,pitch,survival,spec,hp:dead?20:hp,air,food,sat,exh,
     slots:INVS,armor:ARMOR,ender:ENDER,fx:dead?[]:Object.keys(FX).map(k=>[+k,Math.round(FX[k].t),FX[k].l]),extra:[CUR,...GRID,...MOBS.filter(m=>m.rope===1&&!m.dead).map(()=>({t:LEADI,n:1,d:0}))].filter(s=>s),goals,spawnPt,sel,deaths,soft:pass||(mount&&mount.kind==='hghast')||P.wind===-1e9?1:0,died:lastDeath,fly:P.fly,dragon:dragonDead,flag:FLAG,veh:[...VEHWAIT,...VEHLATER,...[...KAYAKS,...CARTS].map(v=>[v.cart?1:0,v.x,v.y,v.z,v.yaw,v.dim])].slice(0,300),lvl,xpP,enchSeed,pets:[...KEPT,...MOBS.filter(m=>m.keep&&!m.dead).map(m=>m===mount&&dry?{...mobRec(m),x:dry[0],y:dry[1],z:dry[2]}:mobRec(m))].sort((a,b)=>(FEEDTAME(b)?1:0)-(FEEDTAME(a)?1:0)).slice(0,300)}));}catch(e){}
 }
 let VEHWAIT=[];
@@ -16868,7 +16871,7 @@ function loadVehicles(){ // boats and carts left behind last time
 const VEHLATER=[]; // in another dimension
 function vehArrive(){for(let i=VEHLATER.length-1;i>=0;i--)if(VEHLATER[i][5]===DIM){const [c,x,y,z,w]=VEHLATER.splice(i,1)[0];c?spawnCart(x,y,z,w):spawnKayak(x,y,z,w);}}
 function loadPlayer(){
-  let s;try{s=JSON.parse(localStorage.getItem(SAVEKEY));}catch(e){}
+  let s;try{s=JSON.parse(profileStore().getItem(SAVEKEY));}catch(e){}
   if(!s||!fin(s.x,s.y,s.z,s.hp))return false;
   if(s.spawnPt&&fin(s.spawnPt.x,s.spawnPt.y,s.spawnPt.z))spawnPt=s.spawnPt;
   survival=!!s.survival;spec=!!s.spec;
@@ -16997,7 +17000,7 @@ function startVoyage(){
     resume:goOn,ready:()=>started&&landReady(),message:t=>chatLine(null,t),
     travel(room){
       savePlayer();modHook('save');NET.saveNow();
-      const u=new URL(location.href);u.searchParams.set('room',room);location.replace(u.href);
+      const u=new URL(location.href);u.searchParams.set('room',room);if(ACCOUNT)ACCOUNT.travel(u.href);else location.replace(u.href);
     }
   });
   voyage=factory(env);
@@ -17090,6 +17093,13 @@ backdrop(settingsEl,closeSettings);backdrop(modP,closeMods);backdrop(helpP,()=>{
   updateHud();updateNetHud();
   showXp();
   playSay();if(!isTouch&&!named)nameIn.focus();
+  if(ACCOUNT){
+    ACCOUNT.capture=()=>{savePlayer();saveMap();modHook('save');NET.saveNow();};
+    const button=document.createElement('button');button.id='accountExit';button.textContent='Save & sign out';
+    button.onclick=()=>ACCOUNT.logout();$('setBtn').after(button);
+    if(!window.BATTLE){if(isTouch)startPlay();else{started=true;startT=performance.now();netSendPos(true);}}
+    updateNetHud();
+  }
   if(window.BATTLE){
     started=true;startT=performance.now();skySet=1;NET.seeded();netSendPos(true);
     playing=true;hideOverlay();if(isTouch)onTouchPlay();else{
