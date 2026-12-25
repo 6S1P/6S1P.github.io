@@ -8686,7 +8686,7 @@ function setCalm(v,tell){
   calm=v;$('calmBtn').querySelector('b').textContent=v?'OFF':'ON';
   if(tell){if(NET)NET.setMeta('calm',v?1:0);toast(v?'Peaceful for everybody: no monsters':'Normal: the monsters are back');}
 }
-$('calmBtn').addEventListener('click',()=>isOp()?setCalm(!calm,true):toast('Only ops can change difficulty'));
+$('calmBtn').addEventListener('click',()=>typedCmd(calm?'/difficulty normal':'/difficulty peaceful'));
 function keepCalm(){
   for(let i=MOBS.length-1;i>=0;i--)if(HOSTILE.has(MOBS[i].kind)){removeMob(MOBS[i]);MOBS.splice(i,1);}
   if(RAID)endRaid(0);
@@ -13197,7 +13197,8 @@ function updateMap(dt){
       if(V&&wasSeen(V.x>>4,V.z>>4))mapIcon(q,sx(V.x),sy(V.z),'home','Village');
     }
   }
-  const s0=spawnPt;mapIcon(q,sx(s0.x),sy(s0.z),'bed','Home');
+  const s0=spawnPt;mapIcon(q,sx(s0.x),sy(s0.z),'bed','Respawn');
+  const home=readHome();if(home)mapIcon(q,sx(home.x),sy(home.z),'home','Home');
   if(lastDeath&&!lastDeath.d)mapIcon(q,sx(lastDeath.x),sy(lastDeath.z),'x','You died here');
   const flag=(f,c,n)=>{const x=sx(f.x),y=sy(f.z);q.fillStyle='#000';q.fillRect(x-1,y-17,3,18);q.fillStyle=c;q.fillRect(x+2,y-17,12,8);mapText(q,n,x+4,y+13);};
   const css=c=>'#'+c.toString(16).padStart(6,'0');
@@ -14527,7 +14528,7 @@ function canRecall(s){
   if(s===OP_RECALL)return isOp();
   if(window.BATTLE)return /^\/give\s+up$/i.test(s);
   const [word,...args]=s.replace(/^[\/\s]+/,'').toLowerCase().split(/\s+/);
-  return availableCmd(word,args);
+  return !privateCmd(word)&&availableCmd(word,args);
 }
 function pastAdd(s){
   s=s.trim().slice(0,200);if(!s||s==='/'||codeLike(s)||!canRecall(s))return;
@@ -14546,6 +14547,10 @@ const SKIES=['auto','clear','rain','thunder'],SKYOF={auto:0,normal:0,reset:0,cle
 // Syntax and descriptions are shared by /help, input hints and usage errors.
 const CMD_INFO={
   help:['[command]','Show all commands or look up one. Also /?'],
+  msg:['<player> <message>','Send a private message. Use a full name, like /msg "Ann May" Hello!'],
+  reply:['<message>','Reply to the last player who messaged you. Also /r'],
+  home:['','Return to your saved home as often as you like.'],
+  sethome:['','Save your spot in the Overworld once per real-world day. Resets at local midnight. Your bed still controls respawning.'],
   list:['','List players in this room.'],
   coords:['','Show your block coordinates and dimension. Also /pos'],
   locate:['<place>','Find a landmark or your spawn point. Try /locate pier'],
@@ -14566,14 +14571,16 @@ const CMD_INFO={
   deop:['','End your operator session.']
 };
 const CMD_LIST=Object.keys(CMD_INFO);
-const CMD_ALIAS=new Map(Object.entries({'?':'help',pos:'coords',gm:'gamemode',normal:'difficulty',peaceful:'difficulty',summon:'spawn',teleport:'tp'}));
-const canonicalCmd=c=>CMD_ALIAS.get(c)||c;
+const CMD_ALIAS=new Map(Object.entries({'?':'help',r:'reply',pos:'coords',gm:'gamemode',normal:'difficulty',peaceful:'difficulty',summon:'spawn',teleport:'tp'}));
+const canonicalCmd=c=>c==='sethomr'?'sethome':CMD_ALIAS.get(c)||c;
+const privateCmd=c=>['msg','reply'].includes(canonicalCmd(c));
+const publicCommands=new Set(['help','msg','reply','home','sethome','gamemode','difficulty']);
 // New commands and mod commands are operator-only unless explicitly allowed.
 // Omit args to ask whether the command name belongs in help or completion.
 function availableCmd(word,args){
   const c=canonicalCmd(word);
   if(!isCmd(c))return false;
-  if(isOp()||c==='help')return true;
+  if(isOp()||publicCommands.has(c))return true;
   if(c==='time')return !args||args[0]==='set';
   if(c==='weather')return !args||args.length<=1;
   return false;
@@ -14618,7 +14625,12 @@ function cmdCandidates(buf){
     if(word)opts.push(...[...CMD_ALIAS.keys()].filter(c=>availableCmd(c)));
   }else if(availableCmd(word)){
     const a=parts[1].toLowerCase();
-    if(c==='tp'||c==='tphere'){
+    if(c==='msg'){
+      cur=parts.slice(1).join(' ');stem=[parts[0]];
+      opts=[...REM.values()].map(r=>r.name).filter(n=>n.toLowerCase().startsWith(cur.replace(/^"/,'').toLowerCase()))
+        .map(n=>/\s|"/.test(n)||cur.startsWith('"')?JSON.stringify(n):n);
+      return {parts,cur,stem,matches:opts};
+    }else if(c==='tp'||c==='tphere'){
       const start=c==='tp'&&a==='@s'&&parts.length>2?2:1;
       cur=parts.slice(start).join(' ');stem=parts.slice(0,start);opts=CMD_SPEC[c][0];
       if(c==='tp'&&start===1&&cur.startsWith('@'))opts=['@s'];
@@ -14662,16 +14674,31 @@ const noKeys=()=>{ // puts the keyboard of a phone away for certain: the box let
 };
 function quickRows(){ // what one would rather not type on a phone
   const q=$('quick');q.textContent='';
-  const row=(name,l)=>{const r=document.createElement('div'),s=document.createElement('span');r.className='qrow';s.textContent=name;r.appendChild(s);for(const [icon,text,cmd,on] of l){const b=document.createElement('div');b.className=on?'qb on':'qb';b.innerHTML=PX.of(icon);b.append(text);b.dataset.cmd=cmd;b.addEventListener('click',()=>{closeCmd();typedCmd(cmd);});r.appendChild(b);}q.appendChild(r);};
+  const row=(name,l)=>{
+    const r=document.createElement('div'),s=document.createElement('span');r.className='qrow';s.textContent=name;r.appendChild(s);
+    for(const [icon,text,cmd,on] of l){
+      const b=document.createElement('div');b.className=on?'qb on':'qb';b.innerHTML=PX.of(icon);b.append(text);b.dataset.cmd=cmd;
+      b.addEventListener('click',()=>{
+        if(cmd==='/msg'||cmd==='/reply'){cmdBuf=cmd+' ';cmdTabStem='';renderCmd();$('cmdinput').focus();return;}
+        closeCmd();typedCmd(cmd);
+      });
+      r.appendChild(b);
+    }
+    q.appendChild(r);
+  };
   if(window.BATTLE){row('BATTLE',[['x','GIVE UP','/give up']]);return;}
   const at=held??(islandCycle?tday:-1);row('TIME',[['sun','DAY','/time set day',at>=0&&at<0.45],['dusk','SUNSET','/time set sunset',at>=0.45&&at<0.6],['moon','NIGHT','/time set night',at>=0.6]]);
   const sk=zoneKind();row('WEATHER',[['swap','BY ITSELF','/weather auto',!sk],['sun','CLEAR','/weather clear',sk===1],['rain','RAIN','/weather rain',sk===2],['bolt','THUNDER','/weather thunder',sk===3]]);
-  if(!isOp()){row('INFO',[['eye','COMMANDS','/help']]);return;}
   row('MODE',[['pick','CREATIVE','/gamemode creative',!survival&&!spec],['food','SURVIVAL','/gamemode survival',survival],['eye','SPECTATOR','/gamemode spectator',spec]]);
   row('WORLD',[['sword','NORMAL','/difficulty normal',!calm],['heart','PEACEFUL','/difficulty peaceful',calm]]);
-  row('INFO',[['eye','COMMANDS','/help'],['man','PLAYERS','/list'],['peak','POSITION','/coords']]);
-  row('GO TO',[['pier','PIER','/tp pier'],ISLE?['peak','CASTLE','/tp castle']:['peak','MOUNTAIN LAKE','/tp mountain']]);
-  const l=[...REM.values()].slice(0,12).map(r=>['man',r.name,'/tp '+r.name]);if(l.length){row('FRIENDS',l);row('BRING HERE',[...(l.length>1?[['man','EVERYBODY','/tphere all']]:[]),...l.map(([i,n])=>[i,n,'/tphere '+n])]);}
+  if(isOp()){
+    row('GO TO',[['pier','PIER','/tp pier'],ISLE?['peak','CASTLE','/tp castle']:['peak','MOUNTAIN LAKE','/tp mountain']]);
+    const l=[...REM.values()].slice(0,12).map(r=>['man',r.name,'/tp '+r.name]);
+    if(l.length){row('FRIENDS',l);row('BRING HERE',[...(l.length>1?[['man','EVERYBODY','/tphere all']]:[]),...l.map(([i,n])=>[i,n,'/tphere '+n])]);}
+  }
+  row('HOME',[['map','GO HOME','/home'],['flag','SET HOME','/sethome']]);
+  row('PRIVATE',[['chat','MESSAGE','/msg'],['again','REPLY','/reply']]);
+  row('INFO',[['eye','COMMANDS','/help'],...(isOp()?[['man','PLAYERS','/list'],['peak','POSITION','/coords']]:[])]);
 }
 function openChat(){openCmd('');}
 $('cmdinput').addEventListener('input',()=>{if(!chatMode)return;cmdBuf=$('cmdinput').value;cmdTabStem='';cmdHint();});
@@ -14729,6 +14756,47 @@ function locateCommand(p){
   if(!point)return toast('Unknown place. Try /locate pier');
   const [name,x,z]=point;
   chatLine(null,name+' · X '+Math.floor(x)+'  Z '+Math.floor(z)+' · '+(DIM?'Overworld':Math.round(Math.hypot(P.x-x,P.z-z))+' blocks away'));
+}
+// Like the player's save, a home belongs to this browser and world. Store
+// it separately so a save from another tab can't restore an old cooldown.
+function readHome(){
+  try{
+    const h=JSON.parse(localStorage.getItem(SAVEKEY+'.home'));
+    if(h&&fin(h.x,h.y,h.z,h.look,h.at)&&Math.abs(h.x)<1e7&&Math.abs(h.z)<1e7&&h.y>YB&&h.y<WH&&h.at>0)return h;
+  }catch(e){}
+  return null;
+}
+function homeGround({x,y,z}){
+  if(!bodyHits(x,y-.1,z,PW,PH)||bodyHits(x,y,z,PW,PH))return false;
+  for(let i=Math.floor(x-PW);i<=x+PW;i++)for(let j=Math.floor(z-PW);j<=z+PW;j++){
+    for(let k=Math.floor(y-.1);k<=Math.floor(y+PH);k++){
+      const t=getBlock(i,k,j);
+      if(isLavaAny(t)||isWaterAny(t)||t===CACTUS||t===CAMP||t===PORTAL||t===ENDPORTAL||t>BUSH&&t<BUSH+4)return false;
+    }
+  }
+  return true;
+}
+function homeCommand(set){
+  if(dead||win)return toast('Return to the game first');
+  const h=readHome();
+  if(set){
+    const at=Date.now(),midnight=new Date(at).setHours(0,0,0,0);
+    if(h&&h.at>=midnight)return toast('Home already set today. Try again after local midnight');
+    if(DIM!==0||spec||P.fly||!P.onGround||riding||mount||pass||modHook('aboard')||!homeGround(P))
+      return toast('Stand on safe, dry ground in the Overworld first');
+    try{localStorage.setItem(SAVEKEY+'.home',JSON.stringify({x:P.x,y:P.y,z:P.z,look:yaw,at}));}
+    catch(e){return toast('Home could not be saved on this device');}
+    return toast('Home set. Use /home to return');
+  }
+  if(!h)return toast('Use /sethome first');
+  // Buildings and terrain may have changed since the point was saved.
+  const blocked=()=>toast('Your home is blocked or unsafe');
+  if(DIM===0&&!homeGround(h))return blocked();
+  const from=[DIM,P.x,P.y,P.z,yaw];
+  moveTo(0,h.x,h.y,h.z,h.look);
+  if(from[0]!==0&&!homeGround(h)){moveTo(...from);return blocked();}
+  standNow();P.rip=null;P.lev=0;P.fly=spec;P.wind=-1e9;
+  toast('Welcome home');
 }
 function tpCoordinate(s,origin,center){
   if(s==='~')return origin;
@@ -14821,18 +14889,70 @@ async function opEnter(code){
   toast('You are op now. /tp and /tphere work, and you see the commands of others');opTell('is op now');
 }
 function opEnd(){PAST=PAST.filter(q=>q!==OP_RECALL);opTry++;opWait=0;if(!isOp()){toast('You are not op');return;}OP=null;clearLineup();cmdTabStem='';try{sessionStorage.removeItem(OPKEY);}catch(e){}toast('You are not op any more');opTell('is not op any more');}
-const opSecret=async(mine,theirs)=>crypto.subtle.importKey('raw',await sha256((await secp()).getSharedSecret(mine,theirs)),'AES-GCM',false,['encrypt','decrypt']);
+const chatSecret=async(mine,theirs)=>crypto.subtle.importKey('raw',await sha256((await secp()).getSharedSecret(mine,theirs)),'AES-GCM',false,['encrypt','decrypt']);
 function opTell(s){opDo(async()=>{ // to all ops: what I typed. My number is sealed in, so nobody can pass it on as their own
   if(!NET)return;
-  const S=await secp(),k=S.utils.randomSecretKey(),v=crypto.getRandomValues(new Uint8Array(12)),c=await crypto.subtle.encrypt({name:'AES-GCM',iv:v,additionalData:utf8(MYID)},await opSecret(k,unHex(OPPUB)),utf8(s.slice(0,200)));
+  const S=await secp(),k=S.utils.randomSecretKey(),v=crypto.getRandomValues(new Uint8Array(12)),c=await crypto.subtle.encrypt({name:'AES-GCM',iv:v,additionalData:utf8(MYID)},await chatSecret(k,unHex(OPPUB)),utf8(s.slice(0,200)));
   NET.event({t:'cmd',k:toHex(S.getPublicKey(k,true)),v:toHex(v),c:toHex(new Uint8Array(c))});
 });}
 function opHear(id,who,m){
   if(!isOp()||!isHex(m.k,66)||!isHex(m.v,24)||!isHex(m.c,34,1700))return;
   opDo(async()=>{
-    if(!isOp()||HEARD.has(m.k))return;const s=new TextDecoder().decode(await crypto.subtle.decrypt({name:'AES-GCM',iv:unHex(m.v),additionalData:utf8(id)},await opSecret(unHex(OP),unHex(m.k)),unHex(m.c)));
+    if(!isOp()||HEARD.has(m.k))return;const s=new TextDecoder().decode(await crypto.subtle.decrypt({name:'AES-GCM',iv:unHex(m.v),additionalData:utf8(id)},await chatSecret(unHex(OP),unHex(m.k)),unHex(m.c)));
     if(HEARD.size>3000)HEARD.clear();HEARD.add(m.k);if(isOp())chatLine(null,who+(s[0]==='/'?': ':' ')+s.slice(0,200));
   });
+}
+// The room relay carries events to everyone. Address the event to one visit
+// and encrypt its contents using a separate per-visit key, even for operators.
+let dmSecret=null,dmPublic='',lastSender=null;
+async function startMessages(){
+  if(window.BATTLE||!crypto.subtle)return;
+  const S=await secp();
+  dmSecret=S.utils.randomSecretKey();dmPublic=toHex(S.getPublicKey(dmSecret,true));
+}
+function dmKey(r){return r.dmKey??=chatSecret(dmSecret,unHex(r.dm));}
+const dmParams=(from,to,iv)=>({name:'AES-GCM',iv,additionalData:utf8(JSON.stringify(['msg',WORLD,from,to]))});
+function messageCommand(c,input){
+  let target,text=input;
+  if(c==='reply'){
+    target=REM.get(lastSender);
+    if(!target)return toast('No recent sender is online to reply to');
+  }else{
+    if(!input)return usage(c);
+    // Match whole names only. If both Ann and Ann May are online, ask
+    // for quotes instead of guessing who should see a private message.
+    const quoted=input.match(/^("(?:[^"\\]|\\.)*")(?:\s+|$)/);
+    if(input.startsWith('"')&&!quoted)return usage(c);
+    let name;
+    if(quoted){try{name=JSON.parse(quoted[1]).toLowerCase();}catch(e){return usage(c);}}
+    const matches=[...REM.values()].filter(r=>{
+      const n=r.name.toLowerCase();
+      return quoted?n===name:input.slice(0,n.length).toLowerCase()===n&&(!input[n.length]||/\s/.test(input[n.length]));
+    });
+    if(!matches.length)return toast('No matching player. Use their full name');
+    if(matches.length>1)return toast('More than one match. Put a unique full name in quotes');
+    target=matches[0];text=input.slice(quoted?quoted[0].length:target.name.length).trimStart();
+  }
+  if(!text)return usage(c);
+  if(codeLike(text))return toast('Not sent, it looks like the op code');
+  if(!NET?.up||!dmSecret||!target.dm)return toast('Private chat unavailable. Both players need the latest game and a connection');
+  sendMessage(target,text).catch(()=>toast('Private message could not be sent'));
+}
+async function sendMessage(r,text){
+  const v=crypto.getRandomValues(new Uint8Array(12)),key=await dmKey(r);
+  const data=await crypto.subtle.encrypt(dmParams(MYID,r.id,v),key,utf8(text));
+  if(!NET.up||REM.get(r.id)!==r)return toast('Private message not sent. Player disconnected');
+  NET.event({t:'dm',to:r.id,v:toHex(v),c:toHex(new Uint8Array(data))});
+  chatLine('To '+r.name,text,true);
+}
+async function receiveMessage(r,m){
+  if(window.BATTLE||!dmSecret||!r?.dm||m.to!==MYID||!isHex(m.v,24)||!isHex(m.c,34,1700))return;
+  const key=await dmKey(r);
+  const data=await crypto.subtle.decrypt(dmParams(r.id,MYID,unHex(m.v)),key,unHex(m.c));
+  if(REM.get(r.id)!==r)return;
+  const text=new TextDecoder().decode(data);
+  if(!text.trim()||text.length>200)return;
+  lastSender=r.id;chatLine('From '+r.name,text,true);
 }
 function bringCommand(p){
   if(!isOp()){toast('Only ops can teleport');return;}
@@ -14854,7 +14974,7 @@ function brought(id,m){ // MYID is new with every visit, so an older message is 
   });
 }
 function typedCmd(s){ // by hand or with a button
-  const c=cmdWord(s);if(c&&(!/^(de)?op/.test(c)||modOf(c)))opTell(isCmd(c)&&!codeLike(s)?s:'typed something that is no command');
+  const c=cmdWord(s);if(c&&!privateCmd(c)&&(!/^(de)?op/.test(c)||modOf(c)))opTell(isCmd(c)&&!codeLike(s)?s:'typed something that is no command');
   execCmd(s);
 }
 // A private, stationary field guide. Only the finished meshes enter this scene.
@@ -15126,6 +15246,8 @@ function execCmd(str){
     return toast('Only ops can use that command. Try /help');
   }
   if(c==='help')return args.length>1?usage(c):commandHelp(a);
+  if(privateCmd(c))return messageCommand(c,raw.slice(p[0].length).trim());
+  if(c==='home'||c==='sethome')return args.length?usage(c):homeCommand(c==='sethome');
   if(c==='list'||c==='seed'||c==='coords'){
     if(args.length)return usage(c);
     if(c==='seed')return toast('Seed: '+seed);
@@ -16108,6 +16230,7 @@ function onPlayer(id,m,ms){
     netSendPos(true);               // let the newcomer see us right away
   }
   if(m.u>VER&&m.u<1000)tellNew();
+  if(!r.dm&&isHex(m.dm,66))r.dm=m.dm;
   const nm=cleanName(m.n)||'Player';
   if(nm!==r.name){r.name=nm;setTag(r);}
   {const t=performance.now(),mv=Math.hypot(m.x-r.tx,m.y-r.ty,m.z-r.tz)>0.05;r.gap=r.mv&&r.t?(r.gap||200)*0.7+Math.min(3000,t-r.t)*0.3:r.gap||200;r.mv=mv;r.bye=0;r.t=t;} // how long between two updates while walking; standing still sends few
@@ -16130,6 +16253,7 @@ function dropPlayer(id){
   const r=REM.get(id);
   if(!r)return;
   clearGhosts(r);dropTree(r.group);REM.delete(id);
+  if(lastSender===id)lastSender=null;
   chatLine(null,r.name+' left');
 }
 // A message is a fifth of a second old when it comes, and the next one is a while away: work out where they are by now,
@@ -16329,6 +16453,7 @@ function netSendPos(force){
   const m={n:myName,u:VER,d:DIM,x:q(P.x),y:q(P.y),z:q(P.z),w:q(yaw),p:q(pitch),s:swingN%100,b:heldT(),r:armorLook(),c:myLook.slice(0,6),
     f:(act?1:0)|(dead||spec?2:0)|(riding||mount||pass||modHook('seated')?4:0)|(P.onGround?8:0)|(P.glide?16:0)|(dragonDead?32:0)|(shieldUp()?64:0)|(survival?128:0)|(P.swim?256:0)|(inWater&&FRESH()?512:0)};
   if(myLook[6]==='f')m.girl=1; // older pages can still read the six colours and styles
+  if(dmPublic)m.dm=dmPublic;
   const ra=document.hidden?null:raidNow();if(ra)m.a=ra;if(FLAG)m.k=[FLAG.x,FLAG.z];if(ui&&ui.x!==undefined)m.o=[ui.x,ui.y,ui.z];
   if(riding&&!riding.cart&&riding.nid)m.v=[MYID,riding.nid,0];else if(pass&&pass.boat)m.v=[pass.o,pass.n,1];
   if(NET.lag)m.l=Math.round(NET.lag);
@@ -16439,6 +16564,7 @@ function onEvent(id,m){
   if(window.BATTLE&&(m.t==='bring'||m.t==='cmd'||!window.BATTLE.teams.some(l=>l.includes(id))))return;
   const r=REM.get(id),who=r?r.name:'Player';
   if(m.t==='chat'){if(typeof m.s==='string')chatLine(who,m.s.slice(0,200));return;}
+  if(m.t==='dm'){receiveMessage(r,m).catch(()=>{});return;}
   if(m.t==='cmd'){opHear(id,who,m);return;}
   if(m.t==='bring'){brought(id,m);return;}
   if(m.t==='stay'){if(isOp()&&performance.now()-bringT<15000)toast(who+(m.w===1?' stays: no safe ground near you':m.w===2?' stays: the clocks of your devices differ too much':' is dead right now'));return;}
@@ -16505,8 +16631,9 @@ function setTday(v){
 
 // ---- chat, player list, name ----
 const chatEl=$('chat');
-function chatLine(who,txt){
+function chatLine(who,txt,privateLine=false){
   const d=document.createElement('div');
+  if(privateLine)d.className='whisper';
   if(who){const b=document.createElement('b');b.textContent=who+': ';d.appendChild(b);}else d.className='sys';
   d.appendChild(document.createTextNode(txt));
   chatEl.appendChild(d);
@@ -16830,6 +16957,7 @@ backdrop(settingsEl,closeSettings);backdrop(modP,closeMods);backdrop(helpP,()=>{
 (async()=>{
   $('playTxt').textContent='loading the world...';
   startPool();                 // they get ready while the world loads
+  startMessages().catch(()=>{}); // no plaintext fallback if a key cannot be created
   await startNet();            // reads this device's copy of the world first
   initNoise();if(ISLE){for(const d of THINGS)if(d.t>=920&&d.t<925)OFF.delete(d.t);isleReady(window.ISLEBIN);window.ISLEBIN=null; // workers already received their copies
   }
