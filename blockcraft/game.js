@@ -6885,7 +6885,8 @@ const islandLife=(()=>{
       u+=dx*(back?1-q:q);w+=dz*(back?1-q:q);v+=3.65*q*(1-q);
       yaw=Math.atan2(-dx,-dz)+(back?pi:0);pitch=q<1?.36*(1-2*q):0;
     }else if(k==='gull'){
-      const f=Math.min(1,Math.max(0,(t%39-10)/29)),a=f*2*pi;
+      const perch=10,flight=20;
+      const f=Math.max(0,(t%(perch+flight)-perch)/flight),a=f*2*pi;
       const lift=Math.min(1,Math.min(f,1-f)*7),fold=1-Math.min(1,lift*5);
       if(dx){
         u+=dx*11*s(a);w+=dx*9*(c(a)-1);v+=lift*(9+1.1*s(a*3));
