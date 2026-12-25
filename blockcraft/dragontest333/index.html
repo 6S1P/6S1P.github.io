@@ -866,14 +866,42 @@ return new Promise(resolve=>{
       const k=JSON.parse(data.values['blockcraft.blockcraft-7f3a91c4/isle1-'+keyRoom]||'{}').dragonPreviewKey;
       if(!/^[a-f0-9]{64}$/.test(k))throw Error(denied);
       const key=await crypto.subtle.importKey('raw',Uint8Array.from(k.match(/../g),p=>parseInt(p,16)),'AES-GCM',false,['decrypt']);
-      const res=await fetch('./island.bin',{cache:'no-store',redirect:'error'});
-      if(!res.ok)throw Error('Download failed. Please retry.');
-      const blob=new Uint8Array(await res.arrayBuffer());
-      const clear=await crypto.subtle.decrypt({name:'AES-GCM',iv:blob.subarray(0,12)},key,blob.subarray(12));
+      return key;
+    }finally{await api('leave',{lease,seq:1},false,0,keyRoom);}
+  }
+  async function download(key){
+    const sources=['./island.bin','https://raw.githubusercontent.com/6S1P/6S1P.github.io/fa15a20030b9d8afffa612a4484c666456d6770e/blockcraft/dragontest333/island.bin',
+      'https://cdn.jsdelivr.net/gh/6S1P/6S1P.github.io@fa15a20030b9d8afffa612a4484c666456d6770e/blockcraft/dragontest333/island.bin'];
+    const ctrl=new AbortController(),want=1546810;
+    let best=0;
+    async function read(url){
+      const res=await fetch(url,{signal:ctrl.signal,referrerPolicy:'no-referrer',credentials:'omit'});
+      if(!res.ok)throw Error('Missing file');
+      const b=new Uint8Array(want),r=res.body.getReader();
+      let pos=0;
+      for(;;){
+        const {done,value}=await r.read();if(done)break;
+        b.set(value,pos);pos+=value.byteLength;
+        if(pos>best){best=pos;go.textContent='Loading Island '+Math.floor(100*best/want)+'%';}
+      }
+      if(pos!==want)throw Error('Incomplete download');
+      return crypto.subtle.decrypt({name:'AES-GCM',iv:b.subarray(0,12)},key,b.subarray(12));
+    }
+    go.textContent='Loading Island…';
+    const timeout=setTimeout(()=>ctrl.abort(),150000);
+    let clear;
+    try{
+      clear=await Promise.any(sources.map(async(url,i)=>{
+        if(i)await new Promise(ok=>setTimeout(ok,i*2600));
+        if(ctrl.signal.aborted)throw Error('Stopped');
+        return read(url);
+      }));
+    }catch{throw Error('Could not load the Island. Check your connection and retry.');}
+    finally{clearTimeout(timeout);ctrl.abort();}
+    go.textContent='Opening Island…';
       const files=await new Response(new Blob([clear]).stream().pipeThrough(new DecompressionStream('gzip'))).json();
       if(!files['game.js']||!files['dragon-hunts.js'])throw Error('Missing game files.');
       return files;
-    }finally{await api('leave',{lease,seq:1},false,0,keyRoom);}
   }
   async function play(){
     if(working)return;
@@ -892,7 +920,7 @@ return new Promise(resolve=>{
       $('acNameRow').hidden=root.querySelector('.acPins').hidden=true;
       input.required=pin.required=false;
       go.textContent='Opening Island…';
-      if(!unlocked)unlocked=await unlock();
+      if(!unlocked){const key=await unlock();if(key)unlocked=await download(key);}
       if(!unlocked)return;
       const backup='blockcraft.pending.'+room+'.'+user.id;
       let pending;try{pending=JSON.parse(local(backup));}catch{}
