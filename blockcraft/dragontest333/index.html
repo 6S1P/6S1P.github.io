@@ -10,6 +10,7 @@
 <link rel="apple-touch-icon" sizes="180x180" href="./apple-touch-icon.png">
 <link rel="icon" type="image/png" sizes="192x192" href="./icon-192.png">
 <link rel="manifest" href="./manifest.webmanifest">
+<link rel="preconnect" href="https://blockcraft-island-login.pages.dev" crossorigin>
 <script>
 // On a phone the game is always sideways, also when the phone is held upright: the page then only holds a frame with the
 // game in it and turns that frame. Inside, everything is as on a wide screen, the places of the fingers too.
@@ -572,6 +573,9 @@ if(window===window.top){
     const sw=navigator.serviceWorker;
     const first=!sw.controller||!sw.controller.scriptURL.endsWith('/island-sw.js');
     sw.register('./island-sw.js',{scope:'./'}).then(reg=>{
+      if(document.documentElement.className==='shell'||'ontouchstart' in window&&matchMedia('(pointer:coarse)').matches){
+        sw.ready.then(active=>{if(active.scope===reg.scope)active.active?.postMessage('phone');});
+      }
       if(!first)return;
       const warm=()=>sw.ready.then(active=>{if(active.scope===reg.scope)active.active?.postMessage('warm');});
       if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',warm,{once:true});
@@ -1039,6 +1043,12 @@ function dragonOperator(account,pub){
 @media(prefers-reduced-motion:reduce){.acBox aside:has(+form.loading)::after{animation:none;display:none}}
 @container (width < 560px) or (height < 245px){.acBox aside:has(+form.loading)::after{display:none}#acct .installIsland{margin:0;border:none;box-shadow:none;background:transparent}}
 #islandUpdate{position:fixed;top:max(10px,var(--st));left:50%;transform:translateX(-50%);z-index:1100;max-width:90%;width:max-content;text-align:center;color:#fff6dc;background:#102338f2;border:2px solid #688c9c;box-shadow:0 3px #06101c;padding:8px 14px;font:600 14px/1.35 system-ui;pointer-events:none}
+
+.acQuick,#acct.quick .acBox{display:none}
+#acct.quick .acQuick{display:grid;text-align:center;gap:14px;color:#fff6dc;font:clamp(22px,5vw,42px) Blockcraft,monospace;letter-spacing:.08em;text-shadow:0 4px #081721;animation:quickShow .15s .28s both}
+.acQuick small{font:500 14px system-ui;letter-spacing:normal;color:#c0d7de;text-shadow:none}
+@keyframes quickShow{from{opacity:0}to{opacity:1}}
+@media(prefers-reduced-motion:reduce){#acct.quick .acQuick{animation:none}}
 #islandCompass{position:absolute;top:calc(6px + var(--st));left:50%;transform:translateX(-50%);pointer-events:none;z-index:2}
 .touchy #islandCompass{top:calc(49px + var(--st))}
 #islandCompass[hidden],#islandMapBar[hidden],#islandMapBar button[hidden]{display:none}
@@ -1279,7 +1289,7 @@ function session(account){
 
 return new Promise(resolve=>{
   const root=document.createElement('main');root.id='acct';
-  root.innerHTML=`<section class="acBox"><aside>
+  root.innerHTML=`<div class="acQuick" role="status">ISLAND<small>Opening Dragon 333…</small></div><section class="acBox"><aside>
     <div class="acBrand">ISLAND<span>DRAGON 333</span></div>
     </aside><form class="acForm" autocomplete="off" novalidate>
     <h1 id="acTitle" aria-live="polite">Welcome back</h1>
@@ -1307,7 +1317,7 @@ return new Promise(resolve=>{
     input.required=pin.required=on;
     progress.hidden=on;form.classList.toggle('loading',!on);
   }
-  let user,take,unlocked,working=false;
+  let user,take,working=false;
   const allow=who=>['charlie','jacob'].includes(who?.name?.toLowerCase());
   const inviting=new URLSearchParams(location.search).get('invite')==='jacob';
   // Cache only the encrypted download. The signed-in account still supplies access each launch.
@@ -1321,17 +1331,33 @@ return new Promise(resolve=>{
     if(pos<=best)return;
     best=pos;progress.value=Math.floor(100*best/want);
   }
-  async function read(url,signal){
-    const res=await fetch(url,{signal,credentials:'omit',referrerPolicy:'no-referrer'});
+  async function read(url,signal,reset,retry){
+    const res=await fetch(url,{signal,cache:retry?'reload':'default',credentials:'omit',referrerPolicy:'no-referrer'});
     if(!res.ok)throw Error('Missing file');
     const b=new Uint8Array(want),reader=res.body.getReader();
     let pos=0;
     for(;;){
       const {done,value}=await reader.read();if(done)break;
-      b.set(value,pos);pos+=value.byteLength;report(pos);
+      reset();b.set(value,pos);pos+=value.byteLength;report(pos);
     }
     if(pos!==want)throw Error('Incomplete download');
     return b;
+  }
+  async function fetchBundle(url,signal){
+    for(let attempt=0;;attempt++){
+      if(signal?.aborted)throw Error('Stopped');
+      const request=new AbortController(),abort=()=>request.abort();
+      signal?.addEventListener('abort',abort,{once:true});
+      let timeout;
+      const reset=()=>{clearTimeout(timeout);timeout=setTimeout(abort,10000);};
+      try{
+        reset();
+        return await read(url,request.signal,reset,attempt>0);
+      }catch(e){
+        if(signal?.aborted||attempt>=2)throw e;
+      }finally{clearTimeout(timeout);signal?.removeEventListener('abort',abort);}
+      await new Promise(ok=>setTimeout(ok,attempt?850:180));
+    }
   }
   async function preloadGame(){
     try{
@@ -1342,7 +1368,7 @@ return new Promise(resolve=>{
       })(),new Promise(ok=>setTimeout(ok,500))]);
       if(saved?.length===want){report(want);return {bytes:saved,stored:true};}
     }catch{}
-    return {bytes:await read(sources[0],AbortSignal.timeout?.(60000))};
+    return {bytes:await fetchBundle(sources[0],AbortSignal.timeout?.(55000))};
   }
   let preload=inviting?null:preloadGame().catch(()=>null);
   async function keepEncrypted(bytes){
@@ -1392,14 +1418,14 @@ return new Promise(resolve=>{
   const denied='This account does not have access to the dragon test.';
   function conflict(data){
     if(!data.conflict)return false;
-    take=data.conflict;
+    root.classList.remove('quick');take=data.conflict;
     $('acInfo').textContent='You are playing in another tab or device. Continuing here will end that session.';
     showFields(false);progress.hidden=true;
     go.textContent='Continue here';back.hidden=false;back.textContent='Cancel';return true;
   }
   back.onclick=async()=>{if(working)return;waiting=false;clearTimeout(retryTimer);try{await api('logout',{id:user.id});}finally{location.replace(location.pathname);}};
-  async function enter(target,fields,resuming){
-    const request=()=>api('enter',{...fields,id:user.id,take},false,0,target);
+  async function enter(target,fields,resuming,op='enter'){
+    const request=()=>api(op,{...fields,id:user.id,take},false,0,target);
     let data=await request();
     if(resuming&&data.conflict&&performance.getEntriesByType('navigation')[0]?.type==='reload'){
       for(const ms of [250,750]){
@@ -1431,9 +1457,7 @@ return new Promise(resolve=>{
         if(data.name.toLowerCase()!=='charlie')throw Error('Sign in as Charlie to enable Jacob.');
         inviteKey=k;return;
       }
-      const key=await crypto.subtle.importKey('raw',Uint8Array.from(k.match(/../g),p=>parseInt(p,16)),'AES-GCM',false,['decrypt']);
-      // Start unpacking while the access room closes.
-      const opening=download(key);opening.catch(()=>{});
+      const opening=unpack(k);opening.catch(()=>{});
       return opening;
     }finally{await api('leave',{lease,seq:1},false,0,keyRoom);}
   }
@@ -1442,23 +1466,23 @@ return new Promise(resolve=>{
     async function open(url,index){
       const early=!index&&preload?await preload:null;
       if(!index)preload=null;
-      if(index)await new Promise(ok=>setTimeout(ok,index*2200));
+      if(index)await new Promise(ok=>setTimeout(ok,index*1500));
       if(controller.signal.aborted)throw Error('Stopped');
-      let bytes=early?.bytes||await read(url,controller.signal);
+      let bytes=early?.bytes||await fetchBundle(url,controller.signal);
       const decrypt=()=>crypto.subtle.decrypt({name:'AES-GCM',iv:bytes.subarray(0,12)},key,bytes.subarray(12));
       let clear;
       try{clear=await decrypt();}
       catch(e){
         if(!early?.stored)throw e;
         await cache.delete(assetKey.href).catch(()=>{});
-        best=0;bytes=await read(url,controller.signal);clear=await decrypt();
+        best=0;bytes=await fetchBundle(url,controller.signal);clear=await decrypt();
       }
       if(!early?.stored||bytes!==early.bytes)keepEncrypted(bytes).catch(()=>{});
       return clear;
     }
     $('acInfo').textContent='Loading Island…';
     go.textContent='Opening game files…';
-    const timeout=setTimeout(()=>controller.abort(),150000);
+    const timeout=setTimeout(()=>controller.abort(),55000);
     let clear;
     try{clear=await Promise.any(sources.map(open));}
     catch{throw Error('Could not load Island. Check your connection and retry.');}
@@ -1466,14 +1490,108 @@ return new Promise(resolve=>{
     progress.value=100;
     const files=await new Response(new Blob([clear]).stream().pipeThrough(new DecompressionStream('gzip'))).json();
     if(!files['game.js']||!files['dragon-hunts.js'])throw Error('Missing game files.');
-    // Inflate the terrain while the account server restores the play lease.
+    // Inflate the terrain in parallel with the gameplay patch.
     // A later packed terrain change still gets its own fresh decode.
     const terrain=files['island.txt'];
-    const bytes=Uint8Array.from(atob(terrain.trim()),c=>c.charCodeAt(0));
+    const bytes=Uint8Array.fromBase64?Uint8Array.fromBase64(terrain.trim()):Uint8Array.from(atob(terrain.trim()),c=>c.charCodeAt(0));
     const ready=new Response(new Blob([bytes]).stream().pipeThrough(new DecompressionStream('deflate-raw'))).arrayBuffer();
     ready.catch(()=>{});
     Object.defineProperty(files,'terrain',{value:{terrain,ready}});
     return files;
+  }
+  const worldKey='blockcraft.dragon333.lastWorld';
+  function openWorld(){
+    // This installation only serves one room. Never pair a save with an arbitrary URL room.
+    const last=local(worldKey),url=new URL(location.href);
+    if(url.searchParams.get('room')!==room){
+      url.searchParams.set('room',last===room?last:room);
+      history.replaceState(history.state,'',url);
+    }
+    remember(worldKey,room);
+  }
+  function prepareGraphics(){
+    if(window.islandCanvas&&!window.islandCanvas.getContext('webgl2')?.isContextLost())return;
+    window.islandCanvas=null;
+    try{
+      const canvas=document.createElement('canvas');
+      const mobile=matchMedia('(pointer:coarse)').matches;
+      const gl=canvas.getContext('webgl2',{alpha:true,antialias:false,powerPreference:mobile?'default':'high-performance'});
+      if(gl&&!gl.isContextLost())window.islandCanvas=canvas;
+    }catch{}
+  }
+  async function unpack(k){
+    if(typeof k!=='string'||!/^[a-f0-9]{64}$/.test(k))throw Error(denied);
+    const key=await crypto.subtle.importKey('raw',Uint8Array.from(k.match(/../g),p=>parseInt(p,16)),'AES-GCM',false,['decrypt']);
+    return download(key);
+  }
+  async function restore(resuming){
+    const backup='blockcraft.pending.'+room+'.'+user.id;
+    let pending;try{pending=JSON.parse(local(backup));}catch{}
+    async function join(op){
+      try{return await enter(room,{pending},resuming,op);}
+      catch(e){
+        if(!pending||![400,413].includes(e.status))throw e;
+        return enter(room,{},resuming,op);
+      }
+    }
+    let data,files;
+    try{data=await join('launch');}
+    catch(e){
+      if(e.status===400&&resuming){
+        const current=(await api('me')).user;
+        if(!allow(current)||current.id===user.id)throw e;
+        user=current;return restore(false);
+      }
+      if(e.status!==404)throw e;
+      // Compatibility with a gateway still serving the older account protocol.
+      files=await unlock(resuming);
+      if(!files)return;
+      data=await join('enter');
+    }
+    if(conflict(data))return;
+    take=undefined;
+    let held=data.lease;
+    function release(){
+      if(!held)return;
+      const lease=held;held=null;
+      return api('leave',{lease,seq:1},true,0).catch(()=>{});
+    }
+    window.addEventListener('pagehide',release,{once:true});
+    let deadline;
+    try{
+      if(!allow(data)||data.id!==user.id||!held)throw Error(denied);
+      const key=data.launchKey;delete data.launchKey;
+      // Leave headroom under the service's 90 second idle limit on slow links.
+      const loading=async()=>{
+        files??=await unpack(key);
+        if(!window.islandClientReady&&document.readyState==='loading'){
+          await new Promise(ok=>document.addEventListener('DOMContentLoaded',ok,{once:true}));
+        }
+      };
+      await Promise.race([loading(),new Promise((_,fail)=>{
+        deadline=setTimeout(()=>fail(Error('Could not load Island in time.')),60000);
+      })]);
+      if(!held)throw Error('Could not load Island. Try again.');
+      if(!window.islandClientReady){
+        let retry=false;
+        try{
+          retry=!sessionStorage.getItem('island.333.incomplete');
+          sessionStorage.setItem('island.333.incomplete','1');
+        }catch{retry=false;}
+        if(retry){
+          await release();location.reload();return;
+        }
+        throw Error('Game download interrupted. Reload the page.');
+      }
+      try{sessionStorage.removeItem('island.333.incomplete');}catch{}
+      openWorld();
+      window.islandAccount=session(data);held=null;
+      remember(nameKey,data.name);remember(idKey,data.id);remember(backup,null);
+      return files;
+    }finally{
+      clearTimeout(deadline);window.removeEventListener('pagehide',release);
+      await release();
+    }
   }
   let retryTimer,delay=1500,waiting=false;
   function retryJoin(){
@@ -1496,6 +1614,7 @@ return new Promise(resolve=>{
         if(!pin.value){pin.focus();return;}
         if(!/^\d{4}$/.test(pin.value))throw Error('Enter four digits.');
         const request=api('login',{name,pin:pin.value},false,0);
+        if(!inviting)prepareGraphics();
         pin.value='';pin.readOnly=input.readOnly=true;go.textContent='Signing in…';
         const result=await request;
         if(!allow(result.user)||!result.token)throw Error(denied);
@@ -1504,8 +1623,8 @@ return new Promise(resolve=>{
       showFields(false);
       $('acInfo').textContent='Checking access for '+user.name+'…';
       go.textContent='Opening Island…';
-      if(!unlocked){
-        const files=await unlock(resuming);
+      if(inviting){
+        await unlock(resuming);
         if(inviteKey){
           $('acTitle').textContent='Enable Jacob';
           $('acInfo').textContent='Charlie verified. Enter Jacob’s game PIN to grant regular access. Both accounts will sign out.';
@@ -1514,44 +1633,26 @@ return new Promise(resolve=>{
           pin.required=true;go.textContent='Enable Jacob';back.hidden=false;back.textContent='Cancel';
           return;
         }
-        if(files)unlocked=files;
-      }
-      if(!unlocked)return;
-      // Don't start the timed play lease before the browser has the game code.
-      if(document.readyState==='loading'){
-        go.textContent='Finishing download…';
-        await new Promise(ok=>document.addEventListener('DOMContentLoaded',ok,{once:true}));
-      }
-      if(!window.islandClientReady){
-        $('acInfo').textContent='Download interrupted. Reload to finish opening Island.';
-        go.textContent='Reload';go.type='button';go.onclick=()=>location.reload();
         return;
       }
-      const backup='blockcraft.pending.'+room+'.'+user.id;
-      let pending;try{pending=JSON.parse(local(backup));}catch{}
-      go.textContent='Restoring your player…';
-      let data;
-      try{data=await enter(room,{pending},resuming);}
-      catch(e){
-        // A malformed or oversized journal must not lock a player out.
-        if(!pending||![400,413].includes(e.status))throw e;
-        data=await enter(room,{},resuming);
-      }
-      if(conflict(data))return;
-      if(!allow(data)||data.id!==user.id||!data.lease)throw Error(denied);
-      remember(nameKey,data.name);remember(idKey,data.id);remember(backup,null);
+      root.classList.add('quick');
+      const opening=restore(resuming);
+      prepareGraphics();
+      const files=await opening;
+      if(!files)return;
+      const data=window.islandAccount;
       window.removeEventListener('online',retryJoin);document.removeEventListener('visibilitychange',retryJoin);
-      window.islandAccount=session(data);
       $('nameIn').value=data.name;$('nameIn').readOnly=true;
       $('acInfo').textContent='Loading the world for '+data.name+'…';
       go.hidden=back.hidden=true;
-      const done=()=>{observer.disconnect();clearTimeout(timer);root.remove();$('overlay').inert=false;};
+      const done=()=>{if($('overlay').style.display==='none')performance.mark('island-playable');observer.disconnect();clearTimeout(timer);root.remove();$('overlay').inert=false;};
       const observer=new MutationObserver(()=>{if($('overlay').style.display==='none')done();});
       observer.observe($('overlay'),{attributes:true,attributeFilter:['style']});
       const timer=setTimeout(done,30000);
-      resolve(unlocked);unlocked=null;
+      resolve(files);
     }catch(e){
-      if(e.status===401||!token){user=null;unlocked=null;take=undefined;showLogin();}
+      root.classList.remove('quick');
+      if(e.status===401||!token){user=null;take=undefined;showLogin();}
       pin.value='';err.hidden=false;err.textContent=e.message||'Could not sign in.';
       if(user&&token&&!take&&!inviting&&(!navigator.onLine||e.status>=500||e.message.startsWith('Could not reach')||e.message.startsWith('Could not load Island'))){
         waiting=true;retryTimer=setTimeout(retryJoin,delay);delay=Math.min(delay*2,30000);
@@ -1567,6 +1668,7 @@ return new Promise(resolve=>{
   };
   form.onsubmit=e=>{e.preventDefault();if(!window.islandAccount)play();};
   function showLogin(){
+    root.classList.remove("quick");
     input.value=inviting?'Charlie':input.value||local(nameKey)||'';input.readOnly=inviting;
     if(inviting)$('acInfo').textContent='Sign in as Charlie to enable Jacob as a regular player.';
     else { $('acTitle').textContent=input.value?'Welcome back':"Who's playing?";$('acInfo').textContent='Enter your game-only PIN to play automatically.'; }
@@ -1577,6 +1679,7 @@ return new Promise(resolve=>{
   }
   let notice;try{notice=sessionStorage.getItem('bc.dragon.message');sessionStorage.removeItem('bc.dragon.message');}catch{}
   function retryInit(e){
+    root.classList.remove("quick");
     if(token&&!inviting&&(!e.status||e.status>=500)){
       waiting=true;retryTimer=setTimeout(retryJoin,delay);delay=Math.min(delay*2,30000);
       $('acInfo').textContent='Reconnecting automatically…';
@@ -1586,6 +1689,7 @@ return new Promise(resolve=>{
   }
   async function init(){
     if(token){
+      if(!notice&&!inviting)root.classList.add('quick');
       showFields(false);
       go.hidden=false;go.disabled=true;go.textContent='Opening Island…';
       const saved={id:local(idKey),name:local(nameKey)};
@@ -1633,7 +1737,7 @@ const COMMIT="",HASH={},BUILT=0,SIZE={};
 <script>
 (async()=>{
   const islandScript=document.currentScript;
-  window.islandClientReady=true; // shell 030d107cb43569fe
+  window.islandClientReady=true; // shell 477f1e527a3e17a7
   const files=await islandEntry;
   islandEntry=null;
   if(!window.islandAccount||!files)return;
@@ -1664,6 +1768,8 @@ const COMMIT="",HASH={},BUILT=0,SIZE={};
     if(verify&&next===game)throw Error('Missing Dragon 333 runtime hook: '+before);
     game=next;
   };
+  change('new THREE.WebGLRenderer({antialias:false,',
+    'new THREE.WebGLRenderer({...(window.islandCanvas?{canvas:window.islandCanvas}:{}),antialias:false,');
   change('function initialBuild(){',helpers+'\nfunction initialBuild(){\n  nearUntil=POOL.length?performance.now()+1600:0;');
   change('processQueue();updateFar(dt);','processQueue();if(!waitForNear())updateFar(dt);');
   change(/warmUp\(\);\s*initialBuild\(\);loadVehicles\(\);/,
