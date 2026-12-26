@@ -508,7 +508,10 @@ if(window===window.top){
     const sw=navigator.serviceWorker;
     const first=!sw.controller||!sw.controller.scriptURL.endsWith('/island-sw.js');
     sw.register('./island-sw.js',{scope:'./'}).then(reg=>{
-      if(first)sw.ready.then(active=>{if(active.scope===reg.scope)active.active?.postMessage('warm');});
+      if(!first)return;
+      const warm=()=>sw.ready.then(active=>{if(active.scope===reg.scope)active.active?.postMessage('warm');});
+      if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',warm,{once:true});
+      else warm();
     }).catch(()=>{});
   }
 }
@@ -1201,6 +1204,16 @@ return new Promise(resolve=>{
         if(files)unlocked=files;
       }
       if(!unlocked)return;
+      // Don't start the timed play lease before the browser has the game code.
+      if(document.readyState==='loading'){
+        go.textContent='Finishing download…';
+        await new Promise(ok=>document.addEventListener('DOMContentLoaded',ok,{once:true}));
+      }
+      if(!window.islandClientReady){
+        $('acInfo').textContent='Download interrupted. Reload to finish opening Island.';
+        go.textContent='Reload';go.type='button';go.onclick=()=>location.reload();
+        return;
+      }
       const backup='blockcraft.pending.'+room+'.'+user.id;
       let pending;try{pending=JSON.parse(local(backup));}catch{}
       go.textContent='Restoring your player…';
@@ -1274,6 +1287,7 @@ return new Promise(resolve=>{
 
 };</script>
 <script>
+let islandEntry;
 const COMMIT="",HASH={},BUILT=0,SIZE={};
 (async()=>{
   if(document.documentElement.className==='shell'){
@@ -1294,7 +1308,14 @@ const COMMIT="",HASH={},BUILT=0,SIZE={};
     return;
   }
 
-  const files=await window.prepareIslandAccount('island-dragontest333');
+  islandEntry=window.prepareIslandAccount('island-dragontest333');
+})();
+</script>
+<script>
+(async()=>{
+  window.islandClientReady=true;
+  const files=await islandEntry;
+  islandEntry=null;
   if(!window.islandAccount||!files)return;
   // Dragon Test 333 updates for the signed-in build.
   (function update(files,changes){
