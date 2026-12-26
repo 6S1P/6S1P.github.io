@@ -807,48 +807,88 @@ function dragonOperator(account,pub){
   };
 }
 
-// Only generated terrain and block artwork. The account must still supply a
-// current grant before a device can read either. Never cache a save or script.
+// This cache contains static land and artwork only. A current account grant is
+// still required. The public starter file has its own key, separate from saves.
 function dragonScenery(asset){
+  const revision='f2c85b3577d8cac875216b67f653b552d74775ade0d9c075bd6d2cd19dcf9eb5',patch='cbdb48a55ff841360bff4eaf155f16f5c8b4680062b3326012401e4af97c1788';
   const name='island-333-scenery-v1',url=new URL('./island-scenery',location.href).href;
+  const enc=new TextEncoder(),subtle=crypto.subtle;
   const storage=async()=>caches.open(name);
-  const read=storage().then(c=>c.match(url)).then(hit=>hit?.arrayBuffer()).catch(()=>null);
-  const tileRead=storage().then(c=>c.match(url+'-tile')).then(hit=>hit?.arrayBuffer()).catch(()=>null);
-  return async (raw,id)=>{
+  const lookup=suffix=>storage().then(c=>c.match(url+suffix)).catch(()=>null);
+  const local=lookup(''),tileRead=lookup('-tile');
+  const same=hit=>hit?.headers.get('x-island-version')===revision;
+  // Download while the player enters their PIN, below the main game in priority.
+  const starter=local.then(async hit=>{
+    if(same(hit)||navigator.connection?.saveData)return;
+    const response=await fetch('./island-start.bin?v='+revision,{credentials:'omit',referrerPolicy:'no-referrer',
+      priority:'low',signal:AbortSignal.timeout?.(15000)});
+    if(!response.ok||Number(response.headers.get('content-length'))>12000000)return;
+    return response.arrayBuffer();
+  }).catch(()=>null);
+  const scenes=local.then(hit=>same(hit)?hit.arrayBuffer():null).catch(()=>null);
+  const tiles=tileRead.then(hit=>same(hit)?hit.arrayBuffer():null).catch(()=>null);
+  async function open(key,bytes,aad){
+    return subtle.decrypt({name:'AES-GCM',iv:new Uint8Array(bytes,0,12),...(aad?{additionalData:aad}:{})},key,new Uint8Array(bytes,12));
+  }
+  async function store(key,bytes,suffix){
+    const iv=crypto.getRandomValues(new Uint8Array(12));
+    const cipher=await subtle.encrypt({name:'AES-GCM',iv},key,bytes);
+    await (await storage()).put(url+suffix,new Response(new Blob([iv,cipher]),{headers:{'x-island-version':revision}}));
+  }
+  function decode(data){
+    const len=new DataView(data).getUint32(0,true);
+    const meta=JSON.parse(new TextDecoder().decode(new Uint8Array(data,4,len)));
+    let offset=(len+11)&~7;
+    const read=(T,n)=>{const a=new T(data,offset,n);offset+=(a.byteLength+7)&~7;return a;};
+    const atlas=read(Uint8ClampedArray,meta.width*meta.height*4),base=read(Uint8Array,meta.length);
+    if(offset!==data.byteLength)throw Error('Invalid scenery');
+    return {atlas,width:meta.width,height:meta.height,base};
+  }
+  return async (raw,id,starterKey)=>{
     if(!window.islandClientReady&&document.readyState==='loading'){
       await new Promise(ok=>document.addEventListener('DOMContentLoaded',ok,{once:true}));
     }
-    const script=document.scripts[document.scripts.length-1];
-    if(!script?.textContent.includes('window.islandClientReady=true;'))return;
-    const enc=new TextEncoder(),subtle=crypto.subtle;
-    const salt=await subtle.digest('SHA-256',enc.encode(script.textContent));
+    const script=document.scripts[document.scripts.length-1]?.textContent;
+    if(!script?.includes('window.islandClientReady=true;'))return;
+    // Publishers that change the world patch without regenerating the launch
+    // metadata must never load stale terrain.
+    const a=script.indexOf('// Dragon Test '+'333 updates'),b=script.indexOf('// Island display '+'labels',a);
+    const hash=await subtle.digest('SHA-256',enc.encode(script.slice(a,b)));
+    if(a<0||b<=a||Array.from(new Uint8Array(hash),v=>v.toString(16).padStart(2,'0')).join('')!==patch)return;
+    const salt=enc.encode(revision);
     const root=await subtle.importKey('raw',raw,'HKDF',false,['deriveKey']);
-    const key=await subtle.deriveKey({name:'HKDF',hash:'SHA-256',salt,info:enc.encode(name+asset.href)},root,
+    const derive=info=>subtle.deriveKey({name:'HKDF',hash:'SHA-256',salt,info:enc.encode(info+asset.href)},root,
       {name:'AES-GCM',length:256},false,['encrypt','decrypt']);
-    const tileKey=await subtle.deriveKey({name:'HKDF',hash:'SHA-256',salt,info:enc.encode('tile:'+id+':'+asset.href)},root,
-      {name:'AES-GCM',length:256},false,['encrypt','decrypt']);
-    const tile={save:async blob=>{
-      const iv=crypto.getRandomValues(new Uint8Array(12));
-      const cipher=await subtle.encrypt({name:'AES-GCM',iv},tileKey,await blob.arrayBuffer());
-      await (await storage()).put(url+'-tile',new Response(new Blob([iv,cipher])));
-    }};
-    const previous=await tileRead;
+    const [key,tileKey]=await Promise.all([derive(name),derive('tile:'+id+':')]);
+    const tile={save:async blob=>store(tileKey,await blob.arrayBuffer(),'-tile')};
+    const previous=await tiles;
     if(previous?.byteLength>28&&previous.byteLength<4000030){
-      try{tile.data=await subtle.decrypt({name:'AES-GCM',iv:new Uint8Array(previous,0,12)},tileKey,new Uint8Array(previous,12));}catch{}
+      try{tile.data=await open(tileKey,previous);}catch{}
     }
-    const saved=await read;
+    const saved=await scenes;
     if(saved&&saved.byteLength>28&&saved.byteLength<48000000){
+      try{return {tile,...decode(await open(key,saved))};}catch{}
+    }
+    if(!saved&&/^[a-f0-9]{64}$/.test(starterKey)){
       try{
-        const data=await subtle.decrypt({name:'AES-GCM',iv:new Uint8Array(saved,0,12)},key,new Uint8Array(saved,12));
-        const len=new DataView(data).getUint32(0,true);
-        const meta=JSON.parse(new TextDecoder().decode(new Uint8Array(data,4,len)));
-        let offset=(len+11)&~7;
-        const read=(T,n)=>{const a=new T(data,offset,n);offset+=(a.byteLength+7)&~7;return a;};
-        const atlas=read(Uint8ClampedArray,meta.width*meta.height*4);
-        const base=read(Uint8Array,meta.length);
-        if(offset!==data.byteLength)throw Error('Invalid scenery');
-        return {tile,atlas,width:meta.width,height:meta.height,base};
-      }catch{} // new release, rotated grant or interrupted cache write
+        const bytes=await Promise.race([starter,new Promise(ok=>setTimeout(ok,145))]);
+        if(bytes?.byteLength>28&&bytes.byteLength<12000000){
+          const startKey=await subtle.importKey('raw',Uint8Array.from(starterKey.match(/../g),p=>parseInt(p,16)),'AES-GCM',false,['decrypt']);
+          const packed=await open(startKey,bytes,salt);
+          const stream=new Blob([packed]).stream().pipeThrough(new DecompressionStream('gzip'));
+          const plain=await new Response(stream).arrayBuffer(),length=new DataView(plain).getUint32(0,true);
+          if(length>48000000||plain.byteLength-length>4000004)throw Error('Invalid starter');
+          const data=plain.slice(4,4+length),art=decode(data);
+          const mesh=plain.slice(4+length);
+          if(!tile.data&&mesh.byteLength)tile.data=mesh;
+          setTimeout(()=>{
+            store(key,data,'').catch(()=>{});
+            if(!previous&&mesh.byteLength)store(tileKey,mesh,'-tile').catch(()=>{});
+          },250);
+          performance.mark('island-starter-ready');
+          return {tile,...art};
+        }
+      }catch{} // no compatible starter on this release, generate locally
     }
     return {tile,save:async (isle,atlas)=>{
       const base=isle.packScenery(),{width,height}=atlas;
@@ -857,9 +897,7 @@ function dragonScenery(asset){
       const head=new Uint8Array((meta.length+11)&~7);
       new DataView(head.buffer).setUint32(0,meta.length,true);head.set(meta,4);
       const input=await new Blob([head,pixels,base]).arrayBuffer();
-      const iv=crypto.getRandomValues(new Uint8Array(12));
-      const cipher=await subtle.encrypt({name:'AES-GCM',iv},key,input);
-      await (await storage()).put(url,new Response(new Blob([iv,cipher])));
+      await store(key,input,'');
     }};
   };
 }
@@ -1612,13 +1650,13 @@ return new Promise(resolve=>{
     progress.value=100;
     const files=await new Response(new Blob([clear]).stream().pipeThrough(new DecompressionStream('gzip'))).json();
     if(!files['game.js']||!files['dragon-hunts.js'])throw Error('Missing game files.');
-    // Inflate the terrain in parallel with the gameplay patch.
+    // Only inflate the base terrain if prepared scenery is unavailable.
     // A later packed terrain change still gets its own fresh decode.
     const terrain=files['island.txt'];
-    const bytes=Uint8Array.fromBase64?Uint8Array.fromBase64(terrain.trim()):Uint8Array.from(atob(terrain.trim()),c=>c.charCodeAt(0));
-    const ready=new Response(new Blob([bytes]).stream().pipeThrough(new DecompressionStream('deflate-raw'))).arrayBuffer();
-    ready.catch(()=>{});
-    Object.defineProperty(files,'terrain',{value:{terrain,ready}});
+    Object.defineProperty(files,'terrain',{value:{terrain,get ready(){
+      const bytes=Uint8Array.fromBase64?Uint8Array.fromBase64(terrain.trim()):Uint8Array.from(atob(terrain.trim()),c=>c.charCodeAt(0));
+      return new Response(new Blob([bytes]).stream().pipeThrough(new DecompressionStream('deflate-raw'))).arrayBuffer();
+    }}});
     return files;
   }
   const worldKey='blockcraft.dragon333.lastWorld';
@@ -1641,16 +1679,16 @@ return new Promise(resolve=>{
       if(gl&&!gl.isContextLost())window.islandCanvas=canvas;
     }catch{}
   }
-  async function unpack(k){
+  async function unpack(k,starterKey){
     if(typeof k!=='string'||!/^[a-f0-9]{64}$/.test(k))throw Error(denied);
     const raw=Uint8Array.from(k.match(/../g),p=>parseInt(p,16));
-    const warm=scenery?.(raw,user.id).catch(()=>null);
+    const warm=scenery?.(raw,user.id,starterKey).catch(()=>null);
     const key=await crypto.subtle.importKey('raw',raw,'AES-GCM',false,['decrypt']);
     const files=await download(key);
-    files.scenery=Promise.race([warm,new Promise(ok=>setTimeout(ok,250))]);
+    files.scenery=Promise.race([warm,new Promise(ok=>setTimeout(ok,1500))]);
     return files;
   }
-  async function restore(resuming){
+  async function restore(resuming,entry){
     const backup='blockcraft.pending.'+room+'.'+user.id;
     let pending;try{pending=JSON.parse(local(backup));}catch{}
     async function join(op){
@@ -1661,7 +1699,7 @@ return new Promise(resolve=>{
       }
     }
     let data,files;
-    try{data=await join('launch');}
+    try{data=entry||await join('launch');}
     catch(e){
       if(e.status===400&&resuming){
         const current=(await api('me')).user;
@@ -1686,10 +1724,10 @@ return new Promise(resolve=>{
     let deadline;
     try{
       if(!allow(data)||data.id!==user.id||!held)throw Error(denied);
-      const key=data.launchKey;delete data.launchKey;
+      const {launchKey:key,starterKey}=data;delete data.launchKey;delete data.starterKey;
       // Leave headroom under the service's 90 second idle limit on slow links.
       const loading=async()=>{
-        files??=await unpack(key);
+        files??=await unpack(key,starterKey);
         if(!window.islandClientReady&&document.readyState==='loading'){
           await new Promise(ok=>document.addEventListener('DOMContentLoaded',ok,{once:true}));
         }
@@ -1731,6 +1769,7 @@ return new Promise(resolve=>{
     if(working)return;
     clearTimeout(retryTimer);waiting=false;working=true;go.disabled=back.disabled=true;err.hidden=true;
     try{
+      let entry;
       if(inviteKey){await enableGuest();return;}
       if(!user){
         const name=input.value.trim();
@@ -1739,12 +1778,16 @@ return new Promise(resolve=>{
         if(!allow({name})){input.focus();throw Error(denied);}
         if(!pin.value){pin.focus();return;}
         if(!/^\d{4}$/.test(pin.value))throw Error('Enter four digits.');
-        const request=api('login',{name,pin:pin.value},false,0);
+        // A pending save needs the normal authenticated recovery request.
+        let open333=false;
+        try{open333=!inviting&&!Object.keys(localStorage).some(k=>k.startsWith('blockcraft.pending.'+room+'.'));}catch{}
+        performance.mark('island-pin-submitted');
+        const request=api('login',{name,pin:pin.value,open333},false,0);
         if(!inviting)prepareGraphics();
         pin.value='';pin.readOnly=input.readOnly=true;go.textContent='Signing in…';
         const result=await request;
         if(!allow(result.user)||!result.token)throw Error(denied);
-        user=result.user;
+        user=result.user;entry=result.entry;
       }
       showFields(false);
       $('acInfo').textContent='Checking access for '+user.name+'…';
@@ -1762,7 +1805,7 @@ return new Promise(resolve=>{
         return;
       }
       root.classList.add('quick');
-      const opening=restore(resuming);
+      const opening=restore(resuming,entry);
       prepareGraphics();
       const files=await opening;
       if(!files)return;
@@ -1789,6 +1832,7 @@ return new Promise(resolve=>{
     }finally{working=false;pin.readOnly=false;go.disabled=back.disabled=false;}
   }
   pin.oninput=()=>{
+
     if(/\D/.test(pin.value))pin.value=pin.value.replace(/\D/g,'');
     if(!inviting&&!user&&pin.value.length===4)play();
   };
@@ -1800,6 +1844,10 @@ return new Promise(resolve=>{
     else { $('acTitle').textContent=input.value?'Welcome back':"Who's playing?";$('acInfo').textContent='Enter your game-only PIN to play automatically.'; }
     showFields(true);go.hidden=false;
     (input.value?pin:input).focus();
+    if(!inviting){
+      const start=()=>{if(!user&&!document.hidden&&root.isConnected)prepareGraphics();};
+      if(window.requestIdleCallback)requestIdleCallback(start,{timeout:350});else setTimeout(start,50);
+    }
     input.required=pin.required=true;go.disabled=false;
     go.textContent=inviting?'Verify Charlie':'Sign in & play';back.hidden=true;
   }
@@ -1863,8 +1911,8 @@ const COMMIT="",HASH={},BUILT=0,SIZE={};
 <script>
 (async()=>{
   const islandScript=document.currentScript;
-  window.dragon333Version="0.1.0";
-  window.islandClientReady=true; // shell 1fc104ee10c15b39
+  window.dragon333Version="0.1.1";
+  window.islandClientReady=true; // shell a3fb84cabf3e80f9
   const files=await islandEntry;
   islandEntry=null;
   if(!window.islandAccount||!files)return;
@@ -1925,6 +1973,11 @@ const COMMIT="",HASH={},BUILT=0,SIZE={};
       }else window.saveIslandScenery=restored?.save;
     };
   }else if(verify&&scenery)throw Error('Missing island scenery hook');
+  // Three prepares the visible programs on demand. Compiling every hidden
+  // material here blocks the first frame, especially on a new device.
+  change('renderer.compile(scene,camera);','');
+  change('try{SND.ready();}catch(e){}',`const prepSound=()=>{try{SND.ready();}catch{}};
+  if(window.requestIdleCallback)requestIdleCallback(prepSound,{timeout:750});else setTimeout(prepSound,120);`);
   change('new THREE.WebGLRenderer({antialias:false,',
     'new THREE.WebGLRenderer({...(window.islandCanvas?{canvas:window.islandCanvas}:{}),antialias:false,');
   change('function showChunk(c,S,W,L,typed){','function showChunk(c,S,W,L,typed){\n  if(firstTile?.save)keepFirstTile(c,S,W,L);');
