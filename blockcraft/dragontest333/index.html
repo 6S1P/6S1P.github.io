@@ -600,31 +600,38 @@ if(window===window.top){
     }).catch(()=>{});
   }
 }
-function offerIslandInstall(root){
+function offerIslandInstall(){
   let host=window;
   try{if(window.frameElement?.id==='sideways')host=parent;}catch{}
   const mobile=host.matchMedia('(pointer:coarse)').matches;
   const standalone=host.matchMedia('(display-mode: standalone)');
-  const login=document.createElement('button'),pause=document.createElement('button');
-  for(const button of [login,pause]){
-    button.type='button';button.className='installIsland';button.textContent='Install Island';
-    button.onclick=async e=>{
-      e.stopPropagation();
-      if(host.islandPrompt){
-        const event=host.islandPrompt;host.islandPrompt=null;
-        try{await event.prompt();await event.userChoice;return;}catch{}finally{update();}
-      }
-      const apple=/iPhone|iPad|iPod/.test(navigator.userAgent)||navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1;
-      const box=document.createElement('dialog');box.className='islandHelp';
-      box.innerHTML='<form method="dialog"><h2>Add Island to Home Screen</h2><p></p><button>Got it</button></form>';
-      box.querySelector('p').textContent=apple?'In Safari, tap Share, then Add to Home Screen. Turn on Open as Web App if shown and tap Add.':'Open your browser menu and choose Install app or Add to Home screen. Confirm to add Island.';
-      box.onclose=()=>box.remove();document.body.append(box);box.showModal();
-    };
-  }
-  root.querySelector('aside').append(login);
-  document.getElementById('overlay').append(pause);
+  const settings=document.getElementById('settings');
+  const group=document.createElement('details');
+  group.className='browserOptions';group.dataset.page='controls';
+  group.innerHTML='<summary class="btn">Browser options</summary><button type="button" class="btn installIsland">Install Island</button>';
+  settings.querySelector('.optl').append(group);
+  // Reopening Controls always requires a fresh, deliberate expansion.
+  new MutationObserver(()=>{
+    if(settings.dataset.p!=='controls')group.open=false;
+  }).observe(settings,{attributes:true,attributeFilter:['data-p']});
+  group.ontoggle=()=>{if(group.open)group.scrollIntoView({block:'nearest'});};
+  const button=group.querySelector('button');
+  button.onclick=async e=>{
+    e.stopPropagation();
+    if(host.islandPrompt){
+      const event=host.islandPrompt;host.islandPrompt=null;
+      try{await event.prompt();await event.userChoice;}catch{}finally{update();}
+      return;
+    }
+    const apple=/iPhone|iPad|iPod/.test(navigator.userAgent)||navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1;
+    const box=document.createElement('dialog');box.className='islandHelp';
+    box.innerHTML='<form method="dialog"><h2>Add Island to Home Screen</h2><p></p><button>Got it</button></form>';
+    box.querySelector('p').textContent=apple?'In Safari, tap Share, then Add to Home Screen. Turn on Open as Web App if shown and tap Add.':'Open your browser menu and choose Install app or Add to Home screen. Confirm to add Island.';
+    box.onclose=()=>box.remove();document.body.append(box);box.showModal();
+  };
   function update(){
-    login.hidden=pause.hidden=host.navigator.standalone||standalone.matches||!!host.islandInstalled||(!mobile&&!host.islandPrompt);
+    group.hidden=host.navigator.standalone||standalone.matches||!!host.islandInstalled||(!mobile&&!host.islandPrompt);
+    if(group.hidden)group.open=false;
   }
   update();
   host.addEventListener('island-install-ready',update);
@@ -1143,10 +1150,10 @@ function dragonScenery(asset){
   .acForm #acFields,.acForm #acAgainRow{grid-area:3/1}
   #acct .acForm #acGo{grid-area:3/2;font-size:14px;gap:6px;padding-inline:6px;min-height:46px}
 }
-.installIsland,.islandHelp button{min-height:42px;padding:6px 14px;color:#effaff;background:#102338;border:2px solid #668198;box-shadow:0 3px #050d19;font:600 14px system-ui;cursor:pointer}
-#acct .installIsland{margin:0 6px 7px;background:#091929cf;border-color:#87b8c9;z-index:1}
-#overlay:not(.started) .installIsland{display:none}
-#overlay .installIsland{position:absolute;bottom:calc(5px + var(--sb)/var(--g));right:calc(6px + var(--sr)/var(--g));font:8px Blockcraft,monospace;min-height:20px;padding:3px 7px;border-width:1px;pointer-events:auto}
+.islandHelp button{min-height:42px;padding:6px 14px;color:#effaff;background:#102338;border:2px solid #668198;box-shadow:0 3px #050d19;font:600 14px system-ui;cursor:pointer}
+#settings .browserOptions{grid-column:1/-1}
+#settings .browserOptions:not([open]) .installIsland{display:none}
+#settings .installIsland{width:100%;margin-top:4px;font:inherit;line-height:18px}
 .islandHelp{margin:auto;max-width:min(380px,90%);max-height:90%;padding:20px;border:2px solid #7295ad;background:#142837;color:#eaf8ff;font:16px/1.45 system-ui;touch-action:pan-y}
 .islandHelp::backdrop{background:#040f1dc9}
 .islandHelp h2{font:18px/1.4 Blockcraft,monospace;color:#fff5d8}
@@ -1156,7 +1163,7 @@ function dragonScenery(asset){
 .acForm.loading #acGo:before{display:none}
 @keyframes beacon{0%,45%,100%{opacity:0}15%{opacity:1}}
 @media(prefers-reduced-motion:reduce){.acBox aside:has(+form.loading)::after{animation:none;display:none}}
-@container (width < 560px) or (height < 245px){.acBox aside:has(+form.loading)::after{display:none}#acct .installIsland{margin:0;border:none;box-shadow:none;background:transparent}}
+@container (width < 560px) or (height < 245px){.acBox aside:has(+form.loading)::after{display:none}}
 #islandUpdate{position:fixed;top:max(10px,var(--st));left:50%;transform:translateX(-50%);z-index:1100;max-width:90%;width:max-content;text-align:center;color:#fff6dc;background:#102338f2;border:2px solid #688c9c;box-shadow:0 3px #06101c;padding:8px 14px;font:600 14px/1.35 system-ui;pointer-events:none}
 
 .acQuick,#acct.quick .acBox{display:none}
@@ -1536,7 +1543,7 @@ return new Promise(resolve=>{
     await cache.put(assetKey.href,new Response(bytes));
     for(const entry of await cache.keys())if(entry.url!==assetKey.href)await cache.delete(entry);
   }
-  if(!inviting)offerIslandInstall(root);
+  if(!inviting)offerIslandInstall();
   let inviteKey;
   async function enableGuest(){
     if(!inviteKey||user?.name.toLowerCase()!=='charlie')throw Error(denied);
@@ -1911,8 +1918,8 @@ const COMMIT="",HASH={},BUILT=0,SIZE={};
 <script>
 (async()=>{
   const islandScript=document.currentScript;
-  window.dragon333Version="0.1.1";
-  window.islandClientReady=true; // shell a3fb84cabf3e80f9
+  window.dragon333Version="0.1.2";
+  window.islandClientReady=true; // shell 538ecc2790fbf192
   const files=await islandEntry;
   islandEntry=null;
   if(!window.islandAccount||!files)return;
