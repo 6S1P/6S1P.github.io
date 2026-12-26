@@ -19,7 +19,9 @@ async function incremental(old){
   const size=Number(/^bytes 0-0\/(\d+)$/.exec(probe.headers.get('content-range'))?.[1]);
   if(!modified||!size||size>8000000)return;
   const res=await fetch(home+'island-delta.json',opts);
-  if(!res.ok||res.headers.get('last-modified')!==modified)return;
+  // Pages timestamps the files sequentially, sometimes across a second boundary.
+  const skew=Math.abs(Date.parse(res.headers.get('last-modified'))-Date.parse(modified));
+  if(!res.ok||!Number.isFinite(skew)||skew>5000)return;
   const patch=await res.json();
   if(patch.size!==size)return;
   const base=new Uint8Array(await old.clone().arrayBuffer()),digest=await sha(base);
