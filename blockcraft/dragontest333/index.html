@@ -5,7 +5,11 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover, interactive-widget=overlays-content">
 <meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-status-bar-style" content="black-translucent"><meta name="theme-color" content="#000000">
-<title>Blockcraft · Dragon test</title>
+<title>Blockcraft · Dragon 333</title>
+<meta name="apple-mobile-web-app-title" content="Dragon 333">
+<link rel="apple-touch-icon" sizes="180x180" href="./apple-touch-icon.png">
+<link rel="icon" type="image/png" sizes="192x192" href="./icon-192.png">
+<link rel="manifest" href="./manifest.webmanifest">
 <script>
 // On a phone the game is always sideways, also when the phone is held upright: the page then only holds a frame with the
 // game in it and turns that frame. Inside, everything is as on a wide screen, the places of the fingers too.
@@ -647,33 +651,35 @@ body:not(.touchy) .toast:not(.big){min-height:16px;padding:3px 6px 2px}
 
 <script>PX.fill(document);</script>
 <style>#acct,.acOwner{--ink:#ecf7f5;--mint:#9aeb97;--edge:#3b5865;--soft:#b4cad4;color:var(--ink);background:#081721 radial-gradient(ellipse at 35% 25%,#204551,transparent 70%);font:16px/1.4 system-ui,sans-serif}
-#acct{position:fixed;inset:0 var(--kr,0px) var(--kb,0px) 0;display:grid;place-items:safe center;z-index:1000;overflow:auto;touch-action:pan-y;padding:10px max(12px,var(--sl)) 10px max(12px,var(--sr))}
-#acct:focus-within{scroll-padding:12px}
+#acct{position:fixed;inset:0 var(--kr,0px) var(--kb,0px) 0;display:grid;grid-template-columns:minmax(0,1fr);place-items:safe center;z-index:1000;overflow:auto;touch-action:pan-y;scroll-padding:10px;padding:max(12px,var(--st)) max(14px,var(--sr)) max(18px,var(--sb)) max(14px,var(--sl));background:radial-gradient(ellipse at 40% 40%,#1e4156,transparent 70%),#0a1928;container-type:size}
 #acct *, .acOwner *{box-sizing:border-box;touch-action:manipulation}
+#overlay[inert]{visibility:hidden}
 #acct [hidden],.acOwner [hidden]{display:none!important}
-.acBox{width:min(730px,100%);display:grid;grid-template-columns:42% 58%;box-shadow:0 0 0 3px #071216,0 8px #06121b,0 18px 40px #020a114d;background:#142632;border:2px solid #456170}
-.acBox aside{display:flex;flex-direction:column;justify-content:center;background:#28718b linear-gradient(#286785,#7ecfce 74%,#09637e 75%);position:relative;overflow:hidden}
-.acBrand{font:1000 clamp(18px,3.4vw,31px)/1.1 'Courier New',monospace;letter-spacing:2px;text-shadow:0 3px #163c52;text-align:center;color:white;padding:20px 0 6px}
-.acBox svg{width:100%;display:block;flex:1;min-height:0}
-.acPlace{font:bold 15px monospace;background:#103b4f;display:flex;align-items:center;justify-content:space-between;padding:13px 16px}
-.acPlace a{color:white;text-underline-offset:3px;padding:4px 0}
-.acPlace span{color:#b3fa9d}
-.acPlace span:before{content:'';display:inline-block;width:8px;height:8px;background:#99e982;margin-right:7px}
-.acForm{display:grid;align-content:center;gap:14px;padding:30px;min-width:0}
-#acct h1,.acOwner h1{font:800 26px/1.15 system-ui;color:var(--ink);text-shadow:none;letter-spacing:-.6px;margin:0;overflow-wrap:anywhere}
+.acBox{width:min(806px,100%);min-height:388px;display:grid;grid-template-columns:45% 55%;box-shadow:0 0 0 3px #06101c,0 7px #060f19,0 24px 64px #020c18a8;background:#142837;border:2px solid #496475}
+.acBox aside{display:flex;flex-direction:column;justify-content:space-between;align-items:center;background:#1f5175 url('./island-dusk.png') center/100% 100% no-repeat;image-rendering:pixelated;box-shadow:inset -2px 0 #06101c;position:relative}
+.acBrand{font:clamp(20px,4cqw,34px)/1.2 Blockcraft,monospace;letter-spacing:1px;text-shadow:0 4px #183049,2px 2px #183049,-2px 2px #183049,0 -2px #183049;color:#fff9e5;text-align:center;margin-top:6%}
+.acBrand span{display:flex;align-items:center;justify-content:center;gap:12px;color:#ffda86;font-size:.54em;letter-spacing:4px;margin-top:9px;text-shadow:0 2px #193044}
+.acBrand span:after,.acBrand span:before{content:'';width:26px;height:2px;background:currentColor}
+.acBox a{color:#e1f5ff;min-height:44px;display:grid;align-items:center;padding:0 14px;font-size:14px;font-weight:600;text-underline-offset:3px;text-shadow:0 2px #031120}
+.acForm{display:grid;grid-template-columns:minmax(0,1fr);align-content:center;gap:16px;padding:clamp(22px,4.5cqw,42px);min-width:0}
+#acct h1{font:clamp(21px,3.2cqw,26px)/1.25 Blockcraft,monospace;color:#fff6dd;text-shadow:0 3px #061623;overflow-wrap:anywhere}
+#acct #acInfo{margin-top:-7px}
+#acPrivacy{font-size:13px;text-align:center;color:#b4cad4}
+#acLoad{width:100%;height:14px;appearance:none;border:2px solid #06121b;background:#071720;accent-color:#95d95d}
+#acLoad::-webkit-progress-bar{background:#071720}
+#acLoad::-webkit-progress-value{background:#86cf56;box-shadow:inset 0 3px #bbf087}
+.acOwner h1{font:800 26px/1.15 system-ui;color:var(--ink);text-shadow:none;letter-spacing:-.6px;margin:0;overflow-wrap:anywhere}
 #acct p,.acOwner p{color:var(--soft);font-size:15px;margin:0;overflow-wrap:anywhere}
-.acPins{display:flex;gap:10px}
+#acFields{display:grid;grid-template-columns:minmax(0,1fr) 38%;gap:12px}
 .acForm label,.acOwner label{display:grid;gap:6px;font-size:14px;font-weight:650;color:#d2e6ec;flex:1;min-width:0}
 .acForm input,.acOwner input,.acOwner select{display:block;min-width:0;width:100%;height:46px;background:#081720;color:#fff;border:2px solid var(--edge);padding:0 12px;font:600 17px system-ui;user-select:text;-webkit-user-select:text;border-radius:4px}
-.acPins input{letter-spacing:6px;text-align:center}
+#acct input[type=password]{letter-spacing:4px;text-align:center;padding-inline:5px}
 .acForm button,.acOwner button{min-height:44px;cursor:pointer;color:#def1f6;font:700 15px/1.2 system-ui;background:#233e4c;border:1px solid #496877;box-shadow:0 3px #0a151f;border-radius:4px;padding:10px 12px}
 .acForm button.acPrimary,.acOwner .acPrimary{background:var(--mint);color:#0b3125;border-color:#bcf9b6;box-shadow:0 4px #459071}
 .acForm button:disabled{opacity:.65}
 #acct :focus-visible,.acOwner :focus-visible{outline:3px solid #ffd387;outline-offset:2px}
 #acct #acError,.acOwner .error{color:#ffd08d;font-weight:600}
 #acctStatus{z-index:1200;background:#172937;color:#ffd082;padding:10px;position:fixed;top:6px;right:8px;max-width:60vw;font:bold 14px system-ui}
-@media(max-height:450px){.acForm{padding:14px 19px;gap:9px}#acct h1{font-size:22px}#acct p{font-size:14px}.acBox svg{max-height:155px}.acBox{width:min(660px,100%)}}
-@media(max-width:575px){.acBox{display:block}.acBox aside{display:none}.acForm{padding:18px 16px}}
 .acOwner{margin:0;min-height:100vh;padding:clamp(16px,4vw,52px)}
 .acOwner main{max-width:940px;margin:auto}
 .acOwner header{display:flex;align-items:center;justify-content:space-between;gap:14px;margin:14px 0 26px}
@@ -687,13 +693,43 @@ body:not(.touchy) .toast:not(.big){min-height:16px;padding:3px 6px 2px}
 .acOwner label{min-width:142px}
 .acOwner button:hover,.acForm button:hover{filter:brightness(1.08)}
 .acOwner #list{max-height:51vh;min-height:136px}
-
-#acct .acForm button,#acct .acForm input{border-radius:0}
-#acct .acForm button{font:16px/1.2 Blocky,monospace;border:2px solid #06121b;box-shadow:inset 2px 2px #648699,inset -2px -4px #0f2430;background:#305065;color:white;text-shadow:2px 2px #112a38}
-#acct .acForm .acPrimary{background:#548e3e;box-shadow:inset 2px 2px #a3d571,inset -2px -4px #2c5c26;text-shadow:2px 2px #244b1e}
+.acForm input{border-radius:0;border-color:#517084;box-shadow:inset 0 3px #050f18;caret-color:#ffda86}
+.acForm input::placeholder{color:#8fa9b9;font-weight:400}
+#acct input:focus{border-color:#ffda86;outline:0}
+#acct .acForm button{font:16px/1.2 Blockcraft,monospace;border-radius:0;border:0;color:#c3dce8;background:none;box-shadow:none;text-decoration:underline;text-underline-offset:4px}
+#acct .acForm .acPrimary{display:flex;align-items:center;justify-content:center;gap:12px;min-height:50px;border:2px solid #06121b;background:#92d65c;color:#132d21;box-shadow:inset 3px 3px #c6f985,inset -3px -5px #4b923e;text-shadow:0 1px #bbec88;text-decoration:none;padding-bottom:13px}
+#acct .acPrimary:before{content:'';width:12px;height:14px;background:currentColor;clip-path:polygon(0 0,25% 0,25% 14%,50% 14%,50% 28%,75% 28%,75% 42%,100% 42%,100% 58%,75% 58%,75% 72%,50% 72%,50% 86%,25% 86%,25% 100%,0 100%)}
 #acct .acForm button:active{transform:translateY(2px)}
-#acct .acBrand{font-family:Blocky,monospace;font-weight:400;letter-spacing:1px;font-size:clamp(16px,3vw,25px)}
-#acct h1{font-family:Blocky,monospace;font-weight:400;letter-spacing:0}
+#acct #acBack{font:600 14px system-ui;margin-block:-8px}
+@container (height < 390px){
+  .acBox{width:min(690px,100%);min-height:min(292px,100cqh)}
+  .acBrand{font-size:clamp(18px,3.5cqw,26px);margin-top:4%}
+  .acBrand span{margin-top:5px}
+  .acForm{padding:14px 22px;gap:10px}
+  #acct h1{font-size:21px}#acct p{font-size:14px}#acPrivacy{font-size:12px}
+}
+@container (width < 560px) or (height < 245px){
+  .acBox{display:flex;flex-direction:column;max-width:430px;min-height:0}
+  .acBox aside{flex-direction:row;background-size:cover;background-position:center 10%;padding-left:16px;box-shadow:inset 0 -2px #06101c}
+  .acBrand{font-size:18px;margin:0}.acBrand span{display:none}
+  .acForm{padding:16px;gap:12px}
+}
+@container (height < 245px){
+  .acBox{max-width:560px}
+  .acBox aside{order:1;background:none;box-shadow:none}
+  .acForm{padding:10px 14px;gap:10px}
+  .acForm label{gap:2px}
+}
+/* Leave the action beside the PIN when the keyboard covers most of the screen. */
+@container (height < 245px) and (width >= 480px){
+  .acForm:has(:is(#acFields,#acAgainRow):not([hidden])){grid-template-columns:minmax(0,1fr) 182px;align-items:end;gap:6px 12px}
+  .acForm>*{grid-column:1/-1}
+  .acForm #acTitle{font-size:17px}
+  .acForm #acInfo{margin-top:0}
+  .acForm #acFields,.acForm #acAgainRow{grid-area:3/1}
+  #acct .acForm #acGo{grid-area:3/2;font-size:14px;gap:6px;padding-inline:6px;min-height:46px}
+}
+.acBrand span{letter-spacing:2px;font-size:.48em}.acBrand span:before,.acBrand span:after{width:14px}
 </style>
 <script>window.prepareIslandAccount=room=>{
 const endpoint='https://blockcraft-island-login.pages.dev';
@@ -701,10 +737,10 @@ const endpoint='https://blockcraft-island-login.pages.dev';
 const $=id=>document.getElementById(id);
 const local=k=>{try{return localStorage.getItem(k);}catch{return null;}};
 const remember=(k,v)=>{try{if(v===null)localStorage.removeItem(k);else localStorage.setItem(k,v);}catch{}};
-const sessionKey='blockcraft.dragon333.session.v1',nameKey='blockcraft.dragon333.lastName';
+const sessionKey='blockcraft.dragon333.session.v1',nameKey='blockcraft.dragon333.lastName',idKey='blockcraft.dragon333.lastId';
 let token=local(sessionKey)||'';
 function forget(t){
-  if(local(sessionKey)===t)remember(sessionKey,null);
+  if(local(sessionKey)===t){remember(sessionKey,null);remember(idKey,null);}
   if(token===t)token='';
 }
 async function api(op,data={},keepalive=false,retry=1,targetRoom=room){
@@ -832,28 +868,19 @@ function session(account){
 return new Promise(resolve=>{
   const root=document.createElement('main');root.id='acct';
   root.innerHTML=`<section class="acBox"><aside>
-    <div class="acBrand">BLOCKCRAFT</div>
-    <svg viewBox="0 0 184 116" aria-hidden="true" shape-rendering="crispEdges">
-      <path fill="#f9da83" d="M124 14h20v5h5v20h-5v5h-20v-5h-5V19h5z"/>
-      <path fill="#b0ece5" d="M4 33h13v-6h31v6h14v6H4zM86 5h25v5h8v4H78V9h8z"/>
-      <path fill="#468a96" d="M0 86h20V72h10v-7h20v8h15v10h70V73h13V62h19V48h17v68H0z"/>
-      <path fill="#09637e" d="M0 88h184v28H0z"/><path fill="#4dbbca" d="M4 94h40v3H4zm121 1h50v3h-50zm-79 10h28v2H46zm56 3h55v2h-55z"/>
-      <path fill="#855744" d="M32 81h19V70h29v-9h28v11h14v8h19v9h-9v6H42v-6H32z"/>
-      <path fill="#a3d86c" d="M32 79h19V68h29v-9h28v11h14v8h19v6h-26v-8h-13V65H84v9H57v11H32z"/>
-      <path fill="#553e39" d="M66 31h6v37h-6zM102 47h6v23h-6z"/>
-      <path fill="#225e44" d="M44 27h10V17h27v11h9v20H44zm43 12h11v-9h19v10h6v13H87z"/>
-      <path fill="#5fa853" d="M44 27h10V17h27v11H65v8H44zm43 12h11v-9h19v10H98v5H87z"/>
-    </svg><div class="acPlace"><span>Dragon Island</span></div>
-    </aside><form class="acForm" autocomplete="off">
-    <h1 id="acTitle">Your player</h1><p id="acInfo">Connecting…</p>
-    <label id="acNameRow">Player name<input id="acName" maxlength="16" spellcheck="false" autocapitalize="words" autocomplete="username"></label>
-    <div class="acPins" hidden>
-      <label>4-digit PIN<input id="acPin" inputmode="numeric" type="password" autocomplete="off" maxlength="4" pattern="[0-9]{4}" placeholder="••••"></label>
-      <label id="acAgainRow">Confirm PIN<input id="acAgain" inputmode="numeric" type="password" autocomplete="off" maxlength="4" pattern="[0-9]{4}" placeholder="••••"></label>
+    <div class="acBrand">BLOCKCRAFT<span>DRAGON 333</span></div>
+    </aside><form class="acForm" autocomplete="off" novalidate>
+    <h1 id="acTitle" aria-live="polite">Dragon Test 333</h1>
+    <p id="acInfo" role="status">Checking your session…</p>
+    <progress id="acLoad" aria-label="Game download" value="0" max="100"></progress>
+    <div id="acFields" hidden>
+      <label>Player name<input id="acName" maxlength="16" placeholder="Nickname" spellcheck="false" autocapitalize="words" autocomplete="username" enterkeyhint="next"></label>
+      <label>4-digit PIN<input id="acPin" inputmode="numeric" type="password" autocomplete="off" maxlength="4" pattern="[0-9]{4}" placeholder="••••" enterkeyhint="go"></label>
     </div>
     <p id="acError" role="alert" hidden></p>
-    <button id="acGo" class="acPrimary" disabled>Continue</button>
+    <button id="acGo" class="acPrimary" hidden disabled></button>
     <button id="acBack" type="button" hidden>Back</button>
+    <small id="acPrivacy" hidden>Game owners can see when you join and leave.</small>
     </form></section>`;
   $('overlay').inert=true;
   document.body.append(root);
@@ -862,14 +889,18 @@ return new Promise(resolve=>{
   });
 
   const form=root.querySelector('form'),go=$('acGo'),back=$('acBack'),input=$('acName'),pin=$('acPin'),err=$('acError');
-  $('acTitle').textContent='Dragon test';
-  $('acInfo').textContent='Private Island world · dragontest333';
-  $('acAgainRow').remove();root.querySelector('.acPins').hidden=false;
-  $('acGo').textContent='Sign in & play';go.disabled=false;
-  input.required=pin.required=true;
+  const progress=$('acLoad'),fields=$('acFields');
+  function showFields(on){
+    fields.hidden=$('acPrivacy').hidden=!on;
+    input.required=pin.required=on;
+    progress.hidden=on;
+  }
   let user,take,unlocked,working=false;
   const allow=who=>['charlie','jacob'].includes(who?.name?.toLowerCase());
   const inviting=new URLSearchParams(location.search).get('invite')==='jacob';
+  // Overlap transfer with sign-in. Access is still checked before opening the game.
+  let preload=inviting?null:fetch('./island.bin',{credentials:'omit',referrerPolicy:'no-referrer',signal:AbortSignal.timeout?.(60000)})
+    .then(r=>r.ok?r.arrayBuffer():null).catch(()=>null);
   let inviteKey;
   async function enableGuest(){
     if(!inviteKey||user?.name.toLowerCase()!=='charlie')throw Error(denied);
@@ -913,7 +944,7 @@ return new Promise(resolve=>{
     if(!data.conflict)return false;
     take=data.conflict;
     $('acInfo').textContent='You are playing in another tab or device. Continuing here will end that session.';
-    $('acNameRow').hidden=root.querySelector('.acPins').hidden=true;
+    showFields(false);progress.hidden=true;
     go.textContent='Continue here';back.hidden=false;back.textContent='Cancel';return true;
   }
   back.onclick=async()=>{if(working)return;try{await api('logout',{id:user.id});}finally{location.replace(location.pathname);}};
@@ -931,7 +962,14 @@ return new Promise(resolve=>{
   }
   async function unlock(resuming){
     const keyRoom=room+'-key';
-    const data=await enter(keyRoom,{},resuming);
+    let data;
+    try{data=await enter(keyRoom,{},resuming);}
+    catch(e){
+      if(!resuming||e.status!==400)throw e;
+      const account=(await api('me')).user;
+      if(!allow(account))throw Error(denied);
+      user=account;data=await enter(keyRoom,{},resuming);
+    }
     if(conflict(data))return;
     take=undefined;
     const {lease}=data;
@@ -953,6 +991,13 @@ return new Promise(resolve=>{
     const ctrl=new AbortController(),want=1546810;
     let best=0;
     async function read(url){
+      if(url==='./island.bin'&&preload){
+        const cached=await preload;preload=null;
+        if(cached?.byteLength===want){
+          const b=new Uint8Array(cached);
+          return crypto.subtle.decrypt({name:'AES-GCM',iv:b.subarray(0,12)},key,b.subarray(12));
+        }
+      }
       const res=await fetch(url,{signal:ctrl.signal,referrerPolicy:'no-referrer',credentials:'omit'});
       if(!res.ok)throw Error('Missing file');
       const b=new Uint8Array(want),r=res.body.getReader();
@@ -960,12 +1005,12 @@ return new Promise(resolve=>{
       for(;;){
         const {done,value}=await r.read();if(done)break;
         b.set(value,pos);pos+=value.byteLength;
-        if(pos>best){best=pos;go.textContent='Loading Island '+Math.floor(100*best/want)+'%';}
+        if(pos>best){best=pos;progress.value=Math.floor(100*best/want);go.textContent='Loading Island '+Math.floor(100*best/want)+'%';}
       }
       if(pos!==want)throw Error('Incomplete download');
       return crypto.subtle.decrypt({name:'AES-GCM',iv:b.subarray(0,12)},key,b.subarray(12));
     }
-    go.textContent='Loading Island…';
+    progress.removeAttribute('value');go.textContent='Loading Island…';
     const timeout=setTimeout(()=>ctrl.abort(),150000);
     let clear;
     try{
@@ -976,7 +1021,7 @@ return new Promise(resolve=>{
       }));
     }catch{throw Error('Could not load the Island. Check your connection and retry.');}
     finally{clearTimeout(timeout);ctrl.abort();}
-    go.textContent='Opening Island…';
+    progress.value=100;go.textContent='Opening Island…';
       const files=await new Response(new Blob([clear]).stream().pipeThrough(new DecompressionStream('gzip'))).json();
       if(!files['game.js']||!files['dragon-hunts.js'])throw Error('Missing game files.');
       return files;
@@ -989,16 +1034,18 @@ return new Promise(resolve=>{
       if(!user){
         const name=input.value.trim();
         if(inviting&&name.toLowerCase()!=='charlie')throw Error('Only Charlie can enable a player.');
-        if(!allow({name}))throw Error(denied);
+        if(!name){input.focus();throw Error('Enter your player name.');}
+        if(!allow({name})){input.focus();throw Error(denied);}
+        if(!pin.value){pin.focus();return;}
         if(!/^\d{4}$/.test(pin.value))throw Error('Enter four digits.');
         const request=api('login',{name,pin:pin.value},false,0);
-        pin.value='';input.readOnly=true;
+        pin.value='';pin.readOnly=input.readOnly=true;go.textContent='Signing in…';
         const result=await request;
         if(!allow(result.user)||!result.token)throw Error(denied);
         user=result.user;
       }
-      $('acNameRow').hidden=root.querySelector('.acPins').hidden=true;
-      input.required=pin.required=false;
+      showFields(false);
+      $('acInfo').textContent='Checking access for '+user.name+'…';
       go.textContent='Opening Island…';
       if(!unlocked){
         const key=await unlock(resuming);
@@ -1006,7 +1053,7 @@ return new Promise(resolve=>{
           $('acTitle').textContent='Enable Jacob';
           $('acInfo').textContent='Charlie verified. Enter Jacob’s game PIN to grant regular access. Both accounts will sign out.';
           input.value='Jacob';input.readOnly=true;
-          $('acNameRow').hidden=root.querySelector('.acPins').hidden=false;
+          showFields(true);pin.focus();
           pin.required=true;go.textContent='Enable Jacob';back.hidden=false;back.textContent='Cancel';
           return;
         }
@@ -1018,31 +1065,44 @@ return new Promise(resolve=>{
       const data=await enter(room,{pending},resuming);
       if(conflict(data))return;
       if(!allow(data)||data.id!==user.id||!data.lease)throw Error(denied);
-      remember(nameKey,data.name);remember(backup,null);
+      remember(nameKey,data.name);remember(idKey,data.id);remember(backup,null);
       window.islandAccount=session(data);
       $('nameIn').value=data.name;$('nameIn').readOnly=true;
-      root.remove();$('overlay').inert=false;resolve(unlocked);unlocked=null;
+      $('acInfo').textContent='Loading the world for '+data.name+'…';
+      go.hidden=back.hidden=true;
+      const done=()=>{observer.disconnect();clearTimeout(timer);root.remove();$('overlay').inert=false;};
+      const observer=new MutationObserver(()=>{if($('overlay').style.display==='none')done();});
+      observer.observe($('overlay'),{attributes:true,attributeFilter:['style']});
+      const timer=setTimeout(done,30000);
+      resolve(unlocked);unlocked=null;
     }catch(e){
       if(e.status===401||!token){user=null;unlocked=null;take=undefined;showLogin();}
       pin.value='';err.hidden=false;err.textContent=e.message||'Could not sign in.';
       if(inviteKey){go.textContent='Enable Jacob';}else if(user){go.textContent='Retry';back.hidden=false;back.textContent='Cancel';}
-      else input.readOnly=false;
-    }finally{working=false;go.disabled=back.disabled=false;}
+      else {input.readOnly=inviting;if(allow({name:input.value.trim()}))pin.focus();}
+    }finally{working=false;pin.readOnly=false;go.disabled=back.disabled=false;}
   }
-  form.onsubmit=e=>{e.preventDefault();play();};
+  pin.oninput=()=>{
+    if(/\D/.test(pin.value))pin.value=pin.value.replace(/\D/g,'');
+    if(!inviting&&!user&&pin.value.length===4)play();
+  };
+  form.onsubmit=e=>{e.preventDefault();if(!window.islandAccount)play();};
   function showLogin(){
-    input.value=inviting?'Charlie':local(nameKey)||'';input.readOnly=inviting;
+    input.value=inviting?'Charlie':input.value||local(nameKey)||'';input.readOnly=inviting;
     if(inviting)$('acInfo').textContent='Sign in as Charlie to enable Jacob as a regular player.';
-    $('acNameRow').hidden=root.querySelector('.acPins').hidden=false;
+    else $('acInfo').textContent='Enter your game-only PIN to play automatically.';
+    showFields(true);go.hidden=false;
+    (input.value?pin:input).focus();
     input.required=pin.required=true;go.disabled=false;
     go.textContent=inviting?'Verify Charlie':'Sign in & play';back.hidden=true;
   }
   async function init(){
     let notice;try{notice=sessionStorage.getItem('bc.dragon.message');sessionStorage.removeItem('bc.dragon.message');}catch{}
     if(token){
-      $('acNameRow').hidden=root.querySelector('.acPins').hidden=true;
-      go.disabled=true;go.textContent='Opening Dragon Test…';
-      const account=(await api('me')).user;
+      showFields(false);
+      go.hidden=false;go.disabled=true;go.textContent='Opening Dragon Test…';
+      const saved={id:local(idKey),name:local(nameKey)};
+      const account=!notice&&!inviting&&saved.id&&allow(saved)?saved:(await api('me')).user;
       if(allow(account)){
         user=account;
         if(inviting)notice='Continue as Charlie to enable Jacob, or switch player.';
