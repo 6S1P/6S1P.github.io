@@ -647,12 +647,12 @@ async function watchIslandUpdates(script,account){
 function watchDragonTuning(account){
   const key='island.333.tuning.v1';
   // Ignore cached settings from before separate sprint flight.
-  account.live={revision:2,sprint:7.48,flight:8,moonlight:0.8,rain:0.49};
+  account.live={revision:3,sprint:7.48,flight:8,moonlight:1,rain:0.49};
   function apply(data){
     if(data?.schema!==1||!Number.isSafeInteger(data.revision)||data.revision<=account.live.revision)return;
     const {schema,revision,sprint,flight,moonlight,rain}=data;
     const valid=(x,min,max)=>Number.isFinite(x)&&x>=min&&x<=max;
-    if(!valid(sprint,5,10)||!valid(flight,8,18)||!valid(moonlight,.35,.8)||!valid(rain,.1,.8))return;
+    if(!valid(sprint,5,10)||!valid(flight,8,18)||!valid(moonlight,.35,1)||!valid(rain,.1,.8))return;
     account.live=Object.freeze({schema,revision,sprint,flight,moonlight,rain});
     try{localStorage.setItem(key,JSON.stringify(account.live));}catch{}
   }
@@ -1554,7 +1554,7 @@ const COMMIT="",HASH={},BUILT=0,SIZE={};
 <script>
 (async()=>{
   const islandScript=document.currentScript;
-  window.islandClientReady=true; // shell ce3cd5ed0ebd1fc5
+  window.islandClientReady=true; // shell dd8a2a20ca372051
   const files=await islandEntry;
   islandEntry=null;
   if(!window.islandAccount||!files)return;
@@ -1594,7 +1594,15 @@ const COMMIT="",HASH={},BUILT=0,SIZE={};
   change('tuneLevel(work);if(resOff)return;','adaptFrames(work);tuneLevel(work);if(resOff)return;');
   change('flySprint?13:8','flySprint?13:ACCOUNT.live.flight');
   change('run=island?7.48:6.8;','run=island?ACCOUNT.live.sprint:6.8;');
-  change('Math.max(0.56,SUNL*','Math.max(ACCOUNT.live.moonlight,SUNL*');
+  // Keep the old moonlight range in daylight and underwater. The upper
+  // range fades in the potion's shadow floor without changing AMB or the sky.
+  change('Math.max(0.56,SUNL*','Math.max(Math.min(0.8,ACCOUNT.live.moonlight),SUNL*');
+  change('if(fxL(7)&&survival){',`if(islandCycle&&celestial&&ACCOUNT.live.moonlight>0.8&&SUNL<0.35&&eyeFluid()===AIR){
+    const vision=smooth(0.8,1,ACCOUNT.live.moonlight)*smooth(0.35,0.16,SUNL);
+    skyLight.value=light=Math.max(light,0.8+0.2*vision);
+    MINL.value+=(0.85-MINL.value)*vision;
+  }
+  if(fxL(7)&&survival){`);
   change('snow?0.9:ISLE?0.49:0.62','snow?0.9:ISLE?ACCOUNT.live.rain:0.62');
   change("setInterval(()=>{savePlayer();modHook('save');},5000);",
     "setInterval(()=>{if(!document.hidden){savePlayer();modHook('save');}},2500);");
