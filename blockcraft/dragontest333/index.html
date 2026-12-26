@@ -593,7 +593,14 @@ if(window===window.top){
       if(document.documentElement.className==='shell'||'ontouchstart' in window&&matchMedia('(pointer:coarse)').matches){
         sw.ready.then(active=>{if(active.scope===reg.scope)active.active?.postMessage('phone');});
       }
-      if(!first)return;
+      if(!first){
+        // This also refreshes the login page when there is no saved session.
+        setTimeout(()=>{
+          if(!window.islandAccount&&!document.getElementById('sideways')?.contentWindow?.islandAccount)
+            sw.controller?.postMessage('check-333');
+        },4500);
+        return;
+      }
       const warm=()=>sw.ready.then(active=>{if(active.scope===reg.scope)active.active?.postMessage('warm');});
       if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',warm,{once:true});
       else warm();
@@ -817,23 +824,24 @@ function dragonOperator(account,pub){
 // This cache contains static land and artwork only. A current account grant is
 // still required. The public starter file has its own key, separate from saves.
 function dragonScenery(asset){
-  const revision='f2c85b3577d8cac875216b67f653b552d74775ade0d9c075bd6d2cd19dcf9eb5',patch='dcdbae3ec324044dcb248e8fb381fb71b394c6d5485a4994364850dd569dd4aa';
+  const revision='f2c85b3577d8cac875216b67f653b552d74775ade0d9c075bd6d2cd19dcf9eb5',patch='3b5ed2a2ebac88191ad5df87c92999950007aad4247d2c8873bab5495dbe8e74';
   const name='island-333-scenery-v1',url=new URL('./island-scenery',location.href).href;
   const enc=new TextEncoder(),subtle=crypto.subtle;
   const storage=async()=>caches.open(name);
   const lookup=suffix=>storage().then(c=>c.match(url+suffix)).catch(()=>null);
-  const local=lookup(''),tileRead=lookup('-tile');
+  const local=lookup(''),tileRead=lookup('-tile'),levelRead=lookup('-levels');
   const same=hit=>hit?.headers.get('x-island-version')===revision;
   // Download while the player enters their PIN, below the main game in priority.
   const starter=local.then(async hit=>{
-    if(same(hit)||navigator.connection?.saveData)return;
+    if(same(hit)||navigator.connection?.saveData||/2g/.test(navigator.connection?.effectiveType||''))return;
     const response=await fetch('./island-start.bin?v='+revision,{credentials:'omit',referrerPolicy:'no-referrer',
-      priority:'low',signal:AbortSignal.timeout?.(15000)});
+      priority:'low',cache:'force-cache',signal:AbortSignal.timeout?.(15000)});
     if(!response.ok||Number(response.headers.get('content-length'))>12000000)return;
     return response.arrayBuffer();
   }).catch(()=>null);
   const scenes=local.then(hit=>same(hit)?hit.arrayBuffer():null).catch(()=>null);
   const tiles=tileRead.then(hit=>same(hit)?hit.arrayBuffer():null).catch(()=>null);
+  const levels=levelRead.then(hit=>same(hit)?hit.arrayBuffer():null).catch(()=>null);
   async function open(key,bytes,aad){
     return subtle.decrypt({name:'AES-GCM',iv:new Uint8Array(bytes,0,12),...(aad?{additionalData:aad}:{})},key,new Uint8Array(bytes,12));
   }
@@ -866,16 +874,19 @@ function dragonScenery(asset){
     const root=await subtle.importKey('raw',raw,'HKDF',false,['deriveKey']);
     const derive=info=>subtle.deriveKey({name:'HKDF',hash:'SHA-256',salt,info:enc.encode(info+asset.href)},root,
       {name:'AES-GCM',length:256},false,['encrypt','decrypt']);
-    const [key,tileKey]=await Promise.all([derive(name),derive('tile:'+id+':')]);
+    const [key,tileKey,levelKey]=await Promise.all([derive(name),derive('tile:'+id+':'),derive('textures-v1:')]);
     const tile={save:async blob=>store(tileKey,await blob.arrayBuffer(),'-tile')};
-    const previous=await tiles;
-    if(previous?.byteLength>28&&previous.byteLength<4000030){
-      try{tile.data=await open(tileKey,previous);}catch{}
-    }
-    const saved=await scenes;
-    if(saved&&saved.byteLength>28&&saved.byteLength<48000000){
-      try{return {tile,...decode(await open(key,saved))};}catch{}
-    }
+    const read=async(pending,k,max)=>{
+      const data=await pending;
+      if(data?.byteLength>28&&data.byteLength<max)return open(k,data).catch(()=>null);
+    };
+    const [previous,saved,maps]=await Promise.all([
+      read(tiles,tileKey,4000030),read(scenes,key,48000000),read(levels,levelKey,4000030)
+    ]);
+    tile.data=previous;
+    tile.levels=maps;
+    tile.keepLevels=async blob=>store(levelKey,await blob.arrayBuffer(),'-levels');
+    if(saved)try{return {tile,...decode(saved)};}catch{}
     if(!saved&&/^[a-f0-9]{64}$/.test(starterKey)){
       try{
         const bytes=await Promise.race([starter,new Promise(ok=>setTimeout(ok,145))]);
@@ -1169,6 +1180,15 @@ function dragonScenery(asset){
 .acQuick,#acct.quick .acBox{display:none}
 #acct.quick .acQuick{display:grid;text-align:center;gap:14px;color:#fff6dc;font:clamp(22px,5vw,42px) Blockcraft,monospace;letter-spacing:.08em;text-shadow:0 4px #081721;animation:quickShow .15s .28s both}
 .acQuick small{font:500 14px system-ui;letter-spacing:normal;color:#c0d7de;text-shadow:none}
+#acct .acQuick{justify-items:center}
+#acct #acMeter{display:block;width:min(230px,66vw);height:6px;border:0;border-radius:3px;overflow:hidden;background:#29495e;accent-color:#87e1d3}
+#acMeter::-webkit-progress-bar{background:#29495e}
+#acMeter::-webkit-progress-value{background:#87e1d3}
+#acMeter::-moz-progress-bar{background:#87e1d3}
+#acMeter:indeterminate{background:linear-gradient(90deg,#29495e 20%,#87e1d3,#29495e 80%) 0 0/200% 100%!important;animation:acWaiting 1.5s linear infinite}
+#acMeter:indeterminate::-webkit-progress-bar{background:transparent}
+@keyframes acWaiting{to{background-position:-200% 0}}
+@media(prefers-reduced-motion:reduce){#acMeter:indeterminate{animation:none}}
 @keyframes quickShow{from{opacity:0}to{opacity:1}}
 @media(prefers-reduced-motion:reduce){#acct.quick .acQuick{animation:none}}
 #islandCompass{position:absolute;top:calc(6px + var(--st));left:50%;transform:translateX(-50%);pointer-events:none;z-index:2}
@@ -1455,7 +1475,7 @@ function session(account){
 
 return new Promise(resolve=>{
   const root=document.createElement('main');root.id='acct';
-  root.innerHTML=`<div class="acQuick" role="status">ISLAND<small>Opening Dragon 333…</small></div><section class="acBox"><aside>
+  root.innerHTML=`<div class="acQuick" role="status">ISLAND<small id="acStage">Checking your session…</small><progress id="acMeter" aria-label="Opening Dragon World" max="100"></progress></div><section class="acBox"><aside>
     <div class="acBrand">ISLAND<span>DRAGON 333</span></div>
     </aside><form class="acForm" autocomplete="off" novalidate>
     <h1 id="acTitle" aria-live="polite">Welcome back</h1>
@@ -1478,6 +1498,11 @@ return new Promise(resolve=>{
 
   const form=root.querySelector('form'),go=$('acGo'),back=$('acBack'),input=$('acName'),pin=$('acPin'),err=$('acError');
   const progress=$('acLoad'),fields=$('acFields');
+  const stage=$('acStage'),meter=$('acMeter');
+  function phase(text,percent){
+    if(stage.textContent!==text)stage.textContent=text;
+    if(percent==null)meter.removeAttribute('value');else meter.value=percent;
+  }
   function showFields(on){
     fields.hidden=$('acPrivacy').hidden=!on;
     input.required=pin.required=on;
@@ -1493,13 +1518,19 @@ return new Promise(resolve=>{
   const assetKey=new URL('./island.bin',location.href);
   assetKey.searchParams.set('version',sources[1]||String(want));
   const scenery=inviting?null:dragonScenery(assetKey);
-  let cache,best=0;
+  let cache,best=0,receiving=false,lastByte=0;
   function report(pos){
+    lastByte=performance.now();
     if(pos<=best)return;
-    best=pos;progress.value=Math.floor(100*best/want);
+    best=pos;
+    const percent=Math.floor(100*best/want);
+    if(progress.value!==percent){
+      progress.value=percent;
+      if(receiving)phase('Downloading game · '+percent+'%',percent);
+    }
   }
   async function read(url,signal,reset,retry){
-    const res=await fetch(url,{signal,cache:retry?'reload':'default',credentials:'omit',referrerPolicy:'no-referrer'});
+    const res=await fetch(url,{signal,priority:'high',cache:retry?'reload':'default',credentials:'omit',referrerPolicy:'no-referrer'});
     if(!res.ok)throw Error('Missing file');
     const b=new Uint8Array(want),reader=res.body.getReader();
     let pos=0;
@@ -1516,7 +1547,7 @@ return new Promise(resolve=>{
       const request=new AbortController(),abort=()=>request.abort();
       signal?.addEventListener('abort',abort,{once:true});
       let timeout;
-      const reset=()=>{clearTimeout(timeout);timeout=setTimeout(abort,10000);};
+      const reset=()=>{clearTimeout(timeout);timeout=setTimeout(abort,attempt?9000:5000);};
       try{
         reset();
         return await read(url,request.signal,reset,attempt>0);
@@ -1526,6 +1557,7 @@ return new Promise(resolve=>{
       await new Promise(ok=>setTimeout(ok,attempt?850:180));
     }
   }
+  const primary=new AbortController();
   async function preloadGame(){
     try{
       const saved=await Promise.race([(async()=>{
@@ -1535,7 +1567,7 @@ return new Promise(resolve=>{
       })(),new Promise(ok=>setTimeout(ok,500))]);
       if(saved?.length===want){report(want);return {bytes:saved,stored:true};}
     }catch{}
-    return {bytes:await fetchBundle(sources[0],AbortSignal.timeout?.(55000))};
+    return {bytes:await fetchBundle(sources[0],primary.signal)};
   }
   let preload=inviting?null:preloadGame().catch(()=>null);
   async function keepEncrypted(bytes){
@@ -1630,10 +1662,28 @@ return new Promise(resolve=>{
   }
   async function download(key){
     const controller=new AbortController();
+    const cancelPreload=()=>primary.abort();
+    controller.signal.addEventListener('abort',cancelPreload,{once:true});
+    // Try the existing mirrors promptly on a stalled connection. A steady
+    // stream gets to finish without duplicate downloads on mobile data.
+    async function fallback(index){
+      const delay=index===1?400:1200;
+      let wait=delay;
+      while(!controller.signal.aborted){
+        await new Promise(ok=>setTimeout(ok,wait));
+        if(controller.signal.aborted)break;
+        wait=lastByte?delay-(performance.now()-lastByte):0;
+        if(wait<=0){
+          phase('Retrying game download…',progress.value);
+          return;
+        }
+      }
+      throw Error('Stopped');
+    }
     async function open(url,index){
       const early=!index&&preload?await preload:null;
       if(!index)preload=null;
-      if(index)await new Promise(ok=>setTimeout(ok,index*1500));
+      if(index)await fallback(index);
       if(controller.signal.aborted)throw Error('Stopped');
       let bytes=early?.bytes||await fetchBundle(url,controller.signal);
       const decrypt=()=>crypto.subtle.decrypt({name:'AES-GCM',iv:bytes.subarray(0,12)},key,bytes.subarray(12));
@@ -1642,19 +1692,23 @@ return new Promise(resolve=>{
       catch(e){
         if(!early?.stored)throw e;
         await cache.delete(assetKey.href).catch(()=>{});
-        best=0;bytes=await fetchBundle(url,controller.signal);clear=await decrypt();
+        best=0;progress.value=0;phase('Restoring game files…',0);
+        bytes=await fetchBundle(url,controller.signal);clear=await decrypt();
       }
       if(!early?.stored||bytes!==early.bytes)keepEncrypted(bytes).catch(()=>{});
       return clear;
     }
+    receiving=true;
+    phase(best===want?'Opening game files…':'Downloading game · '+progress.value+'%',progress.value);
     $('acInfo').textContent='Loading Island…';
     go.textContent='Opening game files…';
     const timeout=setTimeout(()=>controller.abort(),55000);
     let clear;
     try{clear=await Promise.any(sources.map(open));}
     catch{throw Error('Could not load Island. Check your connection and retry.');}
-    finally{clearTimeout(timeout);controller.abort();}
+    finally{clearTimeout(timeout);controller.abort();receiving=false;}
     progress.value=100;
+    phase('Preparing Dragon World…');
     const files=await new Response(new Blob([clear]).stream().pipeThrough(new DecompressionStream('gzip'))).json();
     if(!files['game.js']||!files['dragon-hunts.js'])throw Error('Missing game files.');
     // Only inflate the base terrain if prepared scenery is unavailable.
@@ -1736,6 +1790,7 @@ return new Promise(resolve=>{
       const loading=async()=>{
         files??=await unpack(key,starterKey);
         if(!window.islandClientReady&&document.readyState==='loading'){
+          phase('Loading world updates…');
           await new Promise(ok=>document.addEventListener('DOMContentLoaded',ok,{once:true}));
         }
       };
@@ -1811,12 +1866,14 @@ return new Promise(resolve=>{
         }
         return;
       }
+      phase('Restoring your progress…');
       root.classList.add('quick');
       const opening=restore(resuming,entry);
       prepareGraphics();
       const files=await opening;
       if(!files)return;
       const data=window.islandAccount;
+      phase('Building nearby terrain…');
       window.removeEventListener('online',retryJoin);document.removeEventListener('visibilitychange',retryJoin);
       $('nameIn').value=data.name;$('nameIn').readOnly=true;
       $('acInfo').textContent='Loading the world for '+data.name+'…';
@@ -1918,8 +1975,8 @@ const COMMIT="",HASH={},BUILT=0,SIZE={};
 <script>
 (async()=>{
   const islandScript=document.currentScript;
-  window.dragon333Version="0.1.17";
-  window.islandClientReady=true; // shell 1246f3d27c5df31a
+  window.dragon333Version="0.1.18";
+  window.islandClientReady=true; // shell 26b1a8929dad5de6
   const files=await islandEntry;
   islandEntry=null;
   if(!window.islandAccount||!files)return;
@@ -1944,11 +2001,17 @@ const COMMIT="",HASH={},BUILT=0,SIZE={};
       .replace("a.download='blockcraft.png'", "a.download='island.png'");
     if(!files['game.js'].includes('ACCOUNT.canUpdate='))files['game.js']=files['game.js'].replace('ACCOUNT.capture=',()=>"ACCOUNT.canUpdate=()=>{\n      // Back to Game must be available, with no other menu above it.\n      if(!started||playing||dead||win||invOpen||mapOpen||cmdOpen||goalsOpen||overlay.style.display!=='flex')return false;\n      const button=$('playTxt'),r=button.getBoundingClientRect();\n      return button.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2))&&\n        !riding&&!mount&&!pass&&!hunts?.riding&&!hunts?.ride?.seat&&!hunts?.passage&&!modHook('seated')&&!modHook('aboard')&&\n        !P.fly&&!P.swim&&!P.glide&&!inWater&&P.onGround&&Math.abs(P.vy)<0.1&&lastDmgT>6;\n    };\n    ACCOUNT.pauseAfterUpdate=()=>{if(playing&&!dead&&!win&&!invOpen){playing=false;keys={};mineHeld=placeHeld=false;showOverlay();}};\n"+'ACCOUNT.capture=');
     (function installDragonRuntime(files,helpers,verify=false,scenery){
-  let game=files['game.js'];
+  // Resolve independent hooks against the same input. Rebuilding the whole
+  // game string for every hook was expensive on slower phones.
+  const game=files['game.js'],edits=[];
   const change=(before,after)=>{
-    const next=game.replace(before,()=>after);
-    if(verify&&next===game)throw Error('Missing Dragon 333 runtime hook: '+before);
-    game=next;
+    const match=typeof before==='string'?null:before.exec(game);
+    const start=typeof before==='string'?game.indexOf(before):match?.index??-1;
+    if(start<0){
+      if(verify)throw Error('Missing Dragon 333 runtime hook: '+before);
+      return;
+    }
+    edits.push({start,end:start+(match?match[0]:before).length,after});
   };
   // The packed island generator is also serialized into chunk workers. Install
   // the same reader there so collision, render and map queries share one world.
@@ -1967,6 +2030,34 @@ const COMMIT="",HASH={},BUILT=0,SIZE={};
   canvas.getContext('2d',{willReadFrequently:true}).putImageData(new ImageData(data.atlas,data.width,data.height),0,0);
   return canvas;
 })();`);
+    // Reuse the generated smaller textures and exact floating point colour
+    // averages. A missing, malformed or obsolete entry takes the original path.
+    change('tex.mipmaps=(()=>{',`tex.mipmaps=(()=>{
+  const tile=window.islandTile,packed=tile?.levels;
+  if(tile)delete tile.levels;
+  if(packed)try{
+    const images=[atlasCv],size=new Uint32Array(packed,0,2);
+    let w=atlasCv.width,h=atlasCv.height,at=8+TILEAVG.byteLength;
+    if(size[0]===w&&size[1]===h){
+      while(w>1||h>1){
+        w=Math.max(1,w>>1);h=Math.max(1,h>>1);
+        const pixels=new Uint8ClampedArray(packed,at,w*h*4);
+        images.push(new ImageData(pixels,w,h));at+=pixels.length;
+      }
+      if(at===packed.byteLength){
+        TILEAVG.set(new Float32Array(packed,8,TILEAVG.length));
+        performance.mark('island-textures-restored');
+        return images;
+      }
+    }
+  }catch{}`);
+    change('  return l;\n})();\nif(renderer.capabilities.isWebGL2)',`  if(tile?.keepLevels){
+    const snapshot=new Blob([new Uint32Array([atlasCv.width,atlasCv.height]),TILEAVG,...l.slice(1).map(img=>img.data)]);
+    if(snapshot.size<4000000)setTimeout(()=>tile.keepLevels(snapshot).catch(()=>{}),250);
+  }
+  return l;
+})();
+if(renderer.capabilities.isWebGL2)`);
     change('window.ISLEBIN=null;',`window.ISLEBIN=null;
     const save=window.saveIslandScenery;delete window.saveIslandScenery;
     if(save)setTimeout(()=>save(ISLE,atlasCv).catch(()=>{}),400);`);
@@ -1982,7 +2073,7 @@ const COMMIT="",HASH={},BUILT=0,SIZE={};
   }else if(verify&&scenery)throw Error('Missing island scenery hook');
   // Three prepares the visible programs on demand. Compiling every hidden
   // material here blocks the first frame, especially on a new device.
-  change('renderer.compile(scene,camera);','');
+  change(/  const q=\{p:\[0,-999,[^\n]+\n  scene\.add\(\.\.\.l\);renderer\.initTexture\(tex\);renderer\.compile\(scene,camera\);[^\n]+/,'  renderer.initTexture(tex);');
   change('try{SND.ready();}catch(e){}',`const prepSound=()=>{try{SND.ready();}catch{}};
   if(window.requestIdleCallback)requestIdleCallback(prepSound,{timeout:750});else setTimeout(prepSound,120);`);
   change('new THREE.WebGLRenderer({antialias:false,',
@@ -1996,6 +2087,10 @@ const COMMIT="",HASH={},BUILT=0,SIZE={};
     GO.x=P.x;GO.z=P.z;`);
   change('function initialBuild(){',helpers+'\nfunction initialBuild(){\n  nearUntil=POOL.length?performance.now()+1600:0;');
   change('processQueue();updateFar(dt);','processQueue();if(!waitForNear())updateFar(dt);');
+  // Keep worker capacity for the first nine chunks until they are visible.
+  // Leave flight, teleports and subsequent movement on the normal scheduler.
+  change('const gone=d>rdNow()+1||(c&&c.built)||BUSY.has(k);',
+    'if(islandPhone&&d>1&&nearUntil&&waitForNear())break;\n    const gone=d>rdNow()+1||(c&&c.built)||BUSY.has(k);');
   change(/warmUp\(\);\s*initialBuild\(\);loadVehicles\(\);/,
     'initialBuild();if(POOL.length)processQueue();warmUp();loadVehicles();');
   change('function setSaver(v){','function setSaver(v,automatic=false){');
@@ -2059,7 +2154,34 @@ const COMMIT="",HASH={},BUILT=0,SIZE={};
   change('if(document.pointerLockElement||isTouch)return;','if(mapOpen||document.pointerLockElement||isTouch)return;');
   change(/  q\.fillStyle='rgba\(8,10,16,\.72\)';q\.fillRect\(0,0,W,30\);[\s\S]*?(?=\n\}\nfunction mapText)/,'  islandNav.chart(q,sx,sy,W,H);');
   change('UI.tick(now);','UI.tick(now);islandNav.tick(now);');
-  files['game.js']=game;
+  // Prepare the local world read while graphics initialise. The ordinary
+  // network startup still verifies moderation and opens the connections.
+  const net=files['net.js'],api='const api={createNet,createDirect,EditStore,makeParser,packet};';
+  const disk="const disk=o.volatile||typeof indexedDB==='undefined'?null:await openDisk(o.root);";
+  const signer='const signer=await makeSigner(o.root),stores=[];';
+  if(net?.includes(api)&&net.includes(disk)&&net.includes(signer)){
+    files['net.js']=net.replace(api,`let pending;
+      function prepare(root){
+        const db=typeof indexedDB==='undefined'?null:openDisk(root);
+        const auth=makeSigner(root);
+        auth.catch(()=>{});
+        pending={root,db,auth};
+      }
+      const api={prepare,createNet,createDirect,EditStore,makeParser,packet};`)
+      .replace(disk,`const early=!o.volatile&&pending?.root===o.root?pending:null;
+        pending=null;
+        const disk=early?await early.db:o.volatile||typeof indexedDB==='undefined'?null:await openDisk(o.root);`)
+      .replace(signer,'const signer=await (early?.auth||makeSigner(o.root)),stores=[];');
+    change('const ACCOUNT=window.islandAccount;', 'const ACCOUNT=window.islandAccount;\nif(ACCOUNT&&!window.BATTLE)BlockNet.prepare(WORLD);');
+  }
+  const parts=[];
+  let cursor=0;
+  for(const {start,end,after} of edits.sort((a,b)=>a.start-b.start)){
+    if(start<cursor)throw Error('Overlapping Dragon World startup changes');
+    parts.push(game.slice(cursor,start),after);cursor=end;
+  }
+  parts.push(game.slice(cursor));
+  files['game.js']=parts.join('');
 })(files,"// The first mesh is just a drawing. Blocks and collision always come from\n// the live world. Any modification within the lighting radius rules it out.\nconst firstTile=window.islandTile;\ndelete window.islandTile;\nfunction pristineTile(x,z){\n  if(DIM!==0||aboveWorld())return false;\n  for(let a=x-2;a<=x+2;a++)for(let b=z-2;b<=z+2;b++){\n    const c=chunks.get(ckey(a,b));\n    if(c?.modified||c?.bv||NET.chunk(0,a,b)?.size)return false;\n  }\n  return true;\n}\nfunction keepFirstTile(c,S,W,L){\n  if(!firstTile?.save||!S?.p.length||!c.light||c.cx!==(Math.floor(P.x)>>4)||c.cz!==(Math.floor(P.z)>>4))return;\n  if(!pristineTile(c.cx,c.cz))return;\n  const save=firstTile.save;firstTile.save=null;\n  const parts=[],sizes=[],lists={};\n  for(const k of LISTS)if(L[k])lists[k]=L[k];\n  for(const mesh of [S,W])if(mesh?.p.length){\n    for(const k of ['p','c','u','l','i','y']){\n      const T=k==='i'||k==='y'?Uint32Array:Float32Array;\n      parts.push(new T(mesh[k]));sizes.push(mesh[k].length);\n    }\n  }\n  const header=JSON.stringify({x:c.cx,z:c.cz,off:[...OFF],sizes,lists,o:c.o});\n  const json=new TextEncoder().encode(header),prefix=new Uint8Array((json.length+7)&~3);\n  new DataView(prefix.buffer).setUint32(0,json.length,true);prefix.set(json,4);\n  const blob=new Blob([prefix,...parts,c.light]);\n  if(blob.size<4000000)save(blob).catch(()=>{});\n}\nfunction drawFirstTile(x,z){\n  const data=firstTile?.data;\n  if(!data)return false;\n  firstTile.data=null;\n  const size=new DataView(data).getUint32(0,true);\n  const meta=JSON.parse(new TextDecoder().decode(new Uint8Array(data,4,size)));\n  if(x!==meta.x||z!==meta.z||meta.off.join()!==[...OFF].join()||!pristineTile(x,z))return false;\n  const c=getChunk(x,z);\n  let at=(size+7)&~3,i=0;\n  function part(){\n    if(i===meta.sizes.length)return null;\n    const mesh={};\n    for(const k of ['p','c','u','l','i','y']){\n      const T=k==='i'||k==='y'?Uint32Array:Float32Array;\n      const v=new T(data,at,meta.sizes[i++]);at+=v.byteLength;\n      mesh[k]=k==='i'?v.slice():v;\n    }\n    return mesh;\n  }\n  const S=part(),W=part(),light=new Uint8Array(data,at);\n  if(c.o!==meta.o||light.length<c.b.length)return false;\n  // Match takeChunk: nearby lamps can extend light above the solid terrain.\n  if(light.length>c.b.length)growTo(c,((light.length+c.o)>>8)-1);\n  if(light.length!==c.b.length)return false;\n  firstTile.save=null;\n  c.light=light.slice();c.lightOk=true;\n  seedChunkFluids(c);\n  showChunk(c,S,W,meta.lists,true);\n  performance.mark('island-ground-restored');\n  return true;\n}\n\n// Kept inside the 333 game closure, where the same checks guard the older\n// encrypted base and newly packed releases.\nconst opVault=dragonOperator(ACCOUNT,OPPUB);\nlet dragonOpCheck;\nfunction noteDragonOp(){\n  // Capture the proof immediately, even if /deop follows before the request completes.\n  if(OP&&!ACCOUNT.role?.granted)dragonOpCheck=ACCOUNT.recordDragonOp?.(text=>signOrder(sha256(utf8(text)))).catch(()=>{});\n}\nasync function restoreDragonOp(){\n  if(ACCOUNT.role?.granted)return;\n  const n=opTry;\n  try{\n    const k=await opVault.read();\n    if(!k||k.length!==32||toHex((await secp()).getPublicKey(k,true))!==OPPUB)return;\n    if(n===opTry&&!window.BATTLE){OP=toHex(k);noteDragonOp();if(booted){syncDome();updateHearts();requestBadges();renderRoster();}}\n  }catch{} // a new device or a revoked grant starts without privileges\n}\n\nACCOUNT.renewOperator=noteDragonOp;\nACCOUNT.roleChanged=role=>{\n  opTry++;OP=null;opWait=0;\n  PAST=PAST.filter(q=>q!==OP_RECALL);\n  opVault.clear().catch(()=>{});\n  if(!booted)return;\n  clearLineup();cmdTabStem='';\n  if(!role.granted&&spec)setMode(false);else syncDome();\n  updateHearts();requestBadges();renderRoster();\n  toast(role.granted?'You were granted OP':'Your OP access ended');\n};\nasync function changeDragonOp(action,raw){\n  if(!isOp())return toast('Only operators can change OP.');\n  let name=raw.trim();\n  if(name.startsWith('\"')){\n    try{name=JSON.parse(name);}catch{return toast('Use a full name in quotes.');}\n  }\n  if(action!=='resign'&&!name)return toast('Enter the full player name.');\n  try{\n    if(action!=='resign')await dragonOpCheck;\n    if(!isOp())return;\n    const target=await ACCOUNT.changeRole(action,name);\n    if(action!=='resign')toast(action==='grant'?'Granted OP to '+target:'Removed OP from '+target);\n  }catch(e){toast(e.message);}\n}\n// Keep distant terrain off the workers until the first nine chunks arrive.\n// The deadline prevents a stalled chunk from starving the horizon.\nlet nearUntil=0;\nfunction waitForNear(){\n  if(!nearUntil)return false;\n  if(performance.now()<nearUntil&&!P.fly&&!P.glide){\n    const x=Math.floor(P.x)>>4,z=Math.floor(P.z)>>4;\n    for(let i=-1;i<=1;i++)for(let j=-1;j<=1;j++)\n      if(!chunks.get(ckey(x+i,z+j))?.built)return true;\n  }\n  nearUntil=0;farT=0;return false;\n}\n\n// Keep the user's battery and graphics choices. A temporary automatic\n// switch must never write a manual preference.\nlet powerLow=false,goodFrames=0,poorFrames=0,recoverFrames=0,tryAgain=0;\nfunction autoPower(on){\n  if(saver===on||!islandPhone||kept('saver')!==null||CHOSEN.q!==null)return;\n  setSaver(on,true);\n  tryAgain=performance.now()+30000;\n  goodFrames=poorFrames=recoverFrames=0;\n}\nfunction monitorPower(){\n  if(!islandPhone||!navigator.getBattery)return;\n  navigator.getBattery().then(b=>{\n    const update=()=>{\n      powerLow=!b.charging&&b.level<=(powerLow?0.30:0.20);\n      if(powerLow)autoPower(true);\n    };\n    update();\n    for(const event of ['levelchange','chargingchange'])b.addEventListener(event,update);\n  }).catch(()=>{});\n}\nfunction adaptFrames(work){\n  if(CHOSEN.q!==null||invOpen||cmdOpen||goalsOpen||mapOpen||!POOL.length)return;\n  const busy=queue.length||arrived.length||resPrev||resWait>0;\n  const smooth=!busy&&fps>=(saver?28:isTouch?53:54)&&work<(saver?12:8);\n  const ratio=renderer.getPixelRatio();\n  // Recover resolution after a short thermal or loading spike.\n  recoverFrames=smooth&&ratio<sharp()-.01?recoverFrames+1:0;\n  if(recoverFrames>=16){\n    renderer.setPixelRatio(Math.min(sharp(),ratio+.1));\n    resLow=recoverFrames=0;resWait=6;resOff=false;\n  }\n  if(!islandPhone||smallPhone||kept('saver')!==null)return;\n  goodFrames=saver&&smooth&&!powerLow&&performance.now()>tryAgain?goodFrames+1:0;\n  poorFrames=!saver&&(fps<30||work>16)?poorFrames+1:0;\n  if(goodFrames>=12)autoPower(false);\n  else if(poorFrames>=6||powerLow)autoPower(true);\n}\n\n// Dragon 333 chart and heading display. The private pin never occupies FLAG,\n// the older game's permanently broadcast flag slot.\nconst islandNav=(()=>{\n  const compass=document.createElement('canvas'),tools=document.createElement('div');\n  compass.id='islandCompass';compass.hidden=tools.hidden=true;\n  compass.setAttribute('aria-hidden','true');\n  tools.id='islandMapBar';\n  tools.innerHTML='<button data-center aria-label=\"Center on me\"><svg width=\"18\" height=\"18\" viewBox=\"0 0 18 18\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\"><circle cx=\"9\" cy=\"9\" r=\"6\"/><path d=\"M9 0v5m0 8v5M0 9h5m8 0h5\"/><circle cx=\"9\" cy=\"9\" r=\"1\"/></svg></button><div data-info></div><button data-share hidden></button>';\n  const center=tools.querySelector('[data-center]'),share=tools.querySelector('[data-share]'),info=tools.querySelector('[data-info]');\n  $('ui').append(compass,tools);\n  const icons={\n    pin:['...aaaaa...','..aaaaaaa..','.aaa...aaa.','.aaa...aaa.','.aaa...aaa.','..aaaaaaa..','...aaaaa...','....aaa....','.....a.....'],\n    home:['.....a.....','....aaa....','...aaaaa...','..aaaaaaa..','.aaaaaaaaa.','..aaaaaaa..','..aa...aa..','..aa...aa..','..aa...aa..'],\n    dragon:['.a.......a.','.aa.....aa.','..aaaaaaa..','aaaaaaaaaaa','.a..aaa..a.','..aaaaaaa..','...aaaaa...','...a.a.a...','....aaa....'],\n    death:['..a.....a..','.aaa...aaa.','..aaa.aaa..','...aaaaa...','....aaa....','...aaaaa...','..aaa.aaa..','.aaa...aaa.','..a.....a..']\n  };\n  icons.guest=icons.guest2=['.aaaaaaaa..','.aaaaaaaaa.','.aaaaaaaaa.','.aaaaaaaa..','.aa........','.aa........','.aa........','.aa........','.aa........'];\n  icons.player=icons.player2=['....aaa....','...aaaaa...','...aaaaa...','....aaa....','...........','...aaaaa...','.aaaaaaaaa.','.aaaaaaaaa.','.aaaaaaaaa.'];\n  const colors={player:'#9dffb1',player2:'#ffb38c',guest:'#99e3ff',guest2:'#ffc2ee',pin:'#ffce55',home:'#fff0ce',dragon:'#67f3e5',death:'#ff7978'};\n  const stamps={};\n  for(const [name,rows] of Object.entries(icons)){\n    const c=stamps[name]=document.createElement('canvas');\n    c.width=13;c.height=11;const ctx=c.getContext('2d');\n    for(const edge of [1,0]){\n      ctx.fillStyle=edge?'#101522':colors[name];\n      rows.forEach((r,y)=>[...r].forEach((v,x)=>{if(v==='a')ctx.fillRect(x+1-edge,y+1-edge,1+2*edge,1+2*edge);}));\n    }\n  }\n  const nav={pin:null,until:0};\n  const distance=p=>Math.round(Math.hypot(p.x-P.x,p.z-P.z));\n  const active=()=>!!nav.pin&&nav.until>Date.now();\n  const hint=()=>isTouch?'Tap to pin  ·  Drag to pan  ·  Pinch to zoom':'Click to pin  ·  Drag to pan  ·  Scroll to zoom';\n  function display(){\n    const p=nav.pin,on=active(),remaining=on?Math.ceil((nav.until-Date.now())/1000):0;\n    const status=on?'Shared '+Math.floor(remaining/60)+':'+String(remaining%60).padStart(2,'0'):'Private';\n    const text=p?'Pin  '+distance(p)+' m  ·  '+status:hint();\n    if(info.textContent!==text)info.textContent=text;\n    const label=on?'Stop sharing':'Share 5 min';\n    if(share.textContent!==label)share.textContent=label;\n    share.hidden=!p;share.dataset.sharing=String(on);\n    share.title=on?'Hide this pin from other players':'Show this pin to everyone in Dragon 333 for five minutes';\n  }\n  let expiry;\n  function broadcast(){\n    clearTimeout(expiry);\n    if(active())expiry=setTimeout(broadcast,Math.max(1,nav.until-Date.now()));\n    else nav.until=0;\n    display();netSendPos(true);\n  }\n  nav.outgoing=()=>active()?[nav.pin.x,nav.pin.z,nav.until]:null;\n  nav.load=p=>{\n    nav.pin=p&&fin(p.x,p.z)&&Math.abs(p.x)<1e7&&Math.abs(p.z)<1e7?{x:p.x,z:p.z}:null;\n    nav.until=0;\n  };\n  nav.mark=(x,z)=>{\n    if(!mapOpen||!fin(x,z)||Math.abs(x)>=1e7||Math.abs(z)>=1e7)return;\n    const p=nav.pin,dx=p?(p.x-x)*mapZoom:0,dy=p?(p.z-z)*mapZoom:0;\n    const hit=p&&Math.hypot(dx,dy-Math.min(14,Math.max(0,dy)))<=(isTouch?17:11);\n    nav.pin=hit?null:{x:Math.round(x),z:Math.round(z)};\n    nav.until=0;broadcast();savePlayer();\n    SND.tone({f:nav.pin?760:380,dur:.08,vol:.16,type:'triangle'});\n  };\n  center.onclick=()=>{mapPan=false;mapX=P.x;mapZ=P.z;};\n  share.onclick=()=>{\n    if(!mapOpen||!nav.pin)return;\n    nav.until=active()?0:Date.now()+300000;\n    broadcast();\n  };\n  for(const button of [share,center]){\n    // A pinch may suppress the browser's next synthetic click.\n    button.addEventListener('touchend',e=>{\n      e.preventDefault();\n      const t=e.changedTouches[0];\n      if(!e.touches.length&&document.elementFromPoint(t.clientX,t.clientY)===button)button.click();\n    },{passive:false});\n    button.onkeydown=e=>{if(e.code==='Enter'||e.code==='Space')e.stopPropagation();};\n    button.addEventListener('click',()=>button.blur());\n  }\n\n  // Real pointer coordinates in both normal and rotated phone frames.\n  const contacts=new Map();\n  let pinTarget=null;\n  let relock=false;\n  nav.open=()=>{\n    mapX=P.x;mapZ=P.z;tools.hidden=false;compass.hidden=true;display();\n    if(!isTouch){\n      relock=!!document.pointerLockElement||locked;\n      if(document.pointerLockElement)document.exitPointerLock();\n    }\n  };\n  nav.close=()=>{\n    contacts.clear();tools.hidden=true;\n    if(relock&&playing&&!dead&&!invOpen&&!win)grabMouse(0);\n    relock=false;\n  };\n  const relative=e=>({x:e.clientX-mapEl.clientWidth/2,y:e.clientY-mapEl.clientHeight/2});\n  const zoomAt=(factor,x,y)=>{\n    const before=mapZoom;\n    mapZoom=clampMapZoom(mapZoom*factor);\n    mapX+=x*(1/before-1/mapZoom);mapZ+=y*(1/before-1/mapZoom);mapPan=true;\n  };\n  mapEl.addEventListener('wheel',e=>{\n    e.preventDefault();e.stopPropagation();\n    const p=relative(e);zoomAt(Math.exp(-Math.sign(e.deltaY)*.2),p.x,p.y);\n  },{passive:false});\n  mapEl.oncontextmenu=e=>e.preventDefault();\n  mapEl.onpointerdown=e=>{\n    if(!mapOpen||e.button!==0||e.clientY<31)return;\n    e.preventDefault();mapEl.setPointerCapture(e.pointerId);\n    const p=relative(e);\n    contacts.set(e.pointerId,{...p,start:p,drag:false});\n    if(contacts.size>1)for(const t of contacts.values())t.drag=true;\n  };\n  mapEl.onpointermove=e=>{\n    const t=contacts.get(e.pointerId);if(!t||!mapOpen)return;\n    const p=relative(e);\n    if(!t.drag&&Math.hypot(p.x-t.start.x,p.y-t.start.y)<(e.pointerType==='touch'?9:5))return;\n    t.drag=mapPan=true;\n    const other=[...contacts.values()].find(v=>v!==t);\n    if(other){\n      const a=Math.hypot(t.x-other.x,t.y-other.y),b=Math.hypot(p.x-other.x,p.y-other.y);\n      if(a>5&&b>5)zoomAt(b/a,(t.x+other.x)/2,(t.y+other.y)/2);\n    }\n    mapX+=(t.x-p.x)/(other?2:1)/mapZoom;mapZ+=(t.y-p.y)/(other?2:1)/mapZoom;\n    Object.assign(t,p);\n  };\n  mapEl.onpointerup=e=>{\n    const t=contacts.get(e.pointerId);contacts.delete(e.pointerId);\n    if(!t||t.drag||!mapOpen)return;\n    if(pinTarget&&pinTarget.pin===nav.pin&&Math.hypot(t.x-pinTarget.x,t.y-pinTarget.y)<(isTouch?19:13)){\n      nav.mark(nav.pin.x,nav.pin.z);\n    }else nav.mark(mapX+t.x/mapZoom,mapZ+t.y/mapZoom);\n  };\n  mapEl.onlostpointercapture=mapEl.onpointercancel=e=>contacts.delete(e.pointerId);\n  // Draw last so the true tip stays visible even over a landmark.\n  nav.chart=(q,sx,sy,W,H)=>{\n    display();\n    q.save();q.imageSmoothingEnabled=false;\n    const p=nav.pin;pinTarget=null;\n    if(p){\n      const dx=sx(p.x)-W/2,dy=sy(p.z)-H/2;\n      const scale=Math.max(1,Math.abs(dx)/Math.max(1,W/2-18),Math.abs(dy)/Math.max(1,H/2-67));\n      const x=Math.round(W/2+dx/scale),y=Math.round(H/2+dy/scale);\n      if(scale>1){\n        q.save();q.translate(x,y-9);q.rotate(Math.atan2(dy,dx));\n        q.beginPath();q.moveTo(14,0);q.lineTo(5,-6);q.lineTo(5,6);q.closePath();\n        q.strokeStyle='#101522';q.lineWidth=3;q.stroke();q.fillStyle=colors.pin;q.fill();q.restore();\n      }\n      q.drawImage(stamps.pin,x-13,y-20,26,22);\n      pinTarget={pin:p,x:x-W/2,y:y-H/2-9};\n    }\n    q.fillStyle='#091522dc';q.fillRect(0,0,W,31);\n    q.fillStyle='#ffc969';q.font='13px Blocky,monospace';q.textBaseline='middle';q.textAlign='left';\n    q.fillText(mapChart?.title||'WORLD MAP',14,16);\n    q.fillStyle='#dceaf1';q.font='bold 13px monospace';\n    q.fillText('X '+Math.round(mapX)+'   Z '+Math.round(mapZ),mapChart?148:117,16);\n    if(p&&W>670){\n      q.fillStyle=colors.pin;q.textAlign='center';\n      q.fillText('Pin  X '+p.x+'  Z '+p.z+'   ·   '+(isTouch?'Tap':'Click')+' pin to clear',W/2+45,16);\n    }\n    const end=W-(isTouch?75:16);\n    if(end>380){\n      q.textAlign='right';q.fillStyle='#ffe3a4';q.fillText('N ↑',end,16);\n      if(!isTouch&&end>535){q.fillStyle='#adc1d0';q.fillText('M  Close',end-55,16);}\n    }\n    q.restore();\n  };\n\n  // World north is -Z. Positive game yaw turns left. Project all bearings so\n  // destinations behind the player remain visible near the outer edges.\n  const bearing=(dx,dz)=>Math.atan2(dx,-dz);\n  const wrap=a=>Math.atan2(Math.sin(a),Math.cos(a));\n  nav.angle=p=>wrap(bearing(p.x-P.x,p.z-P.z)+yaw);\n  let refreshed=-1e4,home=null,dragon=null,lastFrame=-1e4,lastYaw=NaN,lastPin=null;\n  const ctx=compass.getContext('2d');\n  function draw(now){\n    if(now-refreshed>=300){\n      refreshed=now;home=readHome();\n      const pet=hunts?.mapMarkers?.().find(m=>m.kind==='dragon'&&!['Riding','On shoulder','In arms'].includes(m.status));\n      dragon=pet?{x:pet.p[0],z:pet.p[2]}:null;\n    }\n    const w=Math.min(isTouch?244:302,Math.floor(innerWidth*.55)),h=25;\n    const ratio=Math.min(2,window.devicePixelRatio||1);\n    if(compass.width!==Math.round(w*ratio)||compass.height!==Math.round(h*ratio)){\n      compass.width=Math.round(w*ratio);compass.height=Math.round(h*ratio);\n      compass.style.width=w+'px';compass.style.height=h+'px';\n    }\n    ctx.setTransform(ratio,0,0,ratio,0,0);ctx.clearRect(0,0,w,h);ctx.imageSmoothingEnabled=false;\n    const mid=w/2,span=mid-12,project=a=>Math.round(mid+wrap(a)*span/Math.PI);\n    const placed=[];\n    function place(kind,p,label){\n      if(!p||(label===undefined&&distance(p)<3))return;\n      const x=!distance(p)?mid:project(nav.angle(p));\n      // Keep the personal pin anchored when several points line up.\n      let at=x;\n      for(let i=1;placed.some(q=>Math.abs(q.at-at)<16)&&i<=16;i++){\n        const candidate=x+(i%2?1:-1)*Math.ceil(i/2)*16;\n        if(candidate>=8&&candidate<=w-8)at=candidate;\n      }\n      placed.push({kind,at,label});\n    }\n    if(nav.pin)place('pin',nav.pin,distance(nav.pin)+'m');\n    // Use the same interpolated positions as the visible avatars. Flags keep\n    // their own coordinates, lifetime and colour even while their owner moves.\n    const guests=[],time=Date.now();\n    let players=0,flags=0;\n    for(const r of REM.values()){\n      if(r.id===MYID||r.bye)continue;\n      if(r.dim===DIM&&r.active&&!r.dead&&!r.spectator){\n        const meters=Math.round(Math.hypot(r.x-P.x,r.y-P.y,r.z-P.z));\n        guests.push({kind:players++%2?'player2':'player',p:r,label:r.name+' '+meters+'m'});\n      }\n      if(r.flag?.until>time){\n        guests.push({kind:flags++%2?'guest2':'guest',p:r.flag,label:r.name+' '+distance(r.flag)+'m'});\n      }\n    }\n    // Rotate names within a single row. Keep bearings steady for up to four\n    // markers, even while another pair of labels is visible.\n    const count=Math.min(guests.length,w<215?1:2);\n    const first=guests.length>count?Math.floor(now/4000)*count%guests.length:0;\n    for(let i=0;i<guests.length;i++){\n      const named=(i-first+guests.length)%guests.length<count;\n      if(!named&&guests.length>4)continue;\n      const {kind,p,label}=guests[i];\n      place(kind,p,named?label:'');\n    }\n    place('home',home);\n    place('dragon',dragon);\n    if(lastDeath&&!lastDeath.d)place('death',lastDeath);\n    ctx.textAlign='center';ctx.textBaseline='middle';\n    ctx.font='bold 10px monospace';ctx.lineJoin='round';ctx.lineWidth=2.7;\n    for(let i=0;i<8;i++){\n      const x=project(yaw+i*Math.PI/4);\n      if(placed.some(p=>Math.abs(x-p.at)<13))continue;\n      const text=i%2?'·':'NESW'[i/2];\n      ctx.strokeStyle='#1016228c';ctx.strokeText(text,x,9);\n      ctx.fillStyle=i%2?'#ffffff77':'#ffffffbd';ctx.fillText(text,x,9);\n    }\n    ctx.fillStyle='#101522aa';ctx.fillRect(mid-4,0,8,2);ctx.fillRect(mid-2,2,4,2);\n    ctx.fillStyle='#fff9db';ctx.fillRect(mid-3,0,6,1);ctx.fillRect(mid-1,1,2,2);\n    for(const {kind,at} of placed)ctx.drawImage(stamps[kind],at-6,4,13,11);\n    const row=placed.filter(p=>p.label).sort((a,b)=>a.at-b.at);\n    if(!row.length)return;\n    // Pack in both directions, then split the displacement for stacked pins.\n    if(count)ctx.font='600 10px system-ui,sans-serif';\n    const gap=7;\n    let total=0;\n    for(const p of row){p.width=Math.ceil(ctx.measureText(p.label).width);total+=p.width;}\n    const scale=Math.min(1,(w-6-gap*(row.length-1))/total);\n    let left=3,remaining=total*scale+gap*(row.length-1);\n    for(const p of row){\n      p.width*=scale;\n      p.limit=w-3-remaining;\n      remaining-=p.width+gap;\n      p.left=Math.max(left,p.at-p.width/2);\n      left=p.left+p.width+gap;\n    }\n    let right=w-3;\n    for(let i=row.length-1;i>=0;i--){\n      const p=row[i];\n      const start=Math.min(p.at-p.width/2,right-p.width);\n      right=start-gap;\n      p.left=Math.min(p.limit,(p.left+start)/2);\n    }\n    left=3;\n    for(const p of row){\n      const x=Math.max(left,p.left)+p.width/2;\n      left=x+p.width/2+gap;\n      ctx.strokeStyle='#101522ee';ctx.strokeText(p.label,x,20,p.width);\n      ctx.fillStyle=colors[p.kind];ctx.fillText(p.label,x,20,p.width);\n    }\n  }\n  nav.tick=now=>{\n    const hide=!playing||!started||dead||win||invOpen||mapOpen||cmdOpen||goalsOpen||DIM!==0||\n      document.hidden||voyage?.open||hunts?.readingQuest||$('bossbar').style.display==='block';\n    if(hide){compass.hidden=true;return;}\n    if(!compass.hidden&&now-lastFrame<(yaw===lastYaw?125:32)&&lastPin===nav.pin)return;\n    lastFrame=now;lastYaw=yaw;lastPin=nav.pin;compass.hidden=false;draw(now);\n  };\n  return nav;\n})();\n",false,"  // A packed, read-only starting point shared by the page and its chunk workers.\n  // Do not include edits, inventories, actors or any other mutable player state.\n  const signs=[];\n  const originalSign=B.landSign;\n  B.landSign=(...args)=>{signs.push(args);originalSign(...args);};\n  I.packScenery=()=>{\n    const rows=(table,Type)=>{\n      const data=new Type(table.size*2);let p=0;\n      for(const [k,v] of table){data[p++]=k;data[p++]=v;}\n      return data;\n    };\n    const roads=new Int32Array(WAY.size*3);\n    let j=0;\n    for(const [k,[kind,h]] of WAY){roads[j++]=k;roads[j++]=kind;roads[j++]=h;}\n    const chunks=[],blocks=[];\n    for(const [k,p] of PLAN){\n      const b=p.b.get(k),c=p.crown||[];\n      chunks.push(k);blocks.push(new Int32Array(b),new Int32Array(c));\n    }\n    const parts=[HT,WL,BI,BK,LOWH,rows(reach,Int32Array),rows(grade,Float64Array),new Int32Array([...sill]),roads,...blocks];\n    const info=new TextEncoder().encode(JSON.stringify({J,hunts:I.hunts,signs,chunks,lengths:parts.map(a=>a.length)}));\n    const align=n=>(n+7)&~7;\n    const bytes=new Uint8Array(align(4+info.length)+parts.reduce((n,a)=>n+align(a.byteLength),0));\n    new DataView(bytes.buffer).setUint32(0,info.length,true);bytes.set(info,4);\n    let at=align(4+info.length);\n    for(const a of parts){bytes.set(new Uint8Array(a.buffer,a.byteOffset,a.byteLength),at);at+=align(a.byteLength);}\n    return bytes;\n  };\n  I.restoreScenery=(bytes,sky)=>{\n    const n=new DataView(bytes.buffer,bytes.byteOffset).getUint32(0,true);\n    const meta=JSON.parse(new TextDecoder().decode(bytes.subarray(4,n+4)));\n    let i=0,offset=bytes.byteOffset+((n+11)&~7);\n    const read=T=>{\n      const a=new T(bytes.buffer,offset,meta.lengths[i++]);\n      offset+=(a.byteLength+7)&~7;\n      return a;\n    };\n    const fill=(map,data)=>{\n      map.clear();\n      for(let k=0;k<data.length;k+=2)map.set(data[k],data[k+1]);\n    };\n    J=meta.J;W=J.W;H=J.H;X0=J.x0;Z0=J.z0;LW=Math.ceil(W/16)+1;dragonCoast=sky;\n    HT=read(Int16Array);WL=read(Int16Array);BI=read(Uint8Array);BK=read(Uint8Array);LOWH=read(Float32Array);\n    fill(reach,read(Int32Array));fill(grade,read(Float64Array));\n    sill.clear();for(const k of read(Int32Array))sill.add(k);\n    COL.clear();currents.clear();WAY.clear();PLAN.clear();\n    const roads=read(Int32Array);\n    for(let j=0;j<roads.length;j+=3)WAY.set(roads[j]>>>0,[roads[j+1],roads[j+2]]);\n    for(const k of meta.chunks){\n      const b=read(Int32Array),c=read(Int32Array);\n      PLAN.set(k,{b:new Map([[k,b]]),crown:c.length?c:null});\n    }\n    Object.assign(I.hunts,meta.hunts);I.restoredScenery=true;\n    for(const args of meta.signs)B.landSign(...args);\n  };\n");
     await files.applyScenery?.();
     if(files.terrain?.terrain===files['island.txt'])window.ISLEBIN??=await files.terrain.ready;
