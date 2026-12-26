@@ -198,11 +198,39 @@ canvas{display:block}
 #fx{position:absolute;right:1px;top:1px;display:flex;flex-direction:row-reverse;gap:1px}.touchy #fx{right:calc(1px + var(--sr)/var(--g));top:calc(50px/var(--g))}
 #fx div{width:24px;height:24px;box-sizing:border-box;padding:3px;border:1px solid #000;background:rgba(40,40,44,.8);box-shadow:inset 0 0 0 1px #8b8b8b}#fx .bad{box-shadow:inset 0 0 0 1px #b04a4a}#fx canvas{width:16px;height:16px;image-rendering:auto}#fx span{display:none}#fx .low{animation:pulse 1s infinite}
 .win #fx{flex-direction:column;align-items:flex-end}.win #fx div{display:flex;width:auto;gap:5px;padding-right:5px}.win #fx span{display:block;color:#a0a0a0;line-height:9px;white-space:nowrap}#fx b{display:block;color:#fff;font-weight:inherit}
-#toasts{position:absolute;right:0;top:0;width:160px;display:flex;flex-direction:column;align-items:flex-end}.touchy #toasts{top:calc((52px + var(--st))/var(--g));right:calc(var(--sr)/var(--g))}
+#toasts{position:absolute;right:0;top:0;width:160px;display:flex;flex-direction:column;align-items:flex-end}
 /* Keep notices readable without scaling them up as far as the hotbar. */
 body:not(.touchy) #toasts{transform-origin:top right;transform:scale(min(1,2 / var(--g)));gap:1px}
 body:not(.touchy) .toast:not(.big){min-height:16px;padding:3px 6px 2px}
 .toast{display:flex;align-items:center;gap:6px;box-sizing:border-box;max-width:160px;min-height:20px;padding:5px 8px 4px 7px;border:1px solid #000;background:#212121;box-shadow:inset 0 0 0 1px #555,inset 1px 1px 0 1px #3a3a3a;animation:come .4s}.toast.big{width:160px;min-height:32px}.toast canvas{width:16px;height:16px;flex:none;image-rendering:auto}.toast span{overflow-wrap:anywhere}.toast b{display:block;color:#ffff55;font-weight:inherit;margin-bottom:2px}.toast.gone{transform:translateX(105%);transition:transform .4s}@keyframes come{0%{transform:translateX(105%)}}
+/* Keep phone labels independent of the hotbar scale. Leave space for the compass. */
+body.touchy #hudg{--label-scale:min(1.5,var(--g))}
+body.touchy #hud,body.touchy #hudg #toasts{
+  left:calc((6px + var(--sl))/var(--g));top:calc((6px + var(--st))/var(--g));
+  transform:scale(calc(var(--label-scale) / var(--g)));transform-origin:top left
+}
+body.touchy #hudg #toasts{
+  top:calc((54px + var(--st))/var(--g));right:auto;align-items:flex-start;gap:2px;
+  width:min(160px,(50vw - 132px - var(--sl))/var(--label-scale));overflow:hidden
+}
+.touchy .toast{max-width:100%;min-height:15px;padding:2px 5px;gap:4px;background:#151515cf;animation-name:phoneNotice}
+.touchy .toast.big{min-height:24px}
+.touchy .toast.gone{transform:translateX(-105%)}
+@keyframes phoneNotice{from{transform:translateX(-105%)}}
+body.touchy #dragonJournal .note{
+  right:calc(6px + var(--sr));max-width:min(198px,34vw);padding:4px 6px;
+  text-shadow:1px 1px #080808;box-shadow:inset 0 0 0 1px #555;background:#151515cf
+}
+.touchy #dragonJournal .note b{font-size:12px;line-height:1.25}
+.touchy #dragonJournal .note :is(small,span){font-size:11px;line-height:1.2}
+@media(min-width:720px){
+  body.touchy #dragonJournal .trail[hidden]+.note{top:calc(6px + var(--st))}
+}
+@media(max-width:719px){
+  body.touchy #hudg #toasts{width:min(160px,(60vw - 12px - var(--sl) - var(--sr))/var(--label-scale))}
+  body.touchy:has(#islandCompass:not([hidden])) #hudg #toasts{top:calc((78px + var(--st))/var(--g))}
+  body.touchy #dragonJournal .note{top:calc(80px + var(--st));max-width:37vw}
+}
 #bossbar{position:absolute;top:12px;left:calc(50% - 91px);width:182px;height:5px;background:#3a1040;border:1px solid #000;box-sizing:border-box;display:none}#bossfill{height:100%;background:linear-gradient(#ff7ae8 34%,#c02aa8 0);width:100%}#bossbar.raid{background:#3a1010}.raid #bossfill{background:linear-gradient(#ff7a6a 34%,#c02a20 0)}
 #bossbar span{position:absolute;top:-10px;left:-60px;right:-60px;text-align:center;text-shadow:1px 1px 0 #3f3f3f;white-space:nowrap}.touchy #bossbar{top:calc((60px + var(--st))/var(--g))}
 #chat{position:absolute;left:0;bottom:calc(var(--b) + 40px);width:min(324px,100%);max-height:180px;overflow:hidden;overflow-wrap:anywhere;text-shadow:1px 1px 0 #3f3f3f}
