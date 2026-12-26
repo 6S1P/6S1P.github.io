@@ -642,6 +642,85 @@ async function watchIslandUpdates(script,account){
   document.addEventListener('visibilitychange',()=>{if(since)tell('');since=0;check();});
   new MutationObserver(()=>{if(pause.style.display==='flex')check();}).observe(pause,{attributes:true,attributeFilter:['style']});
 }
+
+// Live data only. No remote scripts, expressions, or changes to authority.
+function watchDragonTuning(account){
+  const key='island.333.tuning.v1';
+  account.live={revision:0,sprint:7.48,flight:12.6,moonlight:0.56,rain:0.49};
+  function apply(data){
+    if(data?.schema!==1||!Number.isSafeInteger(data.revision)||data.revision<=account.live.revision)return;
+    const {schema,revision,sprint,flight,moonlight,rain}=data;
+    const valid=(x,min,max)=>Number.isFinite(x)&&x>=min&&x<=max;
+    if(!valid(sprint,5,10)||!valid(flight,8,18)||!valid(moonlight,.35,.8)||!valid(rain,.1,.8))return;
+    account.live=Object.freeze({schema,revision,sprint,flight,moonlight,rain});
+    try{localStorage.setItem(key,JSON.stringify(account.live));}catch{}
+  }
+  try{apply(JSON.parse(localStorage.getItem(key)));}catch{}
+  let last=0,reading=false;
+  async function check(){
+    if(reading||document.hidden||!navigator.onLine||Date.now()-last<10000)return;
+    reading=true;last=Date.now();
+    const c=new AbortController(),timeout=setTimeout(()=>c.abort(),10000);
+    try{
+      const r=await fetch('./island-live.json',{signal:c.signal,cache:'no-cache',credentials:'omit',redirect:'error'});
+      if(r.ok)apply(await r.json());
+    }catch{}finally{clearTimeout(timeout);reading=false;}
+  }
+  setInterval(check,60000);
+  window.addEventListener('online',check);
+  document.addEventListener('visibilitychange',check);
+  check();
+}
+
+// Signed-in 333 only. Keep the signing secret off the account server. The
+// revocation marker in the player's profile is never sufficient to grant OP.
+function dragonOperator(account,pub){
+  const id=account.room+'/'+account.id+'/'+pub;
+  function record(action){
+    return new Promise((resolve,reject)=>{
+      const request=indexedDB.open('island-333-operator',1);
+      request.onupgradeneeded=()=>request.result.createObjectStore('devices');
+      request.onerror=()=>reject(request.error);
+      request.onblocked=()=>reject(Error('Device storage busy'));
+      request.onsuccess=()=>{
+        const db=request.result;
+        db.onversionchange=()=>db.close();
+        try{
+          const tx=db.transaction('devices','readwrite'),q=action(tx.objectStore('devices'),id);
+          tx.oncomplete=()=>resolve(q.result);
+          tx.onabort=()=>reject(tx.error);
+        }catch(e){reject(e);}
+        finally{db.close();}
+      };
+    });
+  }
+  const aad=()=>new TextEncoder().encode(id+'/'+(account.opEpoch||'initial'));
+  const revoked='island.333.deop.'+id;
+  let generation=0;
+  return {
+    async read(){
+      const row=await record((s,k)=>s.get(k));
+      if(!row||localStorage.getItem(revoked))return;
+      return new Uint8Array(await crypto.subtle.decrypt({name:'AES-GCM',iv:row.iv,additionalData:aad()},row.key,row.box));
+    },
+    async keep(bytes){
+      const n=++generation;
+      const key=await crypto.subtle.generateKey({name:'AES-GCM',length:256},false,['encrypt','decrypt']);
+      const iv=crypto.getRandomValues(new Uint8Array(12));
+      const box=await crypto.subtle.encrypt({name:'AES-GCM',iv,additionalData:aad()},key,bytes);
+      if(n!==generation)return;
+      await record((s,k)=>s.put({iv,key,box},k));
+      if(n===generation)localStorage.removeItem(revoked);
+    },
+    async clear(){
+      generation++;
+      try{localStorage.setItem(revoked,'1');}catch{}
+      account.opEpoch=crypto.randomUUID();
+      account.capture?.();account.checkpoint();
+      await record((s,k)=>s.delete(k));
+    }
+  };
+}
 /* end Island launch */</script>
 </head>
 <body class="first">
@@ -936,7 +1015,8 @@ async function api(op,data={},keepalive=false,retry=1,targetRoom=room){
   }finally{clearTimeout(timeout);}
 }
 function session(account){
-  const {lease,ticket,name,id,values,fields}=account;
+  let {lease,ticket}=account;
+  const {name,id,values,fields}=account;
   const backup='blockcraft.pending.'+room+'.'+id;
   let seq=0,rev=0,ack=0,ended=false,flushing=false,timer,ws,retry,backoff=2000,last=Date.now(),uploaded=0,sending=false;
   const banner=document.createElement('div');
@@ -947,12 +1027,12 @@ function session(account){
     setItem(k,v){
       if(k==='blockcraft.name')return;
       if(!fields.includes(k))return localStorage.setItem(k,v);
-      if(values[k]!==String(v)){values[k]=String(v);rev++;}
+      if(values[k]!==String(v)){values[k]=String(v);rev++;if(k===fields[0]&&dragon)queueMicrotask(stash);}
     },
     removeItem(k){if(fields.includes(k)){if(k in values){delete values[k];rev++;}}else localStorage.removeItem(k);}
   };
   const close=()=>{
-    ended=true;clearInterval(timer);clearTimeout(retry);ws?.close();
+    ended=true;clearTimeout(joinTimer);clearInterval(timer);clearTimeout(retry);ws?.close();
     try{sessionStorage.removeItem('blockcraft.dragon.op.'+id);}catch{}
   };
   const finish=msg=>{
@@ -964,7 +1044,7 @@ function session(account){
   const current={id,name,room,store,
     checkpoint(){if(!flushing&&!ended)void sync();},
     async logout(){
-      if(ended||flushing)return;
+      if(ended||flushing||resuming)return;
       flushing=true;
       try{current.capture?.();if(await sync('leave',false,false,true))finish();}
       catch{notify('Sign out failed. Try again.');}
@@ -985,30 +1065,65 @@ function session(account){
       }finally{flushing=false;}
     }
   };
-  // A suspended phone may outlive its 90-second play lease. Re-enter with the
-  // normal account checks and never send a takeover ticket automatically.
+  // During a long sleep 333 can keep the same world, renderer and player.
+  // A new lease is usable only if the server confirms this exact snapshot.
+  let resuming=false,joining=false,joinTimer,joinWait=1500;
+  const dragon=room==='island-dragontest333'&&!window.BATTLE;
+  if(dragon)try{current.opEpoch=JSON.parse(values[fields[0]]).opEpoch;}catch{}
+  function stash(){
+    if(!dragon||ended||rev===ack||!values[fields[0]]||!ticket||local(sessionKey)!==token)return;
+    remember(backup,JSON.stringify({ticket,seq:seq+1,values}));
+  }
   function resumeExpired(){
     if(ended||flushing||resuming)return;
     resuming=true;
-    const resume=()=>{
-      if(ended||document.hidden||!navigator.onLine)return;
-      if(local(sessionKey)!==token){finish('Your play session ended.');return;}
-      current.capture?.();
-      if(rev!==ack&&values[fields[0]]&&!window.BATTLE)remember(backup,JSON.stringify({ticket,seq:++seq,values}));
-      finish();
-    };
-    document.addEventListener('visibilitychange',resume);
-    window.addEventListener('online',resume);
-    resume();
+    clearTimeout(retry);
+    if(ws){ws.onclose=ws.onmessage=null;ws.close();}
+    document.addEventListener('visibilitychange',renew);
+    window.addEventListener('online',renew);
+    renew();
   }
-  let resuming=false;
+  async function renew(){
+    if(!resuming||ended||joining||document.hidden||!navigator.onLine)return;
+    if(local(sessionKey)!==token){finish('Your play session ended.');return;}
+    joining=true;clearTimeout(joinTimer);
+    try{
+      current.capture?.();
+      const changed=rev!==ack&&!!values[fields[0]]&&!window.BATTLE;
+      const saved={...values},v=rev;
+      const pending=changed?{ticket,seq:++seq,values:saved}:undefined;
+      if(pending)remember(backup,JSON.stringify(pending));
+      if(!dragon||!current.capture){finish();return;}
+      notify('Reconnecting to Island…');
+      const data=await api('enter',{id,pending},false,0);
+      if(data.conflict||!data.lease||!data.ticket||data.id!==id){finish();return;}
+      if(ended||!fields.every(k=>data.values?.[k]===saved[k])){
+        // A newer writer wins. Never send local progress under its new lease.
+        await api('leave',{lease:data.lease,seq:1}).catch(()=>{});
+        if(!ended)finish();
+        return;
+      }
+      ticket=data.ticket;lease=data.lease;seq=0;ack=v;uploaded=last=Date.now();
+      if(rev===ack)remember(backup,null);else stash();
+      resuming=false;joinWait=1500;sending=false;
+      document.removeEventListener('visibilitychange',renew);
+      window.removeEventListener('online',renew);
+      connect();notify('');
+      if(rev!==ack)current.checkpoint();
+    }catch(e){
+      if(ended)return;
+      if(e.status&&e.status<500){finish('Your play session ended.');return;}
+      joinTimer=setTimeout(renew,joinWait);joinWait=Math.min(15000,joinWait*2);
+    }finally{joining=false;}
+  }
   async function sync(op='save',flush=false,closing=false,signOut=false,poll=false){
     if(ended||resuming)return false;
-    const n=++seq,v=rev,dirty=(!poll||Date.now()-uploaded>=14000)&&v!==ack&&!!values[fields[0]]&&!window.BATTLE;
+    const active=lease,n=++seq,v=rev,dirty=(!poll||Date.now()-uploaded>=14000)&&v!==ack&&!!values[fields[0]]&&!window.BATTLE;
     if(dirty)remember(backup,JSON.stringify({ticket,seq:n,values}));
     sending=true;
     try{
       const result=await api(op,{lease,seq:n,flush,signOut,values:dirty?values:undefined},closing);
+      if(active!==lease||resuming)return false;
       if(dirty){ack=Math.max(ack,v);uploaded=Date.now();}
       last=Date.now();
       if(rev===ack&&local(backup)?.includes(ticket))remember(backup,null);
@@ -1016,20 +1131,25 @@ function session(account){
       if(result.ending&&!flush&&!closing&&op==='save')finish('Your play session ended.');
       notify('');return true;
     }catch(e){
-      if(ended||n<seq)return false;
-      if(e.status===409&&!flushing&&!closing&&op==='save'&&Date.now()-last>=90000)resumeExpired();
+      if(ended||resuming||active!==lease||n<seq)return false;
+      if(e.status===409&&!flushing&&!closing&&op==='save'&&(Date.now()-last>=90000||dragon&&e.message==='This session has ended.'))resumeExpired();
       else if(e.status===401||e.status===409)finish('Your play session ended.');
       else notify(e.status===413?'Save too large. Previous progress kept.':'Save pending. Reconnect before closing the game.');
       return false;
-    }finally{if(n===seq)sending=false;}
+    }finally{if(active===lease&&n===seq)sending=false;}
   }
   async function flushNow(){
     flushing=true;notify('Saving progress…');
     try{current.capture?.();await sync('save',true);}finally{flushing=false;}
   }
+  function retrySocket(){
+    if(ended||resuming)return;
+    clearTimeout(retry);
+    retry=setTimeout(connect,backoff);backoff=Math.min(30000,backoff*2);
+  }
   function connect(){
-    if(ended)return;
-    try{ws=new WebSocket(endpoint.replace(/^http/,'ws')+'/api/stream?ticket='+ticket);}catch{return;}
+    if(ended||resuming)return;
+    try{ws=new WebSocket(endpoint.replace(/^http/,'ws')+'/api/stream?ticket='+ticket);}catch{retrySocket();return;}
     ws.onopen=()=>{backoff=2000;};
     ws.onmessage=async e=>{
       const m=JSON.parse(e.data);
@@ -1038,7 +1158,7 @@ function session(account){
       if(m.end){finish(m.end);return;}
       if(m.flush&&!flushing)await flushNow();
     };
-    ws.onclose=()=>{if(!ended){retry=setTimeout(connect,backoff);backoff=Math.min(60000,backoff*2);}};
+    ws.onclose=retrySocket;
   }
   connect();
   // The game records the latest profile every five seconds. Upload only changes.
@@ -1046,7 +1166,7 @@ function session(account){
   timer=setInterval(()=>{if(!flushing&&!sending&&Date.now()-last>=4000)void sync('save',false,false,false,true);},5000);
   window.addEventListener('pagehide',()=>{
     if(ended)return;
-    if(!flushing){current.capture?.();void sync('leave',false,true);}
+    if(!flushing){current.capture?.();if(resuming)stash();else void sync('leave',false,true);}
     close();
   });
   window.addEventListener('pageshow',e=>{if(e.persisted)location.reload();});
@@ -1065,6 +1185,15 @@ function session(account){
     else if(slept&&Date.now()-slept>5000)reconnect();
   });
   window.addEventListener('online',reconnect);
+  if(dragon){
+    let switchTimer;
+    navigator.connection?.addEventListener?.('change',()=>{
+      clearTimeout(switchTimer);
+      switchTimer=setTimeout(reconnect,1100);
+    });
+    window.addEventListener('offline',()=>{if(!ended&&!flushing){current.capture?.();stash();}});
+    document.addEventListener('freeze',()=>{if(!ended&&!flushing){current.capture?.();stash();}});
+  }
   return current;
 }
 
@@ -1257,6 +1386,13 @@ return new Promise(resolve=>{
     progress.value=100;
     const files=await new Response(new Blob([clear]).stream().pipeThrough(new DecompressionStream('gzip'))).json();
     if(!files['game.js']||!files['dragon-hunts.js'])throw Error('Missing game files.');
+    // Inflate the terrain while the account server restores the play lease.
+    // A later packed terrain change still gets its own fresh decode.
+    const terrain=files['island.txt'];
+    const bytes=Uint8Array.from(atob(terrain.trim()),c=>c.charCodeAt(0));
+    const ready=new Response(new Blob([bytes]).stream().pipeThrough(new DecompressionStream('deflate-raw'))).arrayBuffer();
+    ready.catch(()=>{});
+    Object.defineProperty(files,'terrain',{value:{terrain,ready}});
     return files;
   }
   let retryTimer,delay=1500,waiting=false;
@@ -1314,7 +1450,13 @@ return new Promise(resolve=>{
       const backup='blockcraft.pending.'+room+'.'+user.id;
       let pending;try{pending=JSON.parse(local(backup));}catch{}
       go.textContent='Restoring your player…';
-      const data=await enter(room,{pending},resuming);
+      let data;
+      try{data=await enter(room,{pending},resuming);}
+      catch(e){
+        // A malformed or oversized journal must not lock a player out.
+        if(!pending||![400,413].includes(e.status))throw e;
+        data=await enter(room,{},resuming);
+      }
       if(conflict(data))return;
       if(!allow(data)||data.id!==user.id||!data.lease)throw Error(denied);
       remember(nameKey,data.name);remember(idKey,data.id);remember(backup,null);
@@ -1411,10 +1553,11 @@ const COMMIT="",HASH={},BUILT=0,SIZE={};
 <script>
 (async()=>{
   const islandScript=document.currentScript;
-  window.islandClientReady=true; // shell f91ca9b2f53a9875
+  window.islandClientReady=true; // shell e8d624fd4865d7e7
   const files=await islandEntry;
   islandEntry=null;
   if(!window.islandAccount||!files)return;
+  watchDragonTuning(window.islandAccount);
   watchIslandUpdates(islandScript,window.islandAccount).catch(()=>{});
   // Dragon Test 333 updates for the signed-in build.
   (function update(files,changes){
@@ -1434,8 +1577,40 @@ const COMMIT="",HASH={},BUILT=0,SIZE={};
       .replace('return now-lastDraw>=90;', 'return now-lastDraw>=(now-busyAt>15000?180:90);')
       .replace("a.download='blockcraft.png'", "a.download='island.png'");
     if(!files['game.js'].includes('ACCOUNT.canUpdate='))files['game.js']=files['game.js'].replace('ACCOUNT.capture=',()=>"ACCOUNT.canUpdate=()=>{\n      // Back to Game must be available, with no other menu above it.\n      if(!started||playing||dead||win||invOpen||mapOpen||cmdOpen||goalsOpen||overlay.style.display!=='flex')return false;\n      const button=$('playTxt'),r=button.getBoundingClientRect();\n      return button.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2))&&\n        !riding&&!mount&&!pass&&!hunts?.riding&&!hunts?.ride?.seat&&!hunts?.passage&&!modHook('seated')&&!modHook('aboard')&&\n        !P.fly&&!P.swim&&!P.glide&&!inWater&&P.onGround&&Math.abs(P.vy)<0.1&&lastDmgT>6;\n    };\n    ACCOUNT.pauseAfterUpdate=()=>{if(playing&&!dead&&!win&&!invOpen){playing=false;keys={};mineHeld=placeHeld=false;showOverlay();}};\n"+'ACCOUNT.capture=');
+    (function installDragonRuntime(files,helpers,verify=false){
+  let game=files['game.js'];
+  const change=(before,after)=>{
+    const next=game.replace(before,()=>after);
+    if(verify&&next===game)throw Error('Missing Dragon 333 runtime hook: '+before);
+    game=next;
+  };
+  change('function initialBuild(){',helpers+'\nfunction initialBuild(){\n  nearUntil=POOL.length?performance.now()+1600:0;');
+  change('processQueue();updateFar(dt);','processQueue();if(!waitForNear())updateFar(dt);');
+  change(/warmUp\(\);\s*initialBuild\(\);loadVehicles\(\);/,
+    'initialBuild();if(POOL.length)processQueue();warmUp();loadVehicles();');
+  change('function setSaver(v){','function setSaver(v,automatic=false){');
+  change("saver=v;keep('saver',v?'1':'0');","saver=v;if(!automatic)keep('saver',v?'1':'0');");
+  change('tuneLevel(work);if(resOff)return;','adaptFrames(work);tuneLevel(work);if(resOff)return;');
+  change(/const flight=island\?[\d.]+:14,run=island\?[\d.]+:6\.8;/,
+    'const flight=island?ACCOUNT.live.flight:14,run=island?ACCOUNT.live.sprint:6.8;');
+  change('Math.max(0.56,SUNL*','Math.max(ACCOUNT.live.moonlight,SUNL*');
+  change('snow?0.9:ISLE?0.49:0.62','snow?0.9:ISLE?ACCOUNT.live.rain:0.62');
+  change("setInterval(()=>{savePlayer();modHook('save');},5000);",
+    "setInterval(()=>{if(!document.hidden){savePlayer();modHook('save');}},2500);");
+  change('profileStore().setItem(SAVEKEY,JSON.stringify({','profileStore().setItem(SAVEKEY,JSON.stringify({opEpoch:ACCOUNT.opEpoch,');
+  change(/try\{const v=JSON\.parse\(sessionStorage\.getItem\(OPKEY\)\);[^\n]*/,'');
+  change(/try\{sessionStorage\.setItem\(OPKEY,JSON\.stringify\(\[OPPUB,OP\]\)\);\}catch(?:\(\w+\))?\{\}/,
+    "await opVault.keep(k).catch(()=>toast('Could not remember OP on this device'));if(n!==opTry)return;");
+  change('try{sessionStorage.removeItem(OPKEY);}catch(e){}',
+    "opVault.clear().catch(()=>toast('Could not remove device grant'));");
+  change('await startNet();','monitorPower();restoreDragonOp().catch(()=>{});await startNet();');
+  files['game.js']=game;
+})(files,"// Kept inside the 333 game closure, where the same checks guard the older\n// encrypted base and newly packed releases.\nconst opVault=dragonOperator(ACCOUNT,OPPUB);\nasync function restoreDragonOp(){\n  const n=opTry;\n  try{\n    const k=await opVault.read();\n    if(!k||k.length!==32||toHex((await secp()).getPublicKey(k,true))!==OPPUB)return;\n    if(n===opTry&&!window.BATTLE){OP=toHex(k);if(booted){syncDome();requestBadges();renderRoster();}}\n  }catch{} // a new device or a revoked grant starts without privileges\n}\n\n// Keep distant terrain off the workers until the first nine chunks arrive.\n// The deadline prevents a stalled chunk from starving the horizon.\nlet nearUntil=0;\nfunction waitForNear(){\n  if(!nearUntil)return false;\n  if(performance.now()<nearUntil&&!P.fly&&!P.glide){\n    const x=Math.floor(P.x)>>4,z=Math.floor(P.z)>>4;\n    for(let i=-1;i<=1;i++)for(let j=-1;j<=1;j++)\n      if(!chunks.get(ckey(x+i,z+j))?.built)return true;\n  }\n  nearUntil=0;farT=0;return false;\n}\n\n// Keep the user's battery and graphics choices. A temporary automatic\n// switch must never write a manual preference.\nlet powerLow=false,goodFrames=0,poorFrames=0,recoverFrames=0,tryAgain=0;\nfunction autoPower(on){\n  if(saver===on||!islandPhone||kept('saver')!==null||CHOSEN.q!==null)return;\n  setSaver(on,true);\n  tryAgain=performance.now()+30000;\n  goodFrames=poorFrames=recoverFrames=0;\n}\nfunction monitorPower(){\n  if(!islandPhone||!navigator.getBattery)return;\n  navigator.getBattery().then(b=>{\n    const update=()=>{\n      powerLow=!b.charging&&b.level<=(powerLow?0.30:0.20);\n      if(powerLow)autoPower(true);\n    };\n    update();\n    for(const event of ['levelchange','chargingchange'])b.addEventListener(event,update);\n  }).catch(()=>{});\n}\nfunction adaptFrames(work){\n  if(CHOSEN.q!==null||invOpen||cmdOpen||goalsOpen||mapOpen||!POOL.length)return;\n  const busy=queue.length||arrived.length||resPrev||resWait>0;\n  const smooth=!busy&&fps>=(saver?28:isTouch?53:54)&&work<(saver?12:8);\n  const ratio=renderer.getPixelRatio();\n  // Recover resolution after a short thermal or loading spike.\n  recoverFrames=smooth&&ratio<sharp()-.01?recoverFrames+1:0;\n  if(recoverFrames>=16){\n    renderer.setPixelRatio(Math.min(sharp(),ratio+.1));\n    resLow=recoverFrames=0;resWait=6;resOff=false;\n  }\n  if(!islandPhone||smallPhone||kept('saver')!==null)return;\n  goodFrames=saver&&smooth&&!powerLow&&performance.now()>tryAgain?goodFrames+1:0;\n  poorFrames=!saver&&(fps<30||work>16)?poorFrames+1:0;\n  if(goodFrames>=12)autoPower(false);\n  else if(poorFrames>=6||powerLow)autoPower(true);\n}\n");
+    if(files.terrain?.terrain===files['island.txt'])window.ISLEBIN=await files.terrain.ready;
+    else{
     const z=Uint8Array.from(atob(files['island.txt'].trim()),c=>c.charCodeAt(0));
     window.ISLEBIN=await new Response(new Blob([z]).stream().pipeThrough(new DecompressionStream('deflate-raw'))).arrayBuffer();
+    }
     window.SECP_URL=Promise.resolve(URL.createObjectURL(new Blob([files['secp256k1.js']],{type:'text/javascript'})));
     for(const f of ['ui.js','three.min.js','net.js','submarine.js','furniture.js','rides.js','trees.js','island.js','island-harbour.js','dragon-growth.js','dragon-hunts.js','game.js']){
       const s=document.createElement('script');s.textContent=files[f]+'\n//# sourceURL='+f;document.body.appendChild(s);
