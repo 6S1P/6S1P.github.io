@@ -549,6 +549,98 @@ function offerIslandInstall(root){
     standalone.removeEventListener?.('change',update);
   },{once:true});
 }
+
+// The last inline script includes the published world patch, even on releases
+// where the encrypted base and the login screen haven't changed.
+async function watchIslandUpdates(script,account){
+  const sw=navigator.serviceWorker;
+  if(!sw||!script||!account||window.BATTLE)return;
+  const key='island.333.update',pause=document.getElementById('overlay');
+  const bytes=new TextEncoder().encode(script.textContent);
+  const version=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',bytes))).join('.');
+  let previous;
+  try{
+    previous=JSON.parse(sessionStorage.getItem(key));
+    if(previous?.pause&&Date.now()-previous.at<90000){
+      previous.pause=false;sessionStorage.setItem(key,JSON.stringify(previous));
+      // Enter the same menu after loading. Don't leave an unattended player running.
+      const restore=new MutationObserver(()=>{
+        if(document.getElementById('acct'))return;
+        restore.disconnect();account.pauseAfterUpdate?.();
+      });
+      if(document.getElementById('acct'))restore.observe(document.body,{childList:true});
+      else account.pauseAfterUpdate?.();
+    }
+  }catch{}
+  let target,last=0,timer,busy=false,nextTry=0;
+  const note=document.createElement('div');
+  note.id='islandUpdate';note.setAttribute('role','status');note.hidden=true;
+  document.body.append(note);
+  function tell(text){note.hidden=!text;note.textContent=text;}
+  function safe(){
+    return !document.hidden&&navigator.onLine&&!document.querySelector('dialog[open]')&&
+      !document.activeElement?.matches('input,textarea,[contenteditable=true]')&&account.canUpdate?.();
+  }
+  async function apply(){
+    if(busy||!target||!safe()||Date.now()<nextTry)return;
+    busy=true;
+    const modal=document.createElement('dialog');
+    modal.className='islandHelp';modal.textContent='Saving your progress and updating Island…';
+    modal.oncancel=e=>e.preventDefault();
+    const block=e=>{e.preventDefault();e.stopImmediatePropagation();};
+    window.addEventListener('keydown',block,true);
+    try{
+      sessionStorage.setItem(key,JSON.stringify({from:version,to:target,at:Date.now(),pause:true}));
+      document.body.append(modal);modal.showModal();
+      tell('');
+      if(await account.travel())return;
+    }catch{}
+    try{sessionStorage.removeItem(key);}catch{}
+    window.removeEventListener('keydown',block,true);
+    modal.remove();busy=false;nextTry=Date.now()+60000;
+    tell('Update waiting for a successful save.');
+    setTimeout(()=>{if(!busy)tell('');},5000);
+  }
+  let since=0;
+  function tick(){
+    if(busy)return;
+    if(!target||!safe()||Date.now()<nextTry){
+      if(since)tell('');
+      since=0;return;
+    }
+    if(!since)since=Date.now();
+    const left=Math.ceil((since+5000-Date.now())/1000);
+    if(left>0)tell('Island will update in '+left+'s. Select Back to Game to postpone.');
+    else apply();
+  }
+  function check(){
+    if(busy||document.hidden||!navigator.onLine||Date.now()-last<30000)return;
+    const worker=sw.controller;
+    if(!worker?.scriptURL.endsWith('/island-sw.js'))return;
+    last=Date.now();
+    worker.postMessage('check-333');
+  }
+  sw.addEventListener('message',e=>{
+    if(e.source!==sw.controller||e.data?.type!=='island-333-version'||busy)return;
+    const fresh=e.data.version;
+    if(fresh===version){if(!target)return;target=null;since=0;clearInterval(timer);timer=null;tell('');return;}
+    if(!fresh||fresh===target)return;
+    // Skip rollbacks from stale CDN edges and never restart repeatedly on a bad response.
+    if(previous&&Date.now()-previous.at<300000&&(fresh===previous.from||fresh===previous.to))return;
+    if(e.data.modified&&e.data.modified<Date.parse(document.lastModified)-1000)return;
+    target=fresh;
+    tell('Island update ready. It will install when you pause.');
+    setTimeout(()=>{if(!since&&!busy)tell('');},5500);
+    if(!timer)timer=setInterval(tick,500);
+    tick();
+  });
+  sw.addEventListener('controllerchange',check);
+  setTimeout(check,4000);
+  setInterval(check,120000);
+  for(const event of ['online','pageshow'])window.addEventListener(event,check);
+  document.addEventListener('visibilitychange',()=>{if(since)tell('');since=0;check();});
+  new MutationObserver(()=>{if(pause.style.display==='flex')check();}).observe(pause,{attributes:true,attributeFilter:['style']});
+}
 /* end Island launch */</script>
 </head>
 <body class="first">
@@ -802,6 +894,7 @@ function offerIslandInstall(root){
 @keyframes beacon{0%,45%,100%{opacity:0}15%{opacity:1}}
 @media(prefers-reduced-motion:reduce){.acBox aside:has(+form.loading)::after{animation:none;display:none}}
 @container (width < 560px) or (height < 245px){.acBox aside:has(+form.loading)::after{display:none}#acct .installIsland{margin:0;border:none;box-shadow:none;background:transparent}}
+#islandUpdate{position:fixed;top:max(10px,var(--st));left:50%;transform:translateX(-50%);z-index:1100;max-width:90%;width:max-content;text-align:center;color:#fff6dc;background:#102338f2;border:2px solid #688c9c;box-shadow:0 3px #06101c;padding:8px 14px;font:600 14px/1.35 system-ui;pointer-events:none}
 .acBrand span{letter-spacing:2px;font-size:.48em}.acBrand span:before,.acBrand span:after{width:14px}
 </style>
 <script>window.prepareIslandAccount=room=>{
@@ -877,13 +970,16 @@ function session(account){
       finally{flushing=false;}
     },
     async travel(url){
-      if(ended||flushing)return;
+      if(ended||flushing||resuming)return false;
+      if(!url&&(local(sessionKey)!==token||!current.capture))return false;
       flushing=true;
       try{
         current.capture?.();
+        if(!url&&!values[fields[0]])return false;
         if(await sync('leave')){
           close();
-          location.replace(url);
+          if(url)location.replace(url);else location.reload();
+          return true;
         }
       }finally{flushing=false;}
     }
@@ -1313,10 +1409,12 @@ const COMMIT="",HASH={},BUILT=0,SIZE={};
 </script>
 <script>
 (async()=>{
-  window.islandClientReady=true;
+  const islandScript=document.currentScript;
+  window.islandClientReady=true; // shell 8ad023447666a8c0
   const files=await islandEntry;
   islandEntry=null;
   if(!window.islandAccount||!files)return;
+  watchIslandUpdates(islandScript,window.islandAccount).catch(()=>{});
   // Dragon Test 333 updates for the signed-in build.
   (function update(files,changes){
  for(const [file,hunks] of Object.entries(changes)){
@@ -1333,6 +1431,7 @@ const COMMIT="",HASH={},BUILT=0,SIZE={};
     files['game.js']=files['game.js'].replace('return now-lastDraw>=180;', 'return now-lastDraw>=(now-busyAt>15000?480:180);')
       .replace('return now-lastDraw>=90;', 'return now-lastDraw>=(now-busyAt>15000?180:90);')
       .replace("a.download='blockcraft.png'", "a.download='island.png'");
+    if(!files['game.js'].includes('ACCOUNT.canUpdate='))files['game.js']=files['game.js'].replace('ACCOUNT.capture=',()=>"ACCOUNT.canUpdate=()=>{\n      // Back to Game must be available, with no other menu above it.\n      if(!started||playing||dead||win||invOpen||mapOpen||cmdOpen||goalsOpen||overlay.style.display!=='flex')return false;\n      const button=$('playTxt'),r=button.getBoundingClientRect();\n      return button.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2))&&\n        !riding&&!mount&&!pass&&!hunts?.riding&&!hunts?.ride?.seat&&!hunts?.passage&&!modHook('seated')&&!modHook('aboard')&&\n        !P.fly&&!P.swim&&!P.glide&&!inWater&&P.onGround&&Math.abs(P.vy)<0.1&&lastDmgT>6;\n    };\n    ACCOUNT.pauseAfterUpdate=()=>{if(playing&&!dead&&!win&&!invOpen){playing=false;keys={};mineHeld=placeHeld=false;showOverlay();}};\n"+'ACCOUNT.capture=');
     const z=Uint8Array.from(atob(files['island.txt'].trim()),c=>c.charCodeAt(0));
     window.ISLEBIN=await new Response(new Blob([z]).stream().pipeThrough(new DecompressionStream('deflate-raw'))).arrayBuffer();
     window.SECP_URL=Promise.resolve(URL.createObjectURL(new Blob([files['secp256k1.js']],{type:'text/javascript'})));
