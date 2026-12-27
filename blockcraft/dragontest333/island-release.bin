@@ -617,8 +617,24 @@ body:has(#touch.goal) :is(#dragonJournal,#notices,#chat,#islandCompass,.briefTip
   }
   lock();
   document.addEventListener('visibilitychange',lock);
+  host.addEventListener('pageshow',lock);
   host.document.addEventListener('fullscreenchange',lock);
+  host.document.addEventListener('webkitfullscreenchange',lock);
   document.addEventListener('pointerup',lock,{once:true,passive:true});
+  // Automatic entry can run after the sign-in gesture has expired.
+  // Retry fullscreen once on the first in-game tap, respecting Full Screen OFF.
+  host.addEventListener('island-playable',()=>{
+    const page=host.document,root=page.documentElement;
+    if(page.fullscreenElement||page.webkitFullscreenElement||host.matchMedia('(display-mode: standalone)').matches)return;
+    document.addEventListener('pointerup',()=>{
+      if(document.hidden||page.fullscreenElement||page.webkitFullscreenElement)return;
+      try{if(localStorage.getItem('blockcraft.full')==='0')return;}catch{}
+      try{
+        if(root.requestFullscreen)root.requestFullscreen({navigationUI:'hide'}).catch(()=>{});
+        else root.webkitRequestFullscreen?.();
+      }catch{}
+    },{once:true,passive:true});
+  },{once:true});
 
   // A CSS rotation cannot turn the OS keyboard. In the rotated frame, edit
   // the actual focused field so selection, validation and masking still work.
@@ -2485,28 +2501,34 @@ const COMMIT="",HASH={},BUILT=0,SIZE={};
     const f=document.createElement('iframe'),u=new URL(location.href),probe=document.createElement('div');f.id='sideways';f.title='Island';f.allow='fullscreen; autoplay; screen-wake-lock';
     probe.style.cssText='display:block;visibility:hidden;position:fixed;padding:env(safe-area-inset-top,0px) env(safe-area-inset-right,0px) env(safe-area-inset-bottom,0px) env(safe-area-inset-left,0px)';
     u.searchParams.set('frame','1');f.src=u.href; // another address, because a page may not always hold itself
-    let W0=0,up0=false;const fit=()=>{
-      const w=innerWidth,h=innerHeight,up=w===W0?up0:h>w;W0=w;up0=up; // the same width: only the keyboard came or went
-      f.style.width=(up?h:w)+'px';f.style.height=(up?w:h)+'px';f.style.transform=up?'translateX('+w+'px) rotate(90deg)':'none';
-      const c=getComputedStyle(probe),e=[c.paddingLeft,c.paddingTop,c.paddingRight,c.paddingBottom],r=up?[e[1],e[2],e[3],e[0]]:e; // notch and home line, seen from the game: left, top, right, bottom
-      try{['--sl','--st','--sr','--sb'].forEach((k,i)=>f.contentDocument.documentElement.style.setProperty(k,r[i]));}catch(x){}
-      scrollTo(0,0);keys();
+    const V=window.visualViewport,fit=()=>{
+      const v=V&&Math.abs(V.scale-1)<.05?V:null,c=getComputedStyle(probe);
+      const edges=[c.paddingLeft,c.paddingTop,c.paddingRight,c.paddingBottom], [l,t,r,b]=edges.map(parseFloat);
+      let w=Math.floor(Math.min(innerWidth,v?.width||innerWidth)),h=Math.floor(Math.min(innerHeight,v?.height||innerHeight));
+      // In portrait, fit the entire rotated image between the cutout and home bar.
+      const inset=h>w,x=v?.offsetLeft||0,y=v?.offsetTop||0;
+      if(inset){w-=l+r;h-=t+b;}
+      if(w<=0||h<=0)return;
+      const up=h>w;
+      f.style.left=(inset?x+l:x)+'px';f.style.top=(inset?y+t:y)+'px';
+      f.style.width=(up?h:w)+'px';f.style.height=(up?w:h)+'px';
+      f.style.transform=up?'translateX('+w+'px) rotate(90deg)':'none';
+      try{['--sl','--st','--sr','--sb'].forEach((k,i)=>f.contentDocument.documentElement.style.setProperty(k,inset?'0px':edges[i]));}catch(x){}
     };
-    // the keyboard always lies at the bottom of the phone: below the game, or on its right when the phone is upright
-    const V=window.visualViewport,keys=()=>{const k=V&&Math.abs(V.scale-1)<0.05?Math.max(0,Math.round(innerHeight-V.height)):0,q=k>80?k+'px':'0px';if(k>80&&V.offsetTop>0)scrollTo(0,0);try{const s=f.contentDocument.documentElement.style;s.setProperty('--kr',up0?q:'0px');s.setProperty('--kb',up0?'0px':q);}catch(x){}};
-    if(V){V.addEventListener('resize',keys);V.addEventListener('scroll',keys);}
-    document.body.append(probe,f);fit();f.addEventListener('load',fit);addEventListener('resize',fit);addEventListener('orientationchange',()=>setTimeout(fit,300));
+    if(V){V.addEventListener('resize',fit);V.addEventListener('scroll',fit);}
+    document.body.append(probe,f);fit();f.addEventListener('load',fit);
+    for(const ev of ['resize','pageshow','fullscreenchange','webkitfullscreenchange'])addEventListener(ev,fit);
+    addEventListener('orientationchange',()=>setTimeout(fit,300));
     return;
   }
-
   islandEntry=window.prepareIslandAccount('island-dragontest333');
 })();
 </script>
 <script>
 (async()=>{
   const islandScript=document.currentScript;
-  window.dragon333Version="0.1.134";
-  window.islandClientReady=true; // shell a1eec38091453d25
+  window.dragon333Version="0.1.135";
+  window.islandClientReady=true; // shell db50a393dbacd688
   const files=await islandEntry;
   islandEntry=null;
   if(!window.islandAccount||!files)return;
