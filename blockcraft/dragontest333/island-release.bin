@@ -1721,6 +1721,7 @@ function session(account){
   // During a long sleep 333 can keep the same world, renderer and player.
   // A new lease is usable only if the server confirms this exact snapshot.
   let resuming=false,joining=false,joinTimer,joinWait=1500;
+  let renewal;
   if(dragon)try{current.opEpoch=JSON.parse(values[fields[0]]).opEpoch;}catch{}
   function stash(n=seq+1){
     if(!dragon||ended||!ticket||local(sessionKey)!==token)return false;
@@ -1770,13 +1771,19 @@ function session(account){
     joining=true;clearTimeout(joinTimer);
     try{
       if(!waiting)current.capture?.();
-      const changed=!waiting&&rev!==ack&&!!values[fields[0]]&&!window.BATTLE;
-      // Ask about the save this visit started from, not about what happened since.
-      const saved=waiting?base:{...values},v=waiting?0:rev;
-      const pending=waiting?account.pending:changed?{ticket,seq:++seq,values:saved}:undefined;
-      if(changed)stash(seq);
       if(!dragon||!waiting&&!current.capture){finish();return;}
-      if(!waiting)notify('Reconnecting to Island…');
+      // A lost reply can leave a newly granted lease on the server. Retry
+      // the exact snapshot it may have accepted, even as play continues.
+      if(!waiting&&!renewal){
+        const saved={...values};
+        renewal={saved,v:rev};
+        if(rev!==ack&&values[fields[0]]){
+          renewal.pending={ticket,seq:++seq,values:saved};
+          stash(seq);
+        }
+        notify('Reconnecting to Islands…');
+      }
+      const {saved,v,pending}=renewal??{saved:base,v:0,pending:account.pending};
       let data=await (reply||api('enter',{id,pending},false,0));
       if(waiting&&data.conflict&&data.conflict===ticket&&granted){
         // The last game on this browser. Only take over when it is really gone.
@@ -1790,6 +1797,16 @@ function session(account){
             catch(e){if(e.status!==409)throw e;}
             data=await api('enter',{id,pending},false,0);
           }else data=await api('enter',{id,pending,take:ticket},false,0);
+        }
+      }
+      // An unclaimed lease expires after 90s. Never take it over or save
+      // through it. A different ticket, or a live holder, is a real conflict.
+      if(data.conflict&&Date.now()<renewal?.until){
+        renewal.ticket??=data.conflict;
+        if(renewal.ticket===data.conflict){
+          notify('Reconnecting to Islands… Keep this tab open while your save is checked.');
+          joinTimer=setTimeout(renew,Math.min(10000,renewal.until-Date.now()));
+          return;
         }
       }
       // A suspended phone can miss the socket's end message. If another
@@ -1810,7 +1827,7 @@ function session(account){
       const first=waiting;waiting=false;clearTimeout(hint);
       if(data.launchKey&&account.keys)account.keys={launchKey:data.launchKey,starterKey:data.starterKey};
       verified();
-      resuming=false;joinWait=1500;sending=false;
+      renewal=null;resuming=false;joinWait=1500;sending=false;
       document.removeEventListener('visibilitychange',renew);
       window.removeEventListener('online',renew);
       connect();if(rev===ack)notify('');else if(!localError)notify('Syncing progress…');
@@ -1818,9 +1835,10 @@ function session(account){
       if(rev!==ack)current.checkpoint();
     }catch(e){
       if(ended)return;
-      const again=waiting&&(e.status===429||/try again/i.test(e.message));
+      const again=e.status===408||waiting&&(e.status===429||/try again/i.test(e.message));
       // The sign-in page explains an expired session or a required update.
       if(e.status&&e.status<500&&!again){finish(waiting?'':'Your play session ended.');return;}
+      if(renewal&&!renewal.ticket)renewal.until=Date.now()+95000;
       joinTimer=setTimeout(renew,joinWait);joinWait=Math.min(15000,joinWait*2);
     }finally{joining=false;}
   }
@@ -1890,9 +1908,11 @@ function session(account){
     if(ended||resuming)return;
     try{ws=new WebSocket(endpoint.replace(/^http/,'ws')+'/api/stream?ticket='+ticket);}catch{retrySocket();return;}
     ws.onopen=()=>{backoff=2000;};
+    const socket=ws;
     ws.onmessage=async e=>{
+      if(ended||resuming||socket!==ws)return;
       const m=JSON.parse(e.data);
-      if(!ended&&e.target===ws){receiveRole(m.role);receiveTreasures(m.treasures);}
+      receiveRole(m.role);receiveTreasures(m.treasures);
       if(m.end==='Left'&&flushing)return;
       if(m.end==='Session expired.'&&!flushing){resumeExpired();return;}
       if(m.end){finish(m.end);return;}
@@ -2646,8 +2666,8 @@ const COMMIT="",HASH={},BUILT=0,SIZE={};
 <script>
 (async()=>{
   const islandScript=document.currentScript;
-  window.dragon333Version="0.1.152";
-  window.islandClientReady=true; // shell a204b81969ad02c3
+  window.dragon333Version="0.1.153";
+  window.islandClientReady=true; // shell d8d13adcf09a041b
   const files=await islandEntry;
   islandEntry=null;
   if(!window.islandAccount||!files)return;
