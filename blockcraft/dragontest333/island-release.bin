@@ -812,7 +812,9 @@ function watchDragonTuning(account){
   setInterval(check,60000);
   window.addEventListener('online',check);
   document.addEventListener('visibilitychange',check);
-  check();
+  const initial=window.islandReleaseCheck?.ready;
+  if(initial)initial.then(data=>{if(data)apply(data);else check();});
+  else check();
 }
 
 // Signed-in 333 only. Keep the signing secret off the account server. The
@@ -1857,6 +1859,18 @@ return new Promise(resolve=>{
     }).catch(()=>{});
     return files;
   }
+  // The head starts the public release check alongside game downloads.
+  // Catch a late reply before handing the verified session to the game.
+  function updateURL(){
+    const url=new URL(location.href);
+    url.pathname=new URL('./index.html',url).pathname;
+    url.searchParams.set('update333','1');
+    return url.href;
+  }
+  function openLatest(){
+    phase('Opening the latest version…');
+    location.replace(updateURL());
+  }
   async function restore(resuming,entry){
     const backup='blockcraft.pending.'+room+'.'+user.id;
     let pending;try{pending=JSON.parse(local(backup));}catch{}
@@ -1894,6 +1908,9 @@ return new Promise(resolve=>{
     try{
       if(!allow(data)||data.id!==user.id||!held)throw Error(denied);
       performance.mark('island-session-verified');
+      if(window.islandReleaseCheck?.newer){
+        await release();openLatest();return;
+      }
       const {launchKey:key,starterKey}=data;delete data.launchKey;delete data.starterKey;
       // Leave headroom under the service's 90 second idle limit on slow links.
       const loading=async()=>{
@@ -1918,6 +1935,17 @@ return new Promise(resolve=>{
         }
         throw Error('Game download interrupted. Reload the page.');
       }
+      if(window.islandReleaseCheck){
+        // Never add the whole network timeout to a warm start. The in-game
+        // updater still checks again after entry, once it is safe to save.
+        await Promise.race([window.islandReleaseCheck.ready,new Promise(done=>setTimeout(done,800))]);
+        if(!held)throw Error('Could not load Islands. Try again.');
+        if(window.islandReleaseCheck.newer){
+          phase('Opening the latest version…');
+          await release();
+          openLatest();return;
+        }
+      }
       try{sessionStorage.removeItem('island.333.incomplete');}catch{}
       openWorld();
       window.islandAccount=session(data);held=null;
@@ -1932,11 +1960,8 @@ return new Promise(resolve=>{
   // frame and room, never re-submit a PIN or discard a pending save.
   function updateRequired(e){
     if(e.status!==409||entryMessage(e.message||'')!=='Islands has updated. Reload the page.')return false;
-    const url=new URL(location.href);
-    const attempted=url.searchParams.get('update333')==='1';
-    url.pathname=new URL('./index.html',url).pathname;
-    url.searchParams.set('update333','1');
-    const refresh=()=>location.replace(url.href);
+    const attempted=new URL(location.href).searchParams.get('update333')==='1';
+    const refresh=()=>location.replace(updateURL());
     root.classList.remove('quick');
     showFields(false);progress.hidden=toggle.hidden=back.hidden=true;
     go.hidden=go.disabled=false;
@@ -2053,6 +2078,7 @@ return new Promise(resolve=>{
     showLogin();err.hidden=false;err.textContent=entryMessage(e.message||'Could not connect');
   }
   async function init(){
+    if(!notice&&window.islandReleaseCheck?.newer){root.classList.add('quick');openLatest();return;}
     if(token){
       if(!notice)root.classList.add('quick');
       showFields(false);
@@ -2102,8 +2128,8 @@ const COMMIT="",HASH={},BUILT=0,SIZE={};
 <script>
 (async()=>{
   const islandScript=document.currentScript;
-  window.dragon333Version="0.1.99";
-  window.islandClientReady=true; // shell e64955bfd877cc29
+  window.dragon333Version="0.1.100";
+  window.islandClientReady=true; // shell 3d151ed47f8212f9
   const files=await islandEntry;
   islandEntry=null;
   if(!window.islandAccount||!files)return;

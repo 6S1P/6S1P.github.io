@@ -58,6 +58,10 @@ function refresh(url){
       if(url===html){
         const page=await response.clone().text();
         if(!completePage(page))throw Error('Incomplete page');
+        if(old){
+          const patch=text=>Number(text.match(/window\.dragon333Version="0\.1\.(\d+)"/)?.[1]);
+          if(patch(page)<patch(await old.clone().text()))return old;
+        }
         if(old&&Date.parse(old.headers.get('last-modified'))>Date.parse(response.headers.get('last-modified')))return old;
       }
       if(cache)await cache.put(url,response.clone()).catch(()=>{});
@@ -107,9 +111,17 @@ self.addEventListener('fetch',event=>{
       if(await rotated)return new Response(phone,{headers:{'Content-Type':'text/html; charset=utf-8'}});
       // Only bypass the local shell on a protocol mismatch. The normal
       // path stays local, including when the device has a slow connection.
-      if(force)return refresh(html);
       const hit=await cached;
-      if(hit)return completePage(await hit.clone().text())?hit:refresh(html);
+      if(hit){
+        const text=await hit.clone().text();
+        // Migrate pre-check launchers once, even when they support the map.
+        if(!completePage(text))return refresh(html);
+        if(!force&&text.includes('window.islandReleaseCheck'))return hit;
+        // A failed update must not strand a compatible launcher on an error page.
+        const fresh=await refresh(html).catch(()=>null);
+        return fresh?.ok&&!fresh.redirected?fresh:hit;
+      }
+      if(force)return refresh(html);
       try{return await network;}catch{return refresh(html);}
     })());
     return;
