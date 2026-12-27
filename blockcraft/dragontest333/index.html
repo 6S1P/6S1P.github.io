@@ -5,8 +5,8 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover, interactive-widget=overlays-content">
 <meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-status-bar-style" content="black-translucent"><meta name="theme-color" content="#000000">
-<title>Island</title>
-<meta name="apple-mobile-web-app-title" content="Island">
+<title>Islands</title>
+<meta name="apple-mobile-web-app-title" content="Islands">
 <link rel="apple-touch-icon" sizes="180x180" href="./apple-touch-icon.png">
 <link rel="icon" type="image/png" sizes="192x192" href="./icon-192.png">
 <link rel="manifest" href="./manifest.webmanifest">
@@ -1195,10 +1195,13 @@ function dragonScenery(asset){
 .acQuick,#acct.quick .acBox{display:none}
 #acct.quick .acQuick{
   display:block;position:absolute;inset:0;overflow:hidden;text-align:center;color:#fff6dc;
-  animation:quickShow .22s both;
+  background:linear-gradient(transparent 65%,#041335ab 88%,#030d2bc4),
+    var(--moonrise,none) center 63%/cover no-repeat,
+    url('data:image/webp;base64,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') center 63%/cover no-repeat;
+  image-rendering:pixelated;
 }
 #acct.quick.moonrise .acQuick{
-  background:linear-gradient(transparent 69%,#041335a8 88%,#030d2ba8),url('./island-moonrise.webp') center 63%/cover no-repeat;
+  --moonrise:url('./island-moonrise.webp');image-rendering:auto;
 }
 .acWordmark{
   position:absolute;inset:21% 0 auto;transform:translateY(-50%);
@@ -1224,8 +1227,7 @@ function dragonScenery(asset){
 #acMeter:indeterminate::-moz-progress-bar{background:transparent}
 @keyframes acWaiting{from{background-position:left}to{background-position:right}}
 @media(max-height:430px){.acVoyage{bottom:max(5%,var(--sb,0px))}}
-@keyframes quickShow{from{opacity:0}to{opacity:1}}
-@media(prefers-reduced-motion:reduce){#acct.quick .acQuick,#acct #acMeter:indeterminate{animation:none}}
+@media(prefers-reduced-motion:reduce){#acct #acMeter:indeterminate{animation:none}}
 #islandCompass{position:absolute;top:calc(6px + var(--st));left:50%;transform:translateX(-50%);pointer-events:none;z-index:2}
 .touchy #islandCompass{top:calc(49px + var(--st))}
 #islandCompass[hidden],#islandMapBar[hidden],#islandMapBar button[hidden]{display:none}
@@ -1556,13 +1558,13 @@ function session(account){
 return new Promise(resolve=>{
   const root=document.createElement('main');root.id='acct';
   root.innerHTML=`<div class="acQuick" role="status">
-    <div class="acWordmark">ISLAND</div>
+    <div class="acWordmark">ISLANDS</div>
     <div class="acVoyage">
       <small id="acStage">Checking your session…</small>
-      <progress id="acMeter" aria-label="Opening Island" max="100"></progress>
+      <progress id="acMeter" aria-label="Opening Islands" max="100"></progress>
     </div>
   </div><section class="acBox"><aside>
-    <div class="acBrand">ISLAND</div>
+    <div class="acBrand">ISLANDS</div>
     </aside><form class="acForm" autocomplete="off" novalidate>
     <h1 id="acTitle" aria-live="polite">Welcome back</h1>
     <p id="acInfo" role="status">Checking your session…</p>
@@ -1676,8 +1678,8 @@ return new Promise(resolve=>{
     for(const entry of await cache.keys())if(entry.url!==assetKey.href)await cache.delete(entry);
   }
   offerIslandInstall();
-  const denied='Could not open Island. Sign in again.';
-  const entryMessage=text=>text.replace(/Dragon (?:World|Test|333)/gi,'Island');
+  const denied='Could not open Islands. Sign in again.';
+  const entryMessage=text=>text.replace(/Dragon (?:World|Test|333)|\bIsland\b/gi,'Islands');
   function conflict(data){
     if(!data.conflict)return false;
     root.classList.remove('quick');take=data.conflict;
@@ -1763,15 +1765,15 @@ return new Promise(resolve=>{
     }
     receiving=true;
     phase(best===want?'Opening game files…':'Downloading game · '+progress.value+'%',progress.value);
-    $('acInfo').textContent='Loading Island…';
+    $('acInfo').textContent='Loading Islands…';
     go.textContent='Opening game files…';
     const timeout=setTimeout(()=>controller.abort(),55000);
     let clear;
     try{clear=await Promise.any(sources.map(open));}
-    catch{throw Error('Could not load Island. Check your connection and retry.');}
+    catch{throw Error('Could not load Islands. Check your connection and retry.');}
     finally{clearTimeout(timeout);controller.abort();receiving=false;}
     progress.value=100;
-    phase('Preparing Island…');
+    phase('Preparing Islands…');
     const files=await new Response(new Blob([clear]).stream().pipeThrough(new DecompressionStream('gzip'))).json();
     if(!files['game.js']||!files['dragon-hunts.js'])throw Error('Missing game files.');
     // Only inflate the base terrain if prepared scenery is unavailable.
@@ -1866,9 +1868,9 @@ return new Promise(resolve=>{
         }
       };
       await Promise.race([loading(),new Promise((_,fail)=>{
-        deadline=setTimeout(()=>fail(Error('Could not load Island in time.')),60000);
+        deadline=setTimeout(()=>fail(Error('Could not load Islands in time.')),60000);
       })]);
-      if(!held)throw Error('Could not load Island. Try again.');
+      if(!held)throw Error('Could not load Islands. Try again.');
       if(!window.islandClientReady){
         let retry=false;
         try{
@@ -1923,7 +1925,7 @@ return new Promise(resolve=>{
       }
       showFields(false);toggle.hidden=true;
       $('acInfo').textContent='Checking access for '+user.name+'…';
-      go.textContent='Opening Island…';
+      go.textContent='Opening Islands…';
       phase('Restoring your progress…');
       root.classList.add('quick');
       const opening=restore(resuming,entry);
@@ -1951,7 +1953,7 @@ return new Promise(resolve=>{
       root.classList.remove('quick');
       if(e.status===401||!token){user=null;take=undefined;showLogin();}
       pin.value='';err.hidden=false;err.textContent=entryMessage(e.message||'Could not sign in.');
-      if(user&&token&&!take&&(!navigator.onLine||e.status>=500||e.message.startsWith('Could not reach')||e.message.startsWith('Could not load Island'))){
+      if(user&&token&&!take&&(!navigator.onLine||e.status>=500||e.message.startsWith('Could not reach')||e.message.startsWith('Could not load Islands'))){
         waiting=true;retryTimer=setTimeout(retryJoin,delay);delay=Math.min(delay*2,30000);
         $('acInfo').textContent='Reconnecting automatically…';
       }
@@ -1971,7 +1973,7 @@ return new Promise(resolve=>{
     $('acConfirmLabel').hidden=!creating;confirmPin.required=creating;
     pin.enterKeyHint=creating?'next':'go';
     $('acTitle').textContent=creating?'Create an account':'Welcome back';
-    $('acInfo').textContent=creating?'Choose a nickname and a PIN you only use for this game.':'Sign in with your Island player name and PIN.';
+    $('acInfo').textContent=creating?'Choose a nickname and a PIN you only use for this game.':'Sign in with your Islands player name and PIN.';
     toggle.textContent=creating?'Already have an account? Sign in':'Create an account';
     showFields(true);go.hidden=false;
     (input.value.trim()?pin:input).focus();
@@ -1996,7 +1998,7 @@ return new Promise(resolve=>{
     if(token){
       if(!notice)root.classList.add('quick');
       showFields(false);
-      go.hidden=false;go.disabled=true;go.textContent='Opening Island…';
+      go.hidden=false;go.disabled=true;go.textContent='Opening Islands…';
       const saved={id:local(idKey),name:local(nameKey)};
       const account=!notice&&saved.id&&allow(saved)?saved:(await api('me')).user;
       if(allow(account)){
@@ -2041,8 +2043,8 @@ const COMMIT="",HASH={},BUILT=0,SIZE={};
 <script>
 (async()=>{
   const islandScript=document.currentScript;
-  window.dragon333Version="0.1.71";
-  window.islandClientReady=true; // shell 839735e72dc0fd9b
+  window.dragon333Version="0.1.72";
+  window.islandClientReady=true; // shell 20fc26e5edb70aa2
   const files=await islandEntry;
   islandEntry=null;
   if(!window.islandAccount||!files)return;
