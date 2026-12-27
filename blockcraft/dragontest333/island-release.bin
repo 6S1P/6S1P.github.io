@@ -2496,7 +2496,7 @@ const COMMIT="",HASH={},BUILT=0,SIZE={};
 <script>
 (async()=>{
   const islandScript=document.currentScript;
-  window.dragon333Version="0.1.130";
+  window.dragon333Version="0.1.131";
   window.islandClientReady=true; // shell 1716109bbc28ad10
   const files=await islandEntry;
   islandEntry=null;
@@ -2564,8 +2564,13 @@ const COMMIT="",HASH={},BUILT=0,SIZE={};
     change(/OPKEY='blockcraft\.(?:dragon\.)?op'/,"OPKEY='blockcraft.test.op'");
     change("new URL('ocean-call.wav',location.href)","new URL('/ocean-call.wav',location.href)");
   }
-  // Use the desktop block shader. Keep the browser from smoothing nearby
-  // edges as it stretches the phone's lower-resolution frame to the display.
+  // Let the sampler blend mip levels only when block texels shrink below
+  // a screen pixel. Pick the shader at compile time, with one lookup per fragment.
+  change('matSolid.onBeforeCompile=lightShader;',`matSolid.onBeforeCompile=isTouch?sh=>{
+  lightShader(sh);
+  sh.fragmentShader=sh.fragmentShader.replace('texture2D(map,vUv,-0.8)','texture2D(map,vUv)');
+}:lightShader;`);
+  // Preserve sharp edges when the browser enlarges a low-power frame.
   change('const canvas=renderer.domElement;',`const canvas=renderer.domElement;
 if(isTouch)canvas.style.imageRendering='pixelated';`);
   // Reuse the bounded flight transfer pool and enclosed-layer shortcut for
