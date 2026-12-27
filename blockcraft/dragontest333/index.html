@@ -1754,9 +1754,11 @@ return new Promise(resolve=>{
     // Only inflate the base terrain if prepared scenery is unavailable.
     // A later packed terrain change still gets its own fresh decode.
     const terrain=files['island.txt'];
+    let inflated;
     Object.defineProperty(files,'terrain',{value:{terrain,get ready(){
+      if(inflated)return inflated;
       const bytes=Uint8Array.fromBase64?Uint8Array.fromBase64(terrain.trim()):Uint8Array.from(atob(terrain.trim()),c=>c.charCodeAt(0));
-      return new Response(new Blob([bytes]).stream().pipeThrough(new DecompressionStream('deflate-raw'))).arrayBuffer();
+      return inflated=new Response(new Blob([bytes]).stream().pipeThrough(new DecompressionStream('deflate-raw'))).arrayBuffer();
     }}});
     return files;
   }
@@ -1787,6 +1789,11 @@ return new Promise(resolve=>{
     const key=await crypto.subtle.importKey('raw',raw,'AES-GCM',false,['decrypt']);
     const files=await download(key);
     files.scenery=Promise.race([warm,new Promise(ok=>setTimeout(ok,350))]);
+    // On a cache miss let the browser inflate land while the game applies
+    // its updates. The installer still checks the terrain identity.
+    files.scenery.then(scene=>{
+      if(!scene?.base&&files.terrain.terrain===files['island.txt'])return files.terrain.ready;
+    }).catch(()=>{});
     return files;
   }
   async function restore(resuming,entry){
@@ -1825,6 +1832,7 @@ return new Promise(resolve=>{
     let deadline;
     try{
       if(!allow(data)||data.id!==user.id||!held)throw Error(denied);
+      performance.mark('island-session-verified');
       const {launchKey:key,starterKey}=data;delete data.launchKey;delete data.starterKey;
       // Leave headroom under the service's 90 second idle limit on slow links.
       const loading=async()=>{
@@ -2009,8 +2017,8 @@ const COMMIT="",HASH={},BUILT=0,SIZE={};
 <script>
 (async()=>{
   const islandScript=document.currentScript;
-  window.dragon333Version="0.1.63";
-  window.islandClientReady=true; // shell 7e5f00c598fc9125
+  window.dragon333Version="0.1.64";
+  window.islandClientReady=true; // shell b29c1f3eeda46cc4
   const files=await islandEntry;
   islandEntry=null;
   if(!window.islandAccount||!files)return;
@@ -2108,7 +2116,7 @@ if(renderer.capabilities.isWebGL2)`);
   }else if(verify&&scenery)throw Error('Missing island scenery hook');
   // Three prepares the visible programs on demand. Compiling every hidden
   // material here blocks the first frame, especially on a new device.
-  change(/  const q=\{p:\[0,-999,[^\n]+\n  scene\.add\(\.\.\.l\);renderer\.initTexture\(tex\);renderer\.compile\(scene,camera\);[^\n]+/,'  renderer.initTexture(tex);');
+  change(/  const q=\{p:\[0,-999,[^\n]+\n  scene\.add\(\.\.\.l\);renderer\.initTexture\(tex\);renderer\.compile\(scene,camera\);[^\n]+/,'');
   change('try{SND.ready();}catch(e){}',`const prepSound=()=>{try{SND.ready();}catch{}};
   if(window.requestIdleCallback)requestIdleCallback(prepSound,{timeout:750});else setTimeout(prepSound,120);`);
   change('new THREE.WebGLRenderer({antialias:false,',
@@ -2126,8 +2134,20 @@ if(renderer.capabilities.isWebGL2)`);
   // Leave flight, teleports and subsequent movement on the normal scheduler.
   change('const gone=d>rdNow()+1||(c&&c.built)||BUSY.has(k);',
     'if(islandPhone&&d>1&&nearUntil&&waitForNear())break;\n    const gone=d>rdNow()+1||(c&&c.built)||BUSY.has(k);');
-  change(/warmUp\(\);\s*initialBuild\(\);loadVehicles\(\);/,
-    'initialBuild();if(POOL.length)processQueue();warmUp();loadVehicles();');
+  // Send the first ground jobs before constructing the harbour characters.
+  // Preserve initial placement for riders and high-altitude starts.
+  change(/startVoyage\(\);warmUp\(\);\s*initialBuild\(\);loadVehicles\(\);/,
+    `const queueEarly=POOL.length&&DIM===0&&!P.fly&&!P.glide&&P.y<SEA+200&&!ISLE?.restoredScenery;
+  if(queueEarly){initialBuild();processQueue();}
+  startVoyage();
+  if(!queueEarly){initialBuild();if(POOL.length)processQueue();}
+  warmUp();loadVehicles();`);
+  change('renderer.render(scene,camera);',`renderer.render(scene,camera);
+  if(!firstGroundDrawn&&started&&(aboveWorld()||chunks.get(ckey(Math.floor(P.x)>>4,Math.floor(P.z)>>4))?.built)){
+    firstGroundDrawn=true;
+    performance.mark('island-first-ground');
+  }`);
+  change('function loop(at){','let firstGroundDrawn=false;\nfunction loop(at){');
   change('function setSaver(v){','function setSaver(v,automatic=false){');
   change("saver=v;keep('saver',v?'1':'0');","saver=v;if(!automatic)keep('saver',v?'1':'0');");
   change('tuneLevel(work);if(resOff)return;','adaptFrames(work);tuneLevel(work);if(resOff)return;');
@@ -2154,7 +2174,18 @@ if(renderer.capabilities.isWebGL2)`);
     "noteDragonOp();await opVault.keep(k).catch(()=>toast('Could not remember OP on this device'));if(n!==opTry)return;");
   change('try{sessionStorage.removeItem(OPKEY);}catch(e){}',
     "opVault.clear().catch(()=>toast('Could not remove device grant'));");
-  change('await startNet();','monitorPower();restoreDragonOp().catch(()=>{});await startNet();');
+  // Static terrain and GPU upload need no player or edit records. Wait for
+  // moderation and local edits before resolving spawn or asking for meshes.
+  const netStart='await startNet();',spawn='spawnPt=findSpawn();';
+  const boot=game.indexOf(netStart),place=game.indexOf(spawn,boot);
+  const prep='monitorPower();restoreDragonOp().catch(()=>{});';
+  if(boot>=0&&place>boot&&place-boot<1024&&game.indexOf(spawn)===place){
+    change(netStart,prep+'const localNet=startNet();renderer.initTexture(tex);');
+    change(spawn,"await localNet;performance.mark('island-local-ready');"+spawn);
+  }else{
+    if(verify)throw Error('Missing Dragon World boot order');
+    change(netStart,prep+'await startNet();renderer.initTexture(tex);');
+  }
   // A named grant never receives the OP secret. Only the Worker can sign orders for it.
   change('const isOp=()=>!window.BATTLE&&!!OP,','const isOp=()=>!window.BATTLE&&!!(OP||ACCOUNT?.role?.granted),');
   change('if(!isOp()||HEARD.has(m.k))','if(!OP||HEARD.has(m.k))');
@@ -2198,17 +2229,39 @@ if(renderer.capabilities.isWebGL2)`);
   const disk="const disk=o.volatile||typeof indexedDB==='undefined'?null:await openDisk(o.root);";
   const signer='const signer=await makeSigner(o.root),stores=[];';
   if(net?.includes(api)&&net.includes(disk)&&net.includes(signer)){
-    files['net.js']=net.replace(api,`let pending;
+    // Read keys and values from the same readonly transaction. The original
+    // cursor remains available on older browsers and after a failed bulk read.
+    const all='all:()=>new Promise(res=>{';
+    const rows='if(disk)for(const [k,v] of await disk.all()){';
+    if(!net.includes(all)||!net.includes(rows))throw Error('Missing local edit reader');
+    files['net.js']=net.replace(all,`async all(){
+          try{
+            const store=db.transaction('c','readonly').objectStore('c');
+            if(store.getAllKeys&&store.getAll){
+              const read=q=>new Promise((resolve,reject)=>{
+                q.onsuccess=()=>resolve(q.result);q.onerror=()=>reject(q.error);
+              });
+              const [keys,values]=await Promise.all([read(store.getAllKeys()),read(store.getAll())]);
+              if(keys.length===values.length)return keys.map((k,i)=>[k,values[i]]);
+            }
+          }catch{}
+          return this.cursor();
+          },
+          cursor:()=>new Promise(res=>{`)
+      .replace(api,`let pending;
       function prepare(root){
         const db=typeof indexedDB==='undefined'?null:openDisk(root);
+        const records=db?.then(d=>d?.all());
+        records?.catch(()=>{});
         const auth=makeSigner(root);
         auth.catch(()=>{});
-        pending={root,db,auth};
+        pending={root,db,auth,records};
       }
       const api={prepare,createNet,createDirect,EditStore,makeParser,packet};`)
       .replace(disk,`const early=!o.volatile&&pending?.root===o.root?pending:null;
         pending=null;
         const disk=early?await early.db:o.volatile||typeof indexedDB==='undefined'?null:await openDisk(o.root);`)
+      .replace(rows,'if(disk)for(const [k,v] of await (early?.records||disk.all())){')
       .replace(signer,'const signer=await (early?.auth||makeSigner(o.root)),stores=[];');
     change('const ACCOUNT=window.islandAccount;', 'const ACCOUNT=window.islandAccount;\nif(ACCOUNT&&!window.BATTLE)BlockNet.prepare(WORLD);');
   }
