@@ -11,6 +11,7 @@
 <link rel="icon" type="image/png" sizes="192x192" href="./icon-192.png">
 <link rel="manifest" href="./manifest.webmanifest">
 <link rel="preconnect" href="https://blockcraft-island-login.pages.dev" crossorigin>
+<link rel="preload" as="image" href="./island-moonrise.webp">
 <script>
 // On a phone the game is always sideways, also when the phone is held upright: the page then only holds a frame with the
 // game in it and turns that frame. Inside, everything is as on a wide screen, the places of the fingers too.
@@ -1174,19 +1175,37 @@ function dragonScenery(asset){
 #islandUpdate{position:fixed;top:max(10px,var(--st));left:50%;transform:translateX(-50%);z-index:1100;max-width:90%;width:max-content;text-align:center;color:#fff6dc;background:#102338f2;border:2px solid #688c9c;box-shadow:0 3px #06101c;padding:8px 14px;font:600 14px/1.35 system-ui;pointer-events:none}
 
 .acQuick,#acct.quick .acBox{display:none}
-#acct.quick .acQuick{display:grid;text-align:center;gap:14px;color:#fff6dc;font:clamp(22px,5vw,42px) Blockcraft,monospace;letter-spacing:.08em;text-shadow:0 4px #081721;animation:quickShow .15s .28s both}
-.acQuick small{font:500 14px system-ui;letter-spacing:normal;color:#c0d7de;text-shadow:none}
-#acct .acQuick{justify-items:center}
-#acct #acMeter{display:block;width:min(230px,66vw);height:6px;border:0;border-radius:3px;overflow:hidden;background:#29495e;accent-color:#87e1d3}
-#acMeter::-webkit-progress-bar{background:#29495e}
-#acMeter::-webkit-progress-value{background:#87e1d3}
-#acMeter::-moz-progress-bar{background:#87e1d3}
-#acMeter:indeterminate{background:linear-gradient(90deg,#29495e 20%,#87e1d3,#29495e 80%) 0 0/200% 100%!important;animation:acWaiting 1.5s linear infinite}
+#acct.quick .acQuick{
+  display:block;position:absolute;inset:0;overflow:hidden;text-align:center;color:#fff6dc;
+  background:linear-gradient(transparent 69%,#041335a8 88%,#030d2ba8),url('./island-moonrise.webp') center 63%/cover no-repeat;
+  animation:quickShow .22s both;
+}
+.acWordmark{
+  position:absolute;inset:21% 0 auto;transform:translateY(-50%);
+  font:clamp(24px,min(8.5vw,12vh),128px)/1 Blockcraft,monospace;letter-spacing:.045em;padding-left:.045em;
+  text-shadow:0 .045em #ffcc75,0 .095em #a75049,0 .15em #111540,0 .18em .28em #090e4d;
+}
+.acVoyage{
+  position:absolute;bottom:max(7%,var(--sb,0px));left:50%;transform:translateX(-50%);
+  width:min(78%,clamp(230px,28vw,510px));display:grid;gap:clamp(8px,1.6vh,20px);
+}
+.acVoyage small{font:clamp(13px,min(1.65vw,2.9vh),25px)/1.25 Blockcraft,monospace;text-shadow:0 2px #030e2d,0 0 6px #030e2d}
+#acct #acMeter{
+  --water:linear-gradient(#d3fff1 0 28%,#60eadb 28% 72%,#24a7bc 72%);
+  display:block;appearance:none;width:100%;height:clamp(10px,1.65vh,20px);
+  border:2px solid #071734;border-radius:0;box-shadow:0 0 0 1px #82b6da,0 4px #061339;
+  background:#153356;accent-color:#60eadb;
+}
+#acMeter::-webkit-progress-bar{background:transparent}
+#acMeter::-webkit-progress-value{background:var(--water)}
+#acMeter::-moz-progress-bar{background:var(--water)}
+#acct #acMeter:indeterminate{background:var(--water) center/32% 100% no-repeat #153356;animation:acWaiting 1.65s ease-in-out infinite alternate}
 #acMeter:indeterminate::-webkit-progress-bar{background:transparent}
-@keyframes acWaiting{to{background-position:-200% 0}}
-@media(prefers-reduced-motion:reduce){#acMeter:indeterminate{animation:none}}
+#acMeter:indeterminate::-moz-progress-bar{background:transparent}
+@keyframes acWaiting{from{background-position:left}to{background-position:right}}
+@media(max-height:430px){.acVoyage{bottom:max(5%,var(--sb,0px))}}
 @keyframes quickShow{from{opacity:0}to{opacity:1}}
-@media(prefers-reduced-motion:reduce){#acct.quick .acQuick{animation:none}}
+@media(prefers-reduced-motion:reduce){#acct.quick .acQuick,#acct #acMeter:indeterminate{animation:none}}
 #islandCompass{position:absolute;top:calc(6px + var(--st));left:50%;transform:translateX(-50%);pointer-events:none;z-index:2}
 .touchy #islandCompass{top:calc(49px + var(--st))}
 #islandCompass[hidden],#islandMapBar[hidden],#islandMapBar button[hidden]{display:none}
@@ -1203,7 +1222,7 @@ function dragonScenery(asset){
 @media(max-width:550px){#islandMapBar{font-size:11px}#islandMapBar [data-info]{padding:0 4px;white-space:normal}#islandMapBar button{padding-inline:6px;flex-shrink:0}}
 @media(max-width:1150px){body:not(.touchy) #ui:has(#islandCompass:not([hidden])) #hud{transform-origin:0 0;transform:scale(min(1,1.45 / var(--g)))}}
 #islandMapBar svg{pointer-events:none}
-.acBrand span{letter-spacing:2px;font-size:.48em}.acBrand span:before,.acBrand span:after{width:14px}
+
 </style>
 <script>window.prepareIslandAccount=room=>{
 const endpoint='https://blockcraft-island-login.pages.dev';
@@ -1508,8 +1527,14 @@ function session(account){
 
 return new Promise(resolve=>{
   const root=document.createElement('main');root.id='acct';
-  root.innerHTML=`<div class="acQuick" role="status">ISLAND<small id="acStage">Checking your session…</small><progress id="acMeter" aria-label="Opening Dragon World" max="100"></progress></div><section class="acBox"><aside>
-    <div class="acBrand">ISLAND<span>DRAGON WORLD</span></div>
+  root.innerHTML=`<div class="acQuick" role="status">
+    <div class="acWordmark">ISLAND</div>
+    <div class="acVoyage">
+      <small id="acStage">Checking your session…</small>
+      <progress id="acMeter" aria-label="Opening Island" max="100"></progress>
+    </div>
+  </div><section class="acBox"><aside>
+    <div class="acBrand">ISLAND</div>
     </aside><form class="acForm" autocomplete="off" novalidate>
     <h1 id="acTitle" aria-live="polite">Welcome back</h1>
     <p id="acInfo" role="status">Checking your session…</p>
@@ -1617,7 +1642,8 @@ return new Promise(resolve=>{
     for(const entry of await cache.keys())if(entry.url!==assetKey.href)await cache.delete(entry);
   }
   offerIslandInstall();
-  const denied='Could not open Dragon World. Sign in again.';
+  const denied='Could not open Island. Sign in again.';
+  const entryMessage=text=>text.replace(/Dragon (?:World|Test|333)/gi,'Island');
   function conflict(data){
     if(!data.conflict)return false;
     root.classList.remove('quick');take=data.conflict;
@@ -1707,7 +1733,7 @@ return new Promise(resolve=>{
     catch{throw Error('Could not load Island. Check your connection and retry.');}
     finally{clearTimeout(timeout);controller.abort();receiving=false;}
     progress.value=100;
-    phase('Preparing Dragon World…');
+    phase('Preparing Island…');
     const files=await new Response(new Blob([clear]).stream().pipeThrough(new DecompressionStream('gzip'))).json();
     if(!files['game.js']||!files['dragon-hunts.js'])throw Error('Missing game files.');
     // Only inflate the base terrain if prepared scenery is unavailable.
@@ -1872,7 +1898,7 @@ return new Promise(resolve=>{
     }catch(e){
       root.classList.remove('quick');
       if(e.status===401||!token){user=null;take=undefined;showLogin();}
-      pin.value='';err.hidden=false;err.textContent=e.message||'Could not sign in.';
+      pin.value='';err.hidden=false;err.textContent=entryMessage(e.message||'Could not sign in.');
       if(user&&token&&!take&&(!navigator.onLine||e.status>=500||e.message.startsWith('Could not reach')||e.message.startsWith('Could not load Island'))){
         waiting=true;retryTimer=setTimeout(retryJoin,delay);delay=Math.min(delay*2,30000);
         $('acInfo').textContent='Reconnecting automatically…';
@@ -1912,7 +1938,7 @@ return new Promise(resolve=>{
       $('acInfo').textContent='Reconnecting automatically…';
       return;
     }
-    showLogin();err.hidden=false;err.textContent=e.message||'Could not connect';
+    showLogin();err.hidden=false;err.textContent=entryMessage(e.message||'Could not connect');
   }
   async function init(){
     if(token){
@@ -1925,7 +1951,7 @@ return new Promise(resolve=>{
         user=account;
         if(!notice){go.disabled=false;await play(true);return;}
         input.required=pin.required=false;go.disabled=false;go.textContent='Play as '+user.name;
-        back.hidden=false;back.textContent='Sign out';err.hidden=false;err.textContent=notice;return;
+        back.hidden=false;back.textContent='Sign out';err.hidden=false;err.textContent=entryMessage(notice);return;
       }
       forget(token);
     }
@@ -1963,8 +1989,8 @@ const COMMIT="",HASH={},BUILT=0,SIZE={};
 <script>
 (async()=>{
   const islandScript=document.currentScript;
-  window.dragon333Version="0.1.53";
-  window.islandClientReady=true; // shell fbb0706c40a65ac0
+  window.dragon333Version="0.1.54";
+  window.islandClientReady=true; // shell daeab9c993e589bc
   const files=await islandEntry;
   islandEntry=null;
   if(!window.islandAccount||!files)return;
