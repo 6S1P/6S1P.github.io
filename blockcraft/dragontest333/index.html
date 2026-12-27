@@ -1963,7 +1963,7 @@ const COMMIT="",HASH={},BUILT=0,SIZE={};
 <script>
 (async()=>{
   const islandScript=document.currentScript;
-  window.dragon333Version="0.1.43";
+  window.dragon333Version="0.1.44";
   window.islandClientReady=true; // shell 9e60fcd70e82e4c3
   const files=await islandEntry;
   islandEntry=null;
@@ -2165,6 +2165,23 @@ if(renderer.capabilities.isWebGL2)`);
       .replace(signer,'const signer=await (early?.auth||makeSigner(o.root)),stores=[];');
     change('const ACCOUNT=window.islandAccount;', 'const ACCOUNT=window.islandAccount;\nif(ACCOUNT&&!window.BATTLE)BlockNet.prepare(WORLD);');
   }
+  // Charlie uses Q for the camera on both origins. Import the browser's
+  // bindings once, keeping later changes separate from other players.
+  change('const KEYOF={},ACTOF={}',`const cameraQ=ACCOUNT?.name?.toLowerCase()==='charlie';
+    const controlKey=cameraQ?'keys.dragon.'+ACCOUNT.id:'keys';
+    if(cameraQ)Object.assign(FIRST,{KeyV:'KeyQ',KeyQ:'KeyV'});
+    const KEYOF={},ACTOF={}`);
+  change("o=JSON.parse(kept('keys'));",`const own=kept(controlKey);
+    o=JSON.parse(own??kept('keys'));
+    if(cameraQ&&own==null&&o&&typeof o==='object'){
+      const oldView=o.KeyV||'F3';
+      const prior=USUAL.find(a=>(o[a]||(a==='KeyQ'?'KeyQ':a==='KeyV'?'F3':FIRST[a]||a))==='KeyQ');
+      if(prior&&prior!=='KeyV')
+        o[prior]=prior==='KeyQ'&&oldView==='F3'&&!Object.values(o).includes('KeyV')?'KeyV':oldView;
+      o.KeyV='KeyQ';
+    }`);
+  change("keep('keys',JSON.stringify","keep(controlKey,JSON.stringify");
+  change("keep('keys','')","keep(controlKey,'')");
   // Launch uses the original world, storage and terrain. Ignore only the
   // pre-launch quest records, including late replies from offline stores.
   if(globalThis.islandAccount?.launchedAt||verify){
