@@ -606,6 +606,14 @@ if(window===window.top){
         },4500);
         return;
       }
+      // A player can return before the first join completes. Let the worker
+      // reuse this navigation from the HTTP cache without a second transfer.
+      const parsed=document.readyState==='loading'
+        ?new Promise(ok=>document.addEventListener('DOMContentLoaded',ok,{once:true})):Promise.resolve();
+      Promise.all([parsed,sw.ready]).then(([,active])=>{
+        const revision=window.dragon333Version;
+        if(revision&&active.scope===reg.scope)active.active?.postMessage({prime333:revision});
+      }).catch(()=>{});
       const warm=()=>sw.ready.then(active=>{if(active.scope===reg.scope)active.active?.postMessage('warm');});
       playable.then(warm);
     }).catch(()=>{});
@@ -864,7 +872,7 @@ function dragonScenery(asset){
     if(offset!==data.byteLength)throw Error('Invalid scenery');
     return {atlas,width:meta.width,height:meta.height,base};
   }
-  return async (raw,id,starterKey)=>{
+  async function matchesRelease(){
     if(!window.islandClientReady&&document.readyState==='loading'){
       await new Promise(ok=>document.addEventListener('DOMContentLoaded',ok,{once:true}));
     }
@@ -874,7 +882,12 @@ function dragonScenery(asset){
     // metadata must never load stale terrain.
     const a=script.indexOf('// Dragon Test '+'333 updates'),b=script.indexOf('// Island display '+'labels',a);
     const hash=await subtle.digest('SHA-256',enc.encode(script.slice(a,b)));
-    if(a<0||b<=a||Array.from(new Uint8Array(hash),v=>v.toString(16).padStart(2,'0')).join('')!==patch)return;
+    return a>=0&&b>a&&Array.from(new Uint8Array(hash),v=>v.toString(16).padStart(2,'0')).join('')===patch;
+  }
+  return async (raw,id,starterKey)=>{
+    // A large update can still be in flight. Open read-only local scenery
+    // concurrently, but never expose or write it until the patch matches.
+    const verified=matchesRelease().catch(()=>false);
     const salt=enc.encode(revision);
     const root=await subtle.importKey('raw',raw,'HKDF',false,['deriveKey']);
     const derive=info=>subtle.deriveKey({name:'HKDF',hash:'SHA-256',salt,info:enc.encode(info+asset.href)},root,
@@ -885,9 +898,10 @@ function dragonScenery(asset){
       const data=await pending;
       if(data?.byteLength>28&&data.byteLength<max)return open(k,data).catch(()=>null);
     };
-    const [previous,saved,maps]=await Promise.all([
-      read(tiles,tileKey,4000030),read(scenes,key,48000000),read(levels,levelKey,4000030)
+    const [previous,saved,maps,valid]=await Promise.all([
+      read(tiles,tileKey,4000030),read(scenes,key,48000000),read(levels,levelKey,4000030),verified
     ]);
+    if(!valid)return;
     tile.data=previous;
     tile.levels=maps;
     tile.keepLevels=async blob=>store(levelKey,await blob.arrayBuffer(),'-levels');
@@ -1673,6 +1687,7 @@ return new Promise(resolve=>{
   }
   back.onclick=async()=>{if(working)return;waiting=false;clearTimeout(retryTimer);try{await api('logout',{id:user.id});}finally{location.replace(location.pathname);}};
   async function enter(target,fields,resuming,op='enter'){
+    if(op==='launch')performance.mark('island-session-request');
     const request=()=>api(op,{...fields,id:user.id,take},false,0,target);
     let data=await request();
     if(resuming&&data.conflict&&performance.getEntriesByType('navigation')[0]?.type==='reload'){
@@ -1916,6 +1931,7 @@ return new Promise(resolve=>{
       const files=await opening;
       if(!files)return;
       const data=window.islandAccount;
+      performance.mark('island-files-ready');
       phase('Building nearby terrain…');
       window.removeEventListener('online',retryJoin);document.removeEventListener('visibilitychange',retryJoin);
       $('nameIn').value=data.name;$('nameIn').readOnly=true;
@@ -2025,8 +2041,8 @@ const COMMIT="",HASH={},BUILT=0,SIZE={};
 <script>
 (async()=>{
   const islandScript=document.currentScript;
-  window.dragon333Version="0.1.66";
-  window.islandClientReady=true; // shell c7c9f525b48d3ba6
+  window.dragon333Version="0.1.67";
+  window.islandClientReady=true; // shell ee8565e307eeb842
   const files=await islandEntry;
   islandEntry=null;
   if(!window.islandAccount||!files)return;
