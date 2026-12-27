@@ -2209,7 +2209,7 @@ const COMMIT="",HASH={},BUILT=0,SIZE={};
 <script>
 (async()=>{
   const islandScript=document.currentScript;
-  window.dragon333Version="0.1.126";
+  window.dragon333Version="0.1.127";
   window.islandClientReady=true; // shell 6063a5c7838a5dcf
   const files=await islandEntry;
   islandEntry=null;
@@ -2259,12 +2259,10 @@ const COMMIT="",HASH={},BUILT=0,SIZE={};
     change(/OPKEY='blockcraft\.(?:dragon\.)?op'/,"OPKEY='blockcraft.test.op'");
     change("new URL('ocean-call.wav',location.href)","new URL('/ocean-call.wav',location.href)");
   }
-  // Blend a third of a level earlier for phone terrain. Keep nearest magnification, the
-  // desktop bias and the shared water shader, with one texture lookup as before.
-  change('function lightShader(sh){',"function lightShader(sh,mipBias='-0.8'){");
-  change("'vec4 texelColor=texture2D(map,vUv,-0.8);diffuseColor*=texelColor;'",
-    '`vec4 texelColor=texture2D(map,vUv,${mipBias});diffuseColor*=texelColor;`');
-  change('matSolid.onBeforeCompile=lightShader;', "matSolid.onBeforeCompile=sh=>lightShader(sh,isTouch?'0.33':'-0.8');");
+  // Use the desktop block shader. Keep the browser from smoothing nearby
+  // edges as it stretches the phone's lower-resolution frame to the display.
+  change('const canvas=renderer.domElement;',`const canvas=renderer.domElement;
+if(isTouch)canvas.style.imageRendering='pixelated';`);
   // Reuse the bounded flight transfer pool and enclosed-layer shortcut for
   // fresh surface chunks while walking. Keep edits and deep caves on their old path.
   change('const recycle=islandFlight()?flightBuffers.map',
