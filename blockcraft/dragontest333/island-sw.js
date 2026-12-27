@@ -40,6 +40,10 @@ async function incremental(old){
   return new Response(bytes,{headers:{'Content-Type':'text/html; charset=utf-8','ETag':tag(probe),'Last-Modified':modified}});
 }
 
+function completePage(page){
+  return page.includes("prepareIslandAccount('island-dragontest333')")&&
+    page.includes('watchIslandUpdates(islandScript,')&&page.trimEnd().endsWith('</html>');
+}
 function refresh(url){
   if(pending.has(url))return pending.get(url);
   const task=(async()=>{
@@ -51,8 +55,7 @@ function refresh(url){
     if(response.ok&&!response.redirected){
       if(url===html){
         const page=await response.clone().text();
-        if(!page.includes("prepareIslandAccount('island-dragontest333')")||
-          !page.includes('watchIslandUpdates(islandScript,')||!page.trimEnd().endsWith('</html>'))throw Error('Incomplete page');
+        if(!completePage(page))throw Error('Incomplete page');
         if(old&&Date.parse(old.headers.get('last-modified'))>Date.parse(response.headers.get('last-modified')))return old;
       }
       if(cache)await cache.put(url,response.clone()).catch(()=>{});
@@ -78,15 +81,38 @@ self.addEventListener('fetch',event=>{
   const cached=caches.match(url,{cacheName}).catch(()=>null);
   // The running game checks releases after launch. A reload must not wait
   // for the CDN or start competing with the account and game downloads.
+  // A missing navigation shell should stream from the proxied homepage.
+  // Keep /index.html for update checks and never cache a partial page.
+  if(page){
+    const rotated=phone&&r.destination==='document'&&!u.searchParams.has('frame')&&
+      (r.headers.get('sec-ch-ua-mobile')==='?1'||/Android|iPhone|iPad|iPod/.test(self.navigator.userAgent)||
+        caches.match(phoneFlag,{cacheName}).catch(()=>null));
+    const network=(async()=>{
+      if(await rotated||await cached)return;
+      const response=await fetch(home,{credentials:'omit',redirect:'error'});
+      if(!response.ok||!response.headers.get('content-type')?.startsWith('text/html'))throw Error('Missing homepage');
+      return response;
+    })();
+    event.waitUntil(network.then(async response=>{
+      if(!response)return;
+      const copy=response.clone();
+      if(!completePage(await copy.clone().text()))return;
+      const cache=await caches.open(cacheName);
+      if(!pending.has(html)&&!await cache.match(html))await cache.put(html,copy);
+    }).catch(()=>{}));
+    event.respondWith((async()=>{
+      if(await rotated)return new Response(phone,{headers:{'Content-Type':'text/html; charset=utf-8'}});
+      const hit=await cached;
+      if(hit)return hit;
+      try{return await network;}catch{return refresh(html);}
+    })());
+    return;
+  }
   const network=cached.then(hit=>{
-    if(!hit||!page&&r.cache==='reload')return refresh(url);
+    if(!hit||r.cache==='reload')return refresh(url);
   });
   event.waitUntil(network.catch(()=>{}));
   event.respondWith((async()=>{
-    if(page&&phone&&r.destination==='document'&&!u.searchParams.has('frame')&&
-      (r.headers.get('sec-ch-ua-mobile')==='?1'||/Android|iPhone|iPad|iPod/.test(self.navigator.userAgent)||await caches.match(phoneFlag,{cacheName}).catch(()=>null))){
-      return new Response(phone,{headers:{'Content-Type':'text/html; charset=utf-8'}});
-    }
     const hit=await cached;
     if(hit)return hit;
     try{return (await network).clone();}catch{return fetch(r);}
