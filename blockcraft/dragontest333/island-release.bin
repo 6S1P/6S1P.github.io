@@ -1488,7 +1488,7 @@ function forget(t){
 }
 async function api(op,data={},keepalive=false,retry=1,targetRoom=room){
   const read=op==='me'||op==='check';
-  const ctrl=new AbortController(),timeout=setTimeout(()=>ctrl.abort(),read?9000:op==='enter'||op==='logout'?30000:18000);
+  const ctrl=new AbortController(),timeout=setTimeout(()=>ctrl.abort(),read?9000:op==='launch'&&data.take?35000:op==='enter'||op==='logout'?30000:18000);
   const t=token;
   try{
     const res=await fetch(endpoint+'/api/'+op,{method:'POST',priority:['login','register','launch','enter'].includes(op)?'high':'auto',body:JSON.stringify({...data,room:targetRoom,token:t,dragonProtocol:1,mapProtocol:1}),
@@ -1790,6 +1790,9 @@ function session(account){
           }else data=await api('enter',{id,pending,take:ticket},false,0);
         }
       }
+      // A suspended phone can miss the socket's end message. If another
+      // browser is playing, return to explicit Play instead of auto-launching.
+      if(data.conflict&&!waiting){finish('Playing in another browser.');return;}
       if(data.conflict||!data.lease||!data.ticket||data.id!==id){finish();return;}
       if(ended||data.launchedAt!==account.launchedAt||
          waiting&&['name','mapBaseline','orderPublic'].some(k=>data[k]!==account[k])||!fields.every(k=>data.values?.[k]===saved[k])){
@@ -2420,7 +2423,21 @@ return new Promise(resolve=>{
     if(!attempted)refresh();
     return true;
   }
-  let retryTimer,delay=350,waiting=false;
+  let retryTimer,delay=350,waiting=false,transferRetries=0;
+  function retryTransfer(){
+    // Continue here approved exactly one ticket. The server compares it
+    // again on every attempt and returns a conflict if the holder changed.
+    progress.hidden=true;
+    $('acTitle').textContent='Switching devices';
+    err.hidden=true;
+    if(transferRetries>=2){
+      $('acInfo').textContent='Still signed in. Try switching devices again when your connection is back.';
+      return;
+    }
+    $('acInfo').textContent=navigator.onLine?'Waiting for your save. Retrying automatically…':'Waiting for a connection…';
+    waiting=true;
+    retryTimer=setTimeout(retryJoin,1000*++transferRetries);
+  }
   function reconnect(){
     waiting=true;
     clearTimeout(retryTimer);
@@ -2434,16 +2451,17 @@ return new Promise(resolve=>{
     $('acInfo').textContent='You’re signed in. We’ll keep trying automatically.';
   }
   function retryJoin(){
-    if(!waiting||working||document.hidden||!navigator.onLine||!token||take)return;
+    if(!waiting||working||document.hidden||!navigator.onLine||!token)return;
     clearTimeout(retryTimer);
-    if(user)play(true);
+    if(take&&local(sessionKey)!==token){waiting=false;location.reload();return;}
+    if(user)play(!take);
     else{waiting=false;init().catch(retryInit);}
   }
   window.addEventListener('online',retryJoin);
   document.addEventListener('visibilitychange',retryJoin);
   async function play(resuming=false){
     if(working)return;
-    if(!waiting)delay=350;
+    if(!waiting){delay=350;transferRetries=0;}
     canSignOut=false;
     clearTimeout(retryTimer);waiting=false;working=true;go.disabled=back.disabled=toggle.disabled=true;err.hidden=true;
     try{
@@ -2518,7 +2536,9 @@ return new Promise(resolve=>{
       pin.value='';err.hidden=false;err.textContent=entryMessage(e.message||'Could not sign in.');
       if(user){
         go.textContent='Retry';back.hidden=false;back.textContent='Cancel';
-        if(token&&!take&&(!navigator.onLine||e.status>=500||e.status===408||/^Could not (reach|load)\b/.test(e.message)))reconnect();
+        const interrupted=e.status>=500||e.status===408||/^Could not (reach|load)\b/.test(e.message);
+        if(take&&(interrupted||e.status===409&&e.message==='A save is in progress. Try again.'))retryTransfer();
+        else if(token&&!take&&(!navigator.onLine||interrupted))reconnect();
       }
       else {input.readOnly=false;confirmPin.value='';if(input.value.trim())pin.focus();}
     }finally{working=false;pin.readOnly=false;go.disabled=back.disabled=toggle.disabled=false;}
@@ -2557,6 +2577,18 @@ return new Promise(resolve=>{
     showLogin();err.hidden=false;err.textContent=entryMessage(e.message||'Could not connect');
   }
   async function init(){
+    // A backgrounded phone may reload after losing its session. Don't
+    // open another visit while nobody is looking at that tab.
+    if(token&&document.hidden){
+      const visible=()=>{
+        if(document.hidden)return;
+        document.removeEventListener('visibilitychange',visible);
+        if(local(sessionKey)!==token)location.reload();
+        else init().catch(retryInit);
+      };
+      document.addEventListener('visibilitychange',visible);
+      return;
+    }
     if(!notice&&window.islandReleaseCheck?.newer){root.classList.add('quick');openLatest();return;}
     if(token){
       if(!notice)root.classList.add('quick');
@@ -2612,8 +2644,8 @@ const COMMIT="",HASH={},BUILT=0,SIZE={};
 <script>
 (async()=>{
   const islandScript=document.currentScript;
-  window.dragon333Version="0.1.145";
-  window.islandClientReady=true; // shell 1240d88f09810355
+  window.dragon333Version="0.1.146";
+  window.islandClientReady=true; // shell 17b820016891df03
   const files=await islandEntry;
   islandEntry=null;
   if(!window.islandAccount||!files)return;
