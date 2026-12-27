@@ -1309,11 +1309,11 @@ function dragonScenery(asset){
   <div id="cmdbar"><div id="cmdhint"></div><form class="crow" id="cmdform" action="#"><input id="cmdinput" type="text" autocomplete="off" autocapitalize="off" enterkeyhint="send" spellcheck="false"><button type="button" id="cmdup" aria-label="Previous command or message" title="Previous command or message">&#8593;</button><div id="cmdgo">SEND</div><div id="cmdx"><i data-px="x"></i></div></form><div id="quick"></div></div>
   <div id="err"></div>
   <div id="overlay" class="gui scr">
-    <canvas id="logo" class="tl"></canvas>
+    <canvas id="logo" hidden></canvas>
     <div class="box">
       <h1 class="pz">Game Menu</h1>
-      <div id="nameRow" class="tl"><label for="nameIn">Your Name</label><input id="nameIn" type="text" maxlength="16" placeholder="type it here" autocomplete="off" autocapitalize="words" spellcheck="false" enterkeyhint="go"></div>
-      <div class="btn play" id="playTxt">loading...</div>
+      <input id="nameIn" type="hidden">
+      <div class="btn play" id="playTxt">Back to Game</div>
       <div class="two2 pz"><div class="btn" id="mapBtn">World Map</div><div class="btn" id="lookBtn2">Customize Skin...</div><div class="btn" id="pauseKeys">Key Binds...</div></div>
       <div class="btn" id="setBtn">Options...</div>
       <div class="btn pz" id="quitBtn">Save and Quit to Title</div>
@@ -1418,7 +1418,9 @@ function dragonScenery(asset){
 @container (width < 560px) or (height < 245px){.acBox aside:has(+form.loading)::after{display:none}}
 #islandUpdate{position:fixed;top:max(10px,var(--st));left:50%;transform:translateX(-50%);z-index:1100;max-width:90%;width:max-content;text-align:center;color:#fff6dc;background:#102338f2;border:2px solid #688c9c;box-shadow:0 3px #06101c;padding:8px 14px;font:600 14px/1.35 system-ui;pointer-events:none}
 
+#overlay:not(.started),#overlay #logo{display:none!important}
 .acQuick,#acct.quick .acBox{display:none}
+#acReload{justify-self:center;min-height:44px;padding:8px 24px;color:#fff6dc;background:#102338;border:2px solid #72dbd2;cursor:pointer;font:16px Blockcraft,monospace}
 #acct.quick .acQuick{
   display:block;position:absolute;inset:0;overflow:hidden;text-align:center;color:#fff6dc;
   background:#111b54 url('data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCA2NDAgMzYwIj4NCjxkZWZzPg0KPGxpbmVhckdyYWRpZW50IGlkPSJza3kiIHgyPSIwIiB5Mj0iMSI+PHN0b3Agc3RvcC1jb2xvcj0iIzBhMTU1YyIvPjxzdG9wIG9mZnNldD0iLjQ4IiBzdG9wLWNvbG9yPSIjMzIzNTljIi8+PHN0b3Agb2Zmc2V0PSIuODMiIHN0b3AtY29sb3I9IiNjYTc4YjYiLz48c3RvcCBvZmZzZXQ9IjEiIHN0b3AtY29sb3I9IiNmZmI4ODkiLz48L2xpbmVhckdyYWRpZW50Pg0KPGxpbmVhckdyYWRpZW50IGlkPSJzZWEiIHgyPSIwIiB5Mj0iMSI+PHN0b3Agc3RvcC1jb2xvcj0iIzMxYmJkMyIvPjxzdG9wIG9mZnNldD0iLjQiIHN0b3AtY29sb3I9IiMxMDU5ODYiLz48c3RvcCBvZmZzZXQ9IjEiIHN0b3AtY29sb3I9IiMwNzE2M2QiLz48L2xpbmVhckdyYWRpZW50Pg0KPHBhdGggaWQ9InBpbmUiIGQ9Ik0wIDBsLTYgMTdoM2wtNiAxMmg1bC04IDE0aDI0TDQgMjloNUwzIDE3aDN6Ii8+DQo8cGF0aCBpZD0ic3RhciIgZD0iTTAtNGwxIDMgMyAxLTMgMS0xIDMtMS0zLTMtMSAzLTF6Ii8+DQo8L2RlZnM+DQo8cGF0aCBmaWxsPSJ1cmwoI3NreSkiIGQ9Ik0wIDBoNjQwdjI0MEgweiIvPg0KPGcgZmlsbD0iI2M1ZmFmZiI+PHVzZSBocmVmPSIjc3RhciIgeD0iNzQiIHk9IjUxIi8+PHVzZSBocmVmPSIjc3RhciIgeD0iMTQ1IiB5PSIxMTMiLz48dXNlIGhyZWY9IiNzdGFyIiB4PSI1NDQiIHk9IjQ4Ii8+PHVzZSBocmVmPSIjc3RhciIgeD0iMzgyIiB5PSIyNSIvPjxwYXRoIGQ9Ik0xMTAgMzJoMnYyaC0yek0xNzkgNDdoMnYyaC0yek0yMTkgMTloMnYyaC0yek0zNzMgMTEwaDJ2MmgtMnpNNDI0IDQ0aDJ2MmgtMnpNNTk2IDc4aDJ2MmgtMnpNOTYgOTJoMnYyaC0yeiIvPjwvZz4NCjxjaXJjbGUgY3g9IjQ2OCIgY3k9IjExOSIgcj0iMjUiIGZpbGw9IiNmZmYwYmMiIG9wYWNpdHk9Ii4xMyIvPjxjaXJjbGUgY3g9IjQ2OCIgY3k9IjExOSIgcj0iMjAiIGZpbGw9IiNmZmYzYmYiLz4NCjxwYXRoIGZpbGw9IiM1MTQ3ODgiIGQ9Ik0wIDEyN2gxMDR2MTRoMjd2MzFoMjF2OWgyOXYyN2g1NHYxM2gzOHYxMmg5OHYtN2gyMnYtOWgyOHYtMTZoMjl2LTE1aDE0di05aDU2di0xNmgxMjB2ODZIMHoiLz4NCjxwYXRoIGZpbGw9IiMxOTJjNjgiIGQ9Ik0wIDk0aDYxdjE3aDE5djI4aDEzdjI0aDE2djIwaDM4djloMTV2MjFoMjV2MTRoMTd2MTVIMHpNNjQwIDExMGgtNjJ2MTloLTIwdjIwaC0zMHY4aC0yOHYyMWgtMjB2MjBoLTE4djMwaC0yNHYxNGg0MmwyMC0zNyAyMi0xOWgzM2wxOCAyNCA0IDMyaDYzeiIvPg0KPGcgZmlsbD0iIzA4MWI0MyI+PHVzZSBocmVmPSIjcGluZSIgeD0iMzAiIHk9IjY3Ii8+PHVzZSBocmVmPSIjcGluZSIgeD0iNTEiIHk9IjcyIi8+PHVzZSBocmVmPSIjcGluZSIgeD0iMTAxIiB5PSIxNDciLz48dXNlIGhyZWY9IiNwaW5lIiB4PSI2MDMiIHk9IjgxIi8+PHVzZSBocmVmPSIjcGluZSIgeD0iNTY5IiB5PSIxMDYiLz48cGF0aCBkPSJNMCAxNjdoMjd2MTdoMjJ2MjRoMTZ2MTRoNDR2MThIMHpNNjQwIDE3NWgtMjF2MzJoLTE1djEyaC0xOXYyMWg1NXoiLz48L2c+DQo8cGF0aCBmaWxsPSJ1cmwoI3NlYSkiIGQ9Ik0wIDI0MGg2NDB2MTIwSDB6Ii8+DQo8cGF0aCBmaWxsPSIjZmZkYTkzIiBkPSJNNDQ2IDI0MWg0N3YyaC00N3pNNDU1IDI0N2gyNnYzaC0yNnpNNDQzIDI1NWg0NnYyaC00NnpNNDU4IDI2MWgzN3YyaC0zN3pNNDU1IDI2OGgyNHYyaC0yNHpNNDcxIDI3NmgxNXYyaC0xNXoiLz4NCjxwYXRoIGZpbGw9IiNmZmYxYzkiIGQ9Ik0zMjQgMTk4djQ4aC0yN3oiLz48cGF0aCBmaWxsPSIjZmZhYjc1IiBkPSJNMzI4IDIwOXYzNmgxOHoiLz4NCjxwYXRoIGZpbGw9IiMxNzE4NDIiIGQ9Ik0zMjQgMTk0aDR2NTVoMjlsLTEwIDEwaC00NGwtMTEtMTBoMzJ6Ii8+PHBhdGggZmlsbD0iI2YxNzE1NiIgZD0iTTMyNCAxOTN2NmgtMTV6Ii8+DQo8cGF0aCBzdHJva2U9IiM3NmVkZGMiIHN0cm9rZS13aWR0aD0iMiIgZD0iTTk3IDI1M2g1NW0yMSA4aDg5bTIyIDBoNjltLTQ4IDVoMzdtLTIzIDZoMjVtMzctMjRoMzJtOTUgMTRoNjEiLz4NCjwvc3ZnPg0K') center 63%/cover no-repeat;
@@ -1952,6 +1954,7 @@ return new Promise(resolve=>{
     <div class="acVoyage">
       <small id="acStage">Checking your session…</small>
       <progress id="acMeter" aria-label="Opening Islands" max="100"></progress>
+      <button id="acReload" type="button" hidden>Reload</button>
     </div>
   </div><section class="acBox"><aside>
     <div class="acBrand">ISLANDS</div>
@@ -2487,15 +2490,26 @@ return new Promise(resolve=>{
       $('nameIn').value=data.name;$('nameIn').readOnly=true;
       $('acInfo').textContent='Loading the world for '+data.name+'…';
       go.hidden=back.hidden=true;
-      const done=()=>{
-        if($('overlay').style.display==='none')performance.mark('island-playable');
-        observer.disconnect();clearTimeout(timer);root.remove();$('overlay').inert=false;
+      // A slow startup is still loading. Only the game can dismiss this
+      // screen, including when it finishes after the reload option appears.
+      const overlay=$('overlay'),reload=$('acReload');
+      reload.onclick=()=>location.reload();
+      const timer=setTimeout(()=>{
+        phase('Still loading…');reload.hidden=false;
+      },30000);
+      data.loadFailed=()=>{
+        clearTimeout(timer);phase('Could not open Islands.');
+        meter.hidden=true;reload.hidden=false;
+      };
+      const observer=new MutationObserver(()=>{
+        if(overlay.style.display!=='none')return;
+        observer.disconnect();clearTimeout(timer);delete data.loadFailed;
+        performance.mark('island-playable');
+        root.remove();overlay.inert=false;
         const host=window.frameElement?.id==='sideways'?parent:window;
         host.dispatchEvent(new Event('island-playable'));
-      };
-      const observer=new MutationObserver(()=>{if($('overlay').style.display==='none')done();});
-      observer.observe($('overlay'),{attributes:true,attributeFilter:['style']});
-      const timer=setTimeout(done,30000);
+      });
+      observer.observe(overlay,{attributes:true,attributeFilter:['style']});
       resolve(files);
     }catch(e){
       root.classList.remove('quick');
@@ -2598,8 +2612,8 @@ const COMMIT="",HASH={},BUILT=0,SIZE={};
 <script>
 (async()=>{
   const islandScript=document.currentScript;
-  window.dragon333Version="0.1.142";
-  window.islandClientReady=true; // shell 8b9d1e02aa63cd3d
+  window.dragon333Version="0.1.143";
+  window.islandClientReady=true; // shell be020e362c968af8
   const files=await islandEntry;
   islandEntry=null;
   if(!window.islandAccount||!files)return;
@@ -3135,7 +3149,7 @@ if(renderer.capabilities.isWebGL2)`);
     for(const f of ['ui.js','three.min.js','net.js','submarine.js','boat.js','furniture.js','rides.js','trees.js','island.js','island-harbour.js','dragon-growth.js','dragon-hunts.js','game.js']){
       const s=document.createElement('script');s.textContent=files[f]+'\n//# sourceURL='+f;document.body.appendChild(s);
     }
-  }catch(e){document.getElementById('playTxt').textContent='Could not open the Island. Reload to retry.';}
+  }catch(e){window.islandAccount?.loadFailed?.();}
 })();
 </script>
 </body>
