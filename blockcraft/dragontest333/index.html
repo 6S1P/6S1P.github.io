@@ -2069,7 +2069,7 @@ const COMMIT="",HASH={},BUILT=0,SIZE={};
 <script>
 (async()=>{
   const islandScript=document.currentScript;
-  window.dragon333Version="0.1.84";
+  window.dragon333Version="0.1.85";
   window.islandClientReady=true; // shell f15259ec02fce569
   const files=await islandEntry;
   islandEntry=null;
@@ -2108,12 +2108,62 @@ const COMMIT="",HASH={},BUILT=0,SIZE={};
     }
     edits.push({start,end:start+(match?match[0]:before).length,after});
   };
-  // Use natural mip levels for phone terrain. Keep nearest magnification, the
+  // Blend a third of a level earlier for phone terrain. Keep nearest magnification, the
   // desktop bias and the shared water shader, with one texture lookup as before.
   change('function lightShader(sh){',"function lightShader(sh,mipBias='-0.8'){");
   change("'vec4 texelColor=texture2D(map,vUv,-0.8);diffuseColor*=texelColor;'",
     '`vec4 texelColor=texture2D(map,vUv,${mipBias});diffuseColor*=texelColor;`');
-  change('matSolid.onBeforeCompile=lightShader;', "matSolid.onBeforeCompile=sh=>lightShader(sh,isTouch?'0.0':'-0.8');");
+  change('matSolid.onBeforeCompile=lightShader;', "matSolid.onBeforeCompile=sh=>lightShader(sh,isTouch?'0.33':'-0.8');");
+  // Reuse the bounded flight transfer pool and enclosed-layer shortcut for
+  // fresh surface chunks while walking. Keep edits and deep caves on their old path.
+  change('const recycle=islandFlight()?flightBuffers.map',
+    'const recycle=(islandFlight()||islandPhone&&DIM===0&&!re&&!diving())?flightBuffers.map');
+  // Install the horizon rules together. A previous pack without ground-only
+  // previews must keep its original radii and worker protocol.
+  const horizon=[
+    // Only trim the automatic extension. Require three seconds of stress
+    // and a minute of smooth frames to avoid rebuilding the ring repeatedly.
+    ['function updateFar(dt){',`let phoneShort=false,phoneStress=0,phoneCalm=0;
+function phoneRangeStress(work){
+  if(!islandPhone||!NEWFAR||LEAN||CHOSEN.far!==null||lv!==0)return;
+  const busy=fps<(saver?25:44)||work>(saver?19:12);
+  const calm=fps>=(saver?29:55)&&work<(saver?10:7)&&!queue.length&&!arrived.length;
+  phoneStress=busy?phoneStress+1:0;
+  phoneCalm=calm?phoneCalm+1:0;
+  if(!phoneShort&&phoneStress>=6){phoneShort=true;farT=0;}
+  if(phoneShort&&phoneCalm>=120){phoneShort=false;farT=0;}
+}
+function updateFar(dt,requested=FAR){
+  const FAR=phoneShort&&lv===0&&CHOSEN.far===null?Math.min(requested,smallPhone?384:512):requested;`],
+    ['tuneLevel(work);if(resOff)return;', 'adaptFrames(work);phoneRangeStress(work);tuneLevel(work);if(resOff)return;'],
+    ['if(islandPhone)Object.assign(QUAL[0],smallPhone?{rd:3,far:384,fine:0.2}:{far:512,fine:0.32});',
+     `if(islandPhone)Object.assign(QUAL[0],smallPhone?{rd:3,far:384,fine:0.2}:{far:512,fine:0.32});
+if(islandPhone&&!LEAN&&renderer.capabilities.isWebGL2)QUAL[0].far=smallPhone?512:768;`],
+    // The outer ring samples only terrain and water at 32-block intervals.
+    // Keep detail for another 48 blocks on departure to avoid flip-flopping.
+    ['if(!q.mesh&&!q.bad)all=Math.min(all,d);',
+     `if(islandPhone&&NEWFAR&&lv===0&&!LEAN&&CHOSEN.far===null&&
+          d>Math.max(RD*16+FARN,smallPhone?272:384)+(q.mesh&&q.s!==32?48:0))q.want=32;
+        if(!q.mesh&&!q.bad)all=Math.min(all,d);`],
+    ['function askFar(o,q){',
+     `function phoneDraft(q){
+  return islandPhone&&NEWFAR&&!q.mesh&&q.want===4&&lv===0&&CHOSEN.far===null;
+}
+function askFar(o,q){`],
+    ['const preview=q.preview&&!q.mesh,blocks=preview?',
+     `const skyline=q.want===32,draft=phoneDraft(q);
+  const preview=skyline||draft||q.preview&&!q.mesh,blocks=preview?`],
+    ['const s=preview?16:NEWFAR&&!q.mesh?', 'const s=skyline?32:draft&&q.d<=RD*16?8:preview?16:NEWFAR&&!q.mesh?'],
+    ['{o,far:q,s:preview?0:s}', '{o,far:q,s:preview&&!skyline?0:s}'],
+    ['if(o.far>=(cruise&&!q.mesh?2:1))break;',
+     `const cheap=(q.want===32||phoneDraft(q))&&!o.near&&!queue.length&&arrived.length<4;
+    if(o.far>=(cheap?4:cruise&&!q.mesh?2:1))break;`],
+    ['q.priority=distance+(q.mesh&&!approach?', 'q.priority=distance+(q.mesh&&!approach&&!(islandPhone&&lv===0&&!q.s&&q.want===4)?'],
+    ['(q.old&&performance.now()-q.at>8000)', '(q.old&&q.want!==32&&performance.now()-q.at>8000)']
+  ];
+  if(verify||horizon.every(([marker])=>game.includes(marker))){
+    for(const [marker,replacement] of horizon)change(marker,replacement);
+  }else change('tuneLevel(work);if(resOff)return;','adaptFrames(work);tuneLevel(work);if(resOff)return;');
   // The packed island generator is also serialized into chunk workers. Install
   // the same reader there so collision, render and map queries share one world.
   const island=files['island.js'],end='  return I;',ready='ISLE.load(buf,sky);ISLE.plantGreat(TREES.great,VINE);';
@@ -2208,7 +2258,6 @@ if(renderer.capabilities.isWebGL2)`);
   change('function loop(at){','let firstGroundDrawn=false;\nfunction loop(at){');
   change('function setSaver(v){','function setSaver(v,automatic=false){');
   change("saver=v;keep('saver',v?'1':'0');","saver=v;if(!automatic)keep('saver',v?'1':'0');");
-  change('tuneLevel(work);if(resOff)return;','adaptFrames(work);tuneLevel(work);if(resOff)return;');
   change('flySprint?13:8','flySprint?13:ACCOUNT.live.flight');
   change('run=island?7.48:6.8;','run=island?ACCOUNT.live.sprint:6.8;');
   // Keep the old moonlight range in daylight and underwater. The upper
