@@ -1701,19 +1701,22 @@ return new Promise(resolve=>{
     const controller=new AbortController();
     const cancelPreload=()=>primary.abort();
     controller.signal.addEventListener('abort',cancelPreload,{once:true});
-    // Try the existing mirrors promptly on a stalled connection. A steady
-    // stream gets to finish without duplicate downloads on mobile data.
+    // Try the existing mirrors promptly on a stalled connection. A stream
+    // that only delivers a few bytes at a time should not block a fallback.
     async function fallback(index){
       const delay=index===1?400:1200;
-      let wait=delay;
+      let wait=delay,at=performance.now(),previous=best;
       while(!controller.signal.aborted){
         await new Promise(ok=>setTimeout(ok,wait));
         if(controller.signal.aborted)break;
-        wait=lastByte?delay-(performance.now()-lastByte):0;
-        if(wait<=0){
+        const now=performance.now(),slow=now-at>=1500&&best-previous<49152;
+        wait=lastByte?delay-(now-lastByte):0;
+        if(wait<=0||slow){
           phase('Retrying game download…',progress.value);
           return;
         }
+        if(now-at>=1500){at=now;previous=best;}
+        wait=Math.max(50,wait);
       }
       throw Error('Stopped');
     }
@@ -2006,8 +2009,8 @@ const COMMIT="",HASH={},BUILT=0,SIZE={};
 <script>
 (async()=>{
   const islandScript=document.currentScript;
-  window.dragon333Version="0.1.58";
-  window.islandClientReady=true; // shell 2300ba8237cebc98
+  window.dragon333Version="0.1.59";
+  window.islandClientReady=true; // shell 892e6948e5aa8632
   const files=await islandEntry;
   islandEntry=null;
   if(!window.islandAccount||!files)return;
