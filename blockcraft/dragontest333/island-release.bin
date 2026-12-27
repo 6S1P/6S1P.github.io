@@ -1326,10 +1326,32 @@ function session(account){
   // A heartbeat sent before a pickup can arrive after the pickup reply.
   function receiveTreasures(next){
     if(next&&(!treasures||next.revision>treasures.revision)){
-      treasures=next;current.goldChanged?.();
+      treasures=next;keepEntry();current.goldChanged?.();
     }
   }
   const {name,id,values,fields}=account;
+  // A returning player walks in from the last confirmed save on this device
+  // while the account check is still under way. Until it is confirmed nothing
+  // is uploaded, stored or sent to other players. A newer save elsewhere wins.
+  let waiting=!!account.confirm,base={...values},letIn,hint;
+  const confirmed=waiting?new Promise(ok=>{letIn=ok;}):null;
+  const entryKey='blockcraft.entry.'+room;
+  function keepEntry(){
+    if(!account.keys||waiting||ended||window.BATTLE)return;
+    const raw=JSON.stringify({id,name,fields,ticket,treasures,role,values:base,launchedAt:account.launchedAt,
+      mapBaseline:account.mapBaseline,orderPublic:account.orderPublic,...account.keys});
+    remember(entryKey,raw);
+    // A full disk must never leave an older save behind.
+    if(local(entryKey)!==raw)remember(entryKey,null);
+  }
+  // Held while this tab plays, also when it is frozen. Tells a game that is
+  // still open here from one that closed without saying goodbye.
+  let unlock,alone=false;
+  const granted=navigator.locks?.request?new Promise(ok=>{
+    navigator.locks.request('blockcraft.play.'+room,()=>ended?undefined:new Promise(free=>{
+      unlock=free;alone=true;ok();
+    })).catch(()=>{});
+  }):null;
   const backup='blockcraft.pending.'+room+'.'+id;
   let seq=0,rev=0,ack=0,ended=false,flushing=false,timer,ws,retry,backoff=2000,last=Date.now(),uploaded=0,sending=false;
   const banner=document.createElement('div');
@@ -1345,22 +1367,23 @@ function session(account){
     removeItem(k){if(fields.includes(k)){if(k in values){delete values[k];rev++;}}else localStorage.removeItem(k);}
   };
   const close=()=>{
-    ended=true;clearTimeout(joinTimer);clearInterval(timer);clearTimeout(retry);ws?.close();
+    ended=true;unlock?.();clearTimeout(hint);clearTimeout(joinTimer);clearInterval(timer);clearTimeout(retry);ws?.close();
     try{sessionStorage.removeItem('blockcraft.dragon.op.'+id);}catch{}
   };
   const finish=msg=>{
     if(ended)return;
     close();
+    remember(entryKey,null);
     if(msg)try{sessionStorage.setItem('bc.dragon.message',msg);}catch{}
     if(window.BATTLE)location.replace('./?room='+encodeURIComponent(room));else location.reload();
   };
   let opRecorded=false,role=account.role||{revision:0,granted:false};
   function receiveRole(next){
     if(!next||!Number.isSafeInteger(next.revision)||next.revision<=role.revision)return;
-    role=next;opRecorded=false;
+    role=next;opRecorded=false;keepEntry();
     current.roleChanged?.(next);
   }
-  const current={id,name,room,store,launchedAt:account.launchedAt,mapBaseline:account.mapBaseline,
+  const current={id,name,room,store,launchedAt:account.launchedAt,mapBaseline:account.mapBaseline,confirmed,
     get role(){return role;},orderPublic:account.orderPublic,
     async resetDragonProgress(){
       if(ended||resuming||flushing||!account.launchedAt)throw Error('Wait for the game to reconnect.');
@@ -1383,7 +1406,7 @@ function session(account){
       return reply.signature;
     },
     async recordDragonOp(sign){
-      if(ended||role.granted||opRecorded||room!=='island-dragontest333'||window.BATTLE)return;
+      if(ended||resuming||role.granted||opRecorded||room!=='island-dragontest333'||window.BATTLE)return;
       const active=lease,version=role;
       const proof=await sign(JSON.stringify(role.revision?['dragon-op-v2',room,id,ticket,role.revision]:['dragon-op-v1',room,id,ticket]));
       for(const delay of [0,2000,8000,30000]){
@@ -1435,6 +1458,7 @@ function session(account){
     },
     checkpoint(){if(!flushing&&!ended)void sync();},
     async logout(){
+      if(waiting&&!ended)notify('Still connecting. Try again in a moment.');
       if(ended||flushing||resuming)return;
       flushing=true;
       try{current.capture?.();if(await sync('leave',false,false,true))finish();}
@@ -1462,7 +1486,7 @@ function session(account){
   const dragon=room==='island-dragontest333'&&!window.BATTLE;
   if(dragon)try{current.opEpoch=JSON.parse(values[fields[0]]).opEpoch;}catch{}
   function stash(){
-    if(!dragon||ended||rev===ack||!values[fields[0]]||!ticket||local(sessionKey)!==token)return;
+    if(!dragon||ended||waiting||rev===ack||!values[fields[0]]||!ticket||local(sessionKey)!==token)return;
     remember(backup,JSON.stringify({ticket,seq:seq+1,values}));
   }
   function resumeExpired(){
@@ -1474,21 +1498,28 @@ function session(account){
     window.addEventListener('online',renew);
     renew();
   }
-  async function renew(){
-    if(!resuming||ended||joining||document.hidden||!navigator.onLine)return;
+  async function renew(event,reply){
+    if(!resuming||ended||joining||!reply&&(document.hidden||!navigator.onLine))return;
     if(local(sessionKey)!==token){finish('Your play session ended.');return;}
     joining=true;clearTimeout(joinTimer);
     try{
-      current.capture?.();
-      const changed=rev!==ack&&!!values[fields[0]]&&!window.BATTLE;
-      const saved={...values},v=rev;
-      const pending=changed?{ticket,seq:++seq,values:saved}:undefined;
-      if(pending)remember(backup,JSON.stringify(pending));
-      if(!dragon||!current.capture){finish();return;}
-      notify('Reconnecting to Island…');
-      const data=await api('enter',{id,pending},false,0);
+      if(!waiting)current.capture?.();
+      const changed=!waiting&&rev!==ack&&!!values[fields[0]]&&!window.BATTLE;
+      // Ask about the save this visit started from, not about what happened since.
+      const saved=waiting?base:{...values},v=waiting?0:rev;
+      const pending=waiting?account.pending:changed?{ticket,seq:++seq,values:saved}:undefined;
+      if(changed)remember(backup,JSON.stringify(pending));
+      if(!dragon||!waiting&&!current.capture){finish();return;}
+      if(!waiting)notify('Reconnecting to Island…');
+      let data=await (reply||api('enter',{id,pending},false,0));
+      if(waiting&&data.conflict&&data.conflict===ticket&&granted){
+        // The last game on this browser. Only take over when it is really gone.
+        await Promise.race([granted,new Promise(ok=>setTimeout(ok,500))]);
+        if(alone&&!ended)data=await api('enter',{id,pending,take:ticket},false,0);
+      }
       if(data.conflict||!data.lease||!data.ticket||data.id!==id){finish();return;}
-      if(ended||data.launchedAt!==account.launchedAt||!fields.every(k=>data.values?.[k]===saved[k])){
+      if(ended||data.launchedAt!==account.launchedAt||
+         waiting&&['name','mapBaseline','orderPublic'].some(k=>data[k]!==account[k])||!fields.every(k=>data.values?.[k]===saved[k])){
         // A newer writer wins. Never send local progress under its new lease.
         await api('leave',{lease:data.lease,seq:1}).catch(()=>{});
         if(!ended)finish();
@@ -1497,15 +1528,22 @@ function session(account){
       receiveTreasures(data.treasures);
       ticket=data.ticket;lease=data.lease;seq=0;ack=v;uploaded=last=Date.now();
       opRecorded=false;receiveRole(data.role);current.renewOperator?.();
+      base=saved;
+      const first=waiting;waiting=false;clearTimeout(hint);
+      if(data.launchKey&&account.keys)account.keys={launchKey:data.launchKey,starterKey:data.starterKey};
+      keepEntry();
       if(rev===ack)remember(backup,null);else stash();
       resuming=false;joinWait=1500;sending=false;
       document.removeEventListener('visibilitychange',renew);
       window.removeEventListener('online',renew);
       connect();notify('');
+      if(first){performance.mark('island-session-verified');letIn();}
       if(rev!==ack)current.checkpoint();
     }catch(e){
       if(ended)return;
-      if(e.status&&e.status<500){finish('Your play session ended.');return;}
+      const again=waiting&&(e.status===429||/try again/i.test(e.message));
+      // The sign-in page explains an expired session or a required update.
+      if(e.status&&e.status<500&&!again){finish(waiting?'':'Your play session ended.');return;}
       joinTimer=setTimeout(renew,joinWait);joinWait=Math.min(15000,joinWait*2);
     }finally{joining=false;}
   }
@@ -1513,13 +1551,14 @@ function session(account){
     if(ended||resuming)return false;
     const active=lease,n=++seq,v=rev,dirty=(!poll||Date.now()-uploaded>=14000)&&v!==ack&&!!values[fields[0]]&&!window.BATTLE;
     if(dirty)remember(backup,JSON.stringify({ticket,seq:n,values}));
+    const sent=dirty?{...values}:null;
     sending=true;
     try{
       const result=await api(op,{lease,seq:n,flush,signOut,goldPosition:current.goldPosition?.(),values:dirty?values:undefined},closing);
       if(active!==lease||resuming)return false;
       receiveTreasures(result.treasures);
       receiveRole(result.role);
-      if(dirty){ack=Math.max(ack,v);uploaded=Date.now();}
+      if(dirty){if(v>=ack){ack=v;base=sent;keepEntry();}uploaded=Date.now();}
       last=Date.now();
       if(rev===ack&&local(backup)?.includes(ticket))remember(backup,null);
       if(result.requestFlush&&!flushing&&!closing&&!flush){await flushNow();return true;}
@@ -1556,7 +1595,15 @@ function session(account){
     };
     ws.onclose=retrySocket;
   }
-  connect();
+  if(waiting){
+    resuming=true;
+    document.addEventListener('visibilitychange',renew);
+    window.addEventListener('online',renew);
+    hint=setTimeout(()=>{if(waiting&&!ended)notify('Connecting… Changes are not saved yet.');},2500);
+    renew(null,account.confirm);
+  }else{
+    connect();keepEntry();
+  }
   // The game records the latest profile every five seconds. Upload only changes.
   // Some mobile networks leave a silent WebSocket open. HTTP can also request a final save.
   timer=setInterval(()=>{if(!flushing&&!sending&&Date.now()-last>=4000)void sync('save',false,false,false,true);},5000);
@@ -1871,6 +1918,15 @@ return new Promise(resolve=>{
     phase('Opening the latest version…');
     location.replace(updateURL());
   }
+  // The last confirmed save on this device, written by the session. Enough to
+  // open the world before the account service answers. Never for a second tab.
+  const entryKey='blockcraft.entry.'+room;
+  async function lastEntry(pending){
+    const last=JSON.parse(local(entryKey));
+    if(last?.id!==user.id||pending&&pending.ticket!==last.ticket)return;
+    const open=await navigator.locks?.query();
+    if(!open?.held.some(l=>l.name==='blockcraft.play.'+room))return {...last,values:{...(pending||last).values}};
+  }
   async function restore(resuming,entry){
     const backup='blockcraft.pending.'+room+'.'+user.id;
     let pending;try{pending=JSON.parse(local(backup));}catch{}
@@ -1881,8 +1937,16 @@ return new Promise(resolve=>{
         return enter(room,{},resuming,op);
       }
     }
-    let data,files;
-    try{data=entry||await join('launch');}
+    let data,files,last,early=true;
+    const request=entry?Promise.resolve(entry):join('launch');
+    // Use the answer if it is here in time. A rejected sign-in stays on this page.
+    request.then(reply=>{early=reply.conflict&&reply.conflict===last?.ticket;},e=>{early=!e.status||e.status>=500;});
+    last=resuming&&!entry&&await lastEntry(pending).catch(()=>null);
+    if(last)try{
+      files=await unpack(last.launchKey,last.starterKey);
+      if(early)data={...last,confirm:request,pending};
+    }catch{remember(entryKey,null);best=0;}
+    try{data??=await request;}
     catch(e){
       if(e.status===400&&resuming){
         const current=(await api('me')).user;
@@ -1897,21 +1961,31 @@ return new Promise(resolve=>{
     }
     if(conflict(data))return;
     take=undefined;
-    let held=data.lease;
+    let held=data.confirm?null:data.lease;
     function release(){
       if(!held)return;
       const lease=held;held=null;
       return api('leave',{lease,seq:1},true,0).catch(()=>{});
     }
+    // Moving to a newer release while the check is still under way. Free the
+    // session it opens, or the next page would find the player already playing.
+    let left=false;
+    const leaveEarly=async()=>{
+      if(left)return;
+      left=true;
+      const late=held?data:await Promise.race([request.catch(()=>{}),new Promise(done=>setTimeout(done,3000))]);
+      held=late?.lease;await release();
+    };
     window.addEventListener('pagehide',release,{once:true});
     let deadline;
     try{
-      if(!allow(data)||data.id!==user.id||!held)throw Error(denied);
-      performance.mark('island-session-verified');
+      if(!allow(data)||data.id!==user.id||!held&&!data.confirm)throw Error(denied);
+      if(held)performance.mark('island-session-verified');
       if(window.islandReleaseCheck?.newer){
-        await release();openLatest();return;
+        await leaveEarly();openLatest();return;
       }
       const {launchKey:key,starterKey}=data;delete data.launchKey;delete data.starterKey;
+      data.keys={launchKey:key,starterKey};
       // Leave headroom under the service's 90 second idle limit on slow links.
       const loading=async()=>{
         files??=await unpack(key,starterKey);
@@ -1923,7 +1997,7 @@ return new Promise(resolve=>{
       await Promise.race([loading(),new Promise((_,fail)=>{
         deadline=setTimeout(()=>fail(Error('Could not load Islands in time.')),60000);
       })]);
-      if(!held)throw Error('Could not load Islands. Try again.');
+      if(!held&&!data.confirm)throw Error('Could not load Islands. Try again.');
       if(!window.islandClientReady){
         let retry=false;
         try{
@@ -1931,7 +2005,7 @@ return new Promise(resolve=>{
           sessionStorage.setItem('island.333.incomplete','1');
         }catch{retry=false;}
         if(retry){
-          await release();location.reload();return;
+          await leaveEarly();location.reload();return;
         }
         throw Error('Game download interrupted. Reload the page.');
       }
@@ -1939,21 +2013,23 @@ return new Promise(resolve=>{
         // Never add the whole network timeout to a warm start. The in-game
         // updater still checks again after entry, once it is safe to save.
         await Promise.race([window.islandReleaseCheck.ready,new Promise(done=>setTimeout(done,800))]);
-        if(!held)throw Error('Could not load Islands. Try again.');
+        if(!held&&!data.confirm)throw Error('Could not load Islands. Try again.');
         if(window.islandReleaseCheck.newer){
           phase('Opening the latest version…');
-          await release();
+          await leaveEarly();
           openLatest();return;
         }
       }
       try{sessionStorage.removeItem('island.333.incomplete');}catch{}
       openWorld();
       window.islandAccount=session(data);held=null;
-      remember(nameKey,data.name);remember(idKey,data.id);remember(backup,null);
+      remember(nameKey,data.name);remember(idKey,data.id);
+      if(!data.confirm)remember(backup,null);
       return files;
     }finally{
       clearTimeout(deadline);window.removeEventListener('pagehide',release);
-      await release();
+      // The answer can still arrive after loading failed. Free that session.
+      if(!window.islandAccount)await leaveEarly();
     }
   }
   // Only the explicit version rejection requires a new launcher. Keep the
@@ -2049,6 +2125,7 @@ return new Promise(resolve=>{
   };
   form.onsubmit=e=>{e.preventDefault();if(!window.islandAccount)play();};
   function showLogin(){
+    remember(entryKey,null);
     root.classList.remove("quick");
     input.readOnly=false;toggle.hidden=false;
     $('acConfirmLabel').hidden=!creating;confirmPin.required=creating;
@@ -2128,8 +2205,8 @@ const COMMIT="",HASH={},BUILT=0,SIZE={};
 <script>
 (async()=>{
   const islandScript=document.currentScript;
-  window.dragon333Version="0.1.100";
-  window.islandClientReady=true; // shell 3d151ed47f8212f9
+  window.dragon333Version="0.1.101";
+  window.islandClientReady=true; // shell 36d056a2cff6a421
   const files=await islandEntry;
   islandEntry=null;
   if(!window.islandAccount||!files)return;
@@ -2444,6 +2521,35 @@ if(renderer.capabilities.isWebGL2)`);
         const disk=early?await early.db:o.volatile||typeof indexedDB==='undefined'?null:await openDisk(o.root);`)
       .replace(rows,'if(disk)for(const [k,v] of await (early?.records||disk.all())){')
       .replace(signer,'const signer=await (early?.auth||makeSigner(o.root)),stores=[];');
+    // A player who walked in before the account check plays alone at first.
+    // Hold every connection, message and disk write until it is confirmed.
+    // A rejected visit reloads and leaves no trace in the world.
+    const hold=[
+      ['const evSeen=new Map(),late=[];',"let unconfirmed=o.volatile?null:globalThis.islandAccount?.confirmed;\n  const evSeen=new Map(),late=[];"],
+      ['function sendEdits(leaving=false,early=false){','function sendEdits(leaving=false,early=false){\n    if(unconfirmed)return;'],
+      ['function sendFrame(leaving=false,priority=false){','function sendFrame(leaving=false,priority=false){\n    if(unconfirmed)return;'],
+      ['async function sendSpare(){','async function sendSpare(){if(unconfirmed)return;'],
+      ['function toDisk(){if(','function toDisk(){if(!unconfirmed&&'],
+      ['for(const u of o.stores)stores.push(new Store(u,so));','const openStores=()=>{for(const u of o.stores)stores.push(new Store(u,so));};\n  if(!globalThis.islandAccount?.confirmed||o.volatile)openStores();'],
+      ['for(const u of o.live)links.push(new Link(u,lo));',`const openLinks=()=>{for(const u of o.live)links.push(new Link(u,lo));};
+  if(!unconfirmed)openLinks();
+  else unconfirmed.then(()=>{
+    unconfirmed=null;
+    if(closed)return;
+    const at=Date.now(),changed=[...dirtyDisk];
+    downAt=at;evs=evs.filter(e=>at-e.at<60000);
+    openStores();openLinks();
+    for(const k of changed)save(k,6000);
+    if(next.t)save('meta',1500);
+    toDisk();o.onStatus();
+  });`]
+    ];
+    if(hold.every(([from])=>files['net.js'].split(from).length===2))
+      for(const [from,to] of hold)files['net.js']=files['net.js'].replace(from,()=>to);
+    else{
+      if(verify)throw Error('Missing unconfirmed network hold');
+      files['net.js']=files['net.js'].replace('async function createNet(o){','async function createNet(o){\n  await globalThis.islandAccount?.confirmed;');
+    }
     change('const ACCOUNT=window.islandAccount;', 'const ACCOUNT=window.islandAccount;\nif(ACCOUNT&&!window.BATTLE)BlockNet.prepare(WORLD);');
     change("MODKEY='blockcraft.mods.'+WORLD","MODKEY='blockcraft.mods.'+WORLD+(ACCOUNT?.mapBaseline?'.'+ACCOUNT.mapBaseline:'')");
   }
