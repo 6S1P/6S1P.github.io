@@ -16,6 +16,34 @@
 // game in it and turns that frame. Inside, everything is as on a wide screen, the places of the fingers too.
 {let f=null;try{f=window.frameElement;}catch(e){}
 if(!(f&&f.id==='sideways')&&'ontouchstart' in window&&matchMedia('(pointer:coarse)').matches)document.documentElement.className='shell';}
+/* Islands artwork */
+// Start one full-size image with the first HTML packet. No account, load
+// event or game data depends on it. The rotated frame owns its own image.
+if(document.documentElement.className!=='shell'){
+  window.islandBackdrop=(async()=>{
+    const local='./island-moonrise.webp',first=local;
+    let src=first;
+    if(first!==local&&navigator.serviceWorker?.controller&&window.caches){
+      try{
+        if(await Promise.race([caches.match(local),new Promise(ok=>setTimeout(ok,80))]))src=local;
+      }catch{}
+    }
+    const image=new Image();
+    image.alt='';image.className='acMoonrise';
+    image.referrerPolicy='no-referrer';image.decoding='async';
+    async function load(url){
+      await new Promise((ok,fail)=>{
+        image.onload=ok;image.onerror=fail;
+        image.src=url;
+      });
+      if(image.decode)await image.decode();
+      return image;
+    }
+    try{return await load(src);}
+    catch{if(src!==local)return load(local);}
+  })().catch(()=>null);
+}
+/* end artwork */
 </script>
 <script>
 // Blockcraft's own lettering, shared with the menu prototype.
@@ -1195,14 +1223,14 @@ function dragonScenery(asset){
 .acQuick,#acct.quick .acBox{display:none}
 #acct.quick .acQuick{
   display:block;position:absolute;inset:0;overflow:hidden;text-align:center;color:#fff6dc;
-  background:linear-gradient(transparent 65%,#041335ab 88%,#030d2bc4),
-    var(--moonrise,none) center 63%/cover no-repeat,
-    url('data:image/webp;base64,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') center 63%/cover no-repeat;
-  image-rendering:pixelated;
+  background:#111b54 url('data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCA2NDAgMzYwIj4KPGRlZnM+CjxsaW5lYXJHcmFkaWVudCBpZD0ic2t5IiB4Mj0iMCIgeTI9IjEiPjxzdG9wIHN0b3AtY29sb3I9IiMwYTE1NWMiLz48c3RvcCBvZmZzZXQ9Ii40OCIgc3RvcC1jb2xvcj0iIzMyMzU5YyIvPjxzdG9wIG9mZnNldD0iLjgzIiBzdG9wLWNvbG9yPSIjY2E3OGI2Ii8+PHN0b3Agb2Zmc2V0PSIxIiBzdG9wLWNvbG9yPSIjZmZiODg5Ii8+PC9saW5lYXJHcmFkaWVudD4KPGxpbmVhckdyYWRpZW50IGlkPSJzZWEiIHgyPSIwIiB5Mj0iMSI+PHN0b3Agc3RvcC1jb2xvcj0iIzMxYmJkMyIvPjxzdG9wIG9mZnNldD0iLjQiIHN0b3AtY29sb3I9IiMxMDU5ODYiLz48c3RvcCBvZmZzZXQ9IjEiIHN0b3AtY29sb3I9IiMwNzE2M2QiLz48L2xpbmVhckdyYWRpZW50Pgo8cGF0aCBpZD0icGluZSIgZD0iTTAgMGwtNiAxN2gzbC02IDEyaDVsLTggMTRoMjRMNCAyOWg1TDMgMTdoM3oiLz4KPHBhdGggaWQ9InN0YXIiIGQ9Ik0wLTRsMSAzIDMgMS0zIDEtMSAzLTEtMy0zLTEgMy0xeiIvPgo8L2RlZnM+CjxwYXRoIGZpbGw9InVybCgjc2t5KSIgZD0iTTAgMGg2NDB2MjQwSDB6Ii8+CjxnIGZpbGw9IiNjNWZhZmYiPjx1c2UgaHJlZj0iI3N0YXIiIHg9Ijc0IiB5PSI1MSIvPjx1c2UgaHJlZj0iI3N0YXIiIHg9IjE0NSIgeT0iMTEzIi8+PHVzZSBocmVmPSIjc3RhciIgeD0iNTQ0IiB5PSI0OCIvPjx1c2UgaHJlZj0iI3N0YXIiIHg9IjM4MiIgeT0iMjUiLz48cGF0aCBkPSJNMTEwIDMyaDJ2MmgtMnpNMTc5IDQ3aDJ2MmgtMnpNMjE5IDE5aDJ2MmgtMnpNMzczIDExMGgydjJoLTJ6TTQyNCA0NGgydjJoLTJ6TTU5NiA3OGgydjJoLTJ6TTk2IDkyaDJ2MmgtMnoiLz48L2c+CjxjaXJjbGUgY3g9IjQ2OCIgY3k9IjExOSIgcj0iMjUiIGZpbGw9IiNmZmYwYmMiIG9wYWNpdHk9Ii4xMyIvPjxjaXJjbGUgY3g9IjQ2OCIgY3k9IjExOSIgcj0iMjAiIGZpbGw9IiNmZmYzYmYiLz4KPHBhdGggZmlsbD0iIzUxNDc4OCIgZD0iTTAgMTI3aDEwNHYxNGgyN3YzMWgyMXY5aDI5djI3aDU0djEzaDM4djEyaDk4di03aDIydi05aDI4di0xNmgyOXYtMTVoMTR2LTloNTZ2LTE2aDEyMHY4NkgweiIvPgo8cGF0aCBmaWxsPSIjMTkyYzY4IiBkPSJNMCA5NGg2MXYxN2gxOXYyOGgxM3YyNGgxNnYyMGgzOHY5aDE1djIxaDI1djE0aDE3djE1SDB6TTY0MCAxMTBoLTYydjE5aC0yMHYyMGgtMzB2OGgtMjh2MjFoLTIwdjIwaC0xOHYzMGgtMjR2MTRoNDJsMjAtMzcgMjItMTloMzNsMTggMjQgNCAzMmg2M3oiLz4KPGcgZmlsbD0iIzA4MWI0MyI+PHVzZSBocmVmPSIjcGluZSIgeD0iMzAiIHk9IjY3Ii8+PHVzZSBocmVmPSIjcGluZSIgeD0iNTEiIHk9IjcyIi8+PHVzZSBocmVmPSIjcGluZSIgeD0iMTAxIiB5PSIxNDciLz48dXNlIGhyZWY9IiNwaW5lIiB4PSI2MDMiIHk9IjgxIi8+PHVzZSBocmVmPSIjcGluZSIgeD0iNTY5IiB5PSIxMDYiLz48cGF0aCBkPSJNMCAxNjdoMjd2MTdoMjJ2MjRoMTZ2MTRoNDR2MThIMHpNNjQwIDE3NWgtMjF2MzJoLTE1djEyaC0xOXYyMWg1NXoiLz48L2c+CjxwYXRoIGZpbGw9InVybCgjc2VhKSIgZD0iTTAgMjQwaDY0MHYxMjBIMHoiLz4KPHBhdGggZmlsbD0iI2ZmZGE5MyIgZD0iTTQ0NiAyNDFoNDd2MmgtNDd6TTQ1NSAyNDdoMjZ2M2gtMjZ6TTQ0MyAyNTVoNDZ2MmgtNDZ6TTQ1OCAyNjFoMzd2MmgtMzd6TTQ1NSAyNjhoMjR2MmgtMjR6TTQ3MSAyNzZoMTV2MmgtMTV6Ii8+CjxwYXRoIGZpbGw9IiNmZmYxYzkiIGQ9Ik0zMjQgMTk4djQ4aC0yN3oiLz48cGF0aCBmaWxsPSIjZmZhYjc1IiBkPSJNMzI4IDIwOXYzNmgxOHoiLz4KPHBhdGggZmlsbD0iIzE3MTg0MiIgZD0iTTMyNCAxOTRoNHY1NWgyOWwtMTAgMTBoLTQ0bC0xMS0xMGgzMnoiLz48cGF0aCBmaWxsPSIjZjE3MTU2IiBkPSJNMzI0IDE5M3Y2aC0xNXoiLz4KPHBhdGggc3Ryb2tlPSIjNzZlZGRjIiBzdHJva2Utd2lkdGg9IjIiIGQ9Ik05NyAyNTNoNTVtMjEgOGg4OW0yMiAwaDY5bS00OCA1aDM3bS0yMyA2aDI1bTM3LTI0aDMybTk1IDE0aDYxIi8+Cjwvc3ZnPgo=') center 63%/cover no-repeat;
 }
-#acct.quick.moonrise .acQuick{
-  --moonrise:url('./island-moonrise.webp');image-rendering:auto;
+.acMoonrise{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;object-position:center 63%}
+.acQuick::before{
+  content:'';position:absolute;inset:0;z-index:1;pointer-events:none;
+  background:linear-gradient(transparent 65%,#041335ab 88%,#030d2bc4);
 }
+.acQuick .acWordmark,.acQuick .acVoyage{z-index:2}
 .acWordmark{
   position:absolute;inset:21% 0 auto;transform:translateY(-50%);
   font:clamp(24px,min(8.5vw,12vh),128px)/1 Blockcraft,monospace;letter-spacing:.045em;padding-left:.045em;
@@ -1582,12 +1610,10 @@ return new Promise(resolve=>{
     </form></section>`;
   $('overlay').inert=true;
   document.body.append(root);
-  // The service worker warms the artwork after first entry.
-  if(navigator.serviceWorker?.controller&&window.caches){
-    caches.match('./island-moonrise.webp').then(hit=>{
-      if(hit&&root.isConnected)root.classList.add('moonrise');
-    }).catch(()=>{});
-  }
+  window.islandBackdrop?.then(image=>{
+    if(image&&root.isConnected)root.querySelector('.acQuick').prepend(image);
+  });
+  delete window.islandBackdrop;
   root.addEventListener('focusin',e=>{
     if(e.target.tagName==='INPUT')setTimeout(()=>e.target.scrollIntoView({block:'nearest'}),320);
   });
@@ -1926,7 +1952,7 @@ return new Promise(resolve=>{
       showFields(false);toggle.hidden=true;
       $('acInfo').textContent='Checking access for '+user.name+'…';
       go.textContent='Opening Islands…';
-      phase('Restoring your progress…');
+      phase(entry?'Opening your save…':'Signing in…');
       root.classList.add('quick');
       const opening=restore(resuming,entry);
       prepareGraphics();
@@ -2043,8 +2069,8 @@ const COMMIT="",HASH={},BUILT=0,SIZE={};
 <script>
 (async()=>{
   const islandScript=document.currentScript;
-  window.dragon333Version="0.1.76";
-  window.islandClientReady=true; // shell bb1cfea74fc6c294
+  window.dragon333Version="0.1.77";
+  window.islandClientReady=true; // shell c7039093e6de0d26
   const files=await islandEntry;
   islandEntry=null;
   if(!window.islandAccount||!files)return;
