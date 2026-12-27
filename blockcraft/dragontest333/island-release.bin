@@ -601,6 +601,13 @@ body:has(#touch.goal) :is(#dragonJournal,#notices,#chat,#islandCompass,.briefTip
 <script>/* Island launch */
 // The install event belongs to the top-level page, even when the game is rotated in a frame.
 if(window===window.top){
+  // Clean old bookmarks on the visible page, including the phone's outer shell.
+  if(window.location?.hostname==='playislands.net'){
+    const url=new URL(location.href);
+    url.searchParams.delete('room');
+    if(url.pathname==='/index.html'&&!url.searchParams.has('update333'))url.pathname='/';
+    if(url.href!==location.href)history.replaceState(history.state,'',url);
+  }
   window.addEventListener('beforeinstallprompt',event=>{
     event.preventDefault();
     window.islandPrompt=event;
@@ -1816,16 +1823,14 @@ return new Promise(resolve=>{
   }
   const worldKey='blockcraft.dragon333.lastWorld';
   function openWorld(){
-    // This installation only serves one room. Never pair a save with an arbitrary URL room.
-    const last=local(worldKey),url=new URL(location.href);
-    if(url.searchParams.get('room')!==room||url.searchParams.has('update333')){
-      if(url.searchParams.get('update333')==='1'){
-        url.pathname=new URL('./',url).pathname;
-        url.searchParams.delete('update333');
-      }
-      url.searchParams.set('room',last===room?last:room);
-      history.replaceState(history.state,'',url);
+    // Keep the frame flag, and clear a recovery URL only after a successful entry.
+    const url=new URL(location.href);
+    url.searchParams.delete('room');
+    if(url.searchParams.get('update333')==='1'){
+      url.pathname=new URL('./',url).pathname;
+      url.searchParams.delete('update333');
     }
+    if(url.href!==location.href)history.replaceState(history.state,'',url);
     remember(worldKey,room);
   }
   function prepareGraphics(){
@@ -2097,8 +2102,8 @@ const COMMIT="",HASH={},BUILT=0,SIZE={};
 <script>
 (async()=>{
   const islandScript=document.currentScript;
-  window.dragon333Version="0.1.97";
-  window.islandClientReady=true; // shell 7d440c489ddb6847
+  window.dragon333Version="0.1.98";
+  window.islandClientReady=true; // shell 1fd033241a6c8a9e
   const files=await islandEntry;
   islandEntry=null;
   if(!window.islandAccount||!files)return;
@@ -2136,6 +2141,11 @@ const COMMIT="",HASH={},BUILT=0,SIZE={};
     }
     edits.push({start,end:start+(match?match[0]:before).length,after});
   };
+  // This package serves a single room. Terrain workers also run this core
+  // without a page URL or account, so bake in the same room as the launcher.
+  const roomDeclaration=/^const ROOM=[^;\n]+;/m;
+  if(!roomDeclaration.test(game))throw Error('Missing 333 room binding');
+  change(roomDeclaration,"const ROOM='island-dragontest333';");
   // Blend a third of a level earlier for phone terrain. Keep nearest magnification, the
   // desktop bias and the shared water shader, with one texture lookup as before.
   change('function lightShader(sh){',"function lightShader(sh,mipBias='-0.8'){");
