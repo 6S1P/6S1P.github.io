@@ -1292,7 +1292,7 @@ async function api(op,data={},keepalive=false,retry=1,targetRoom=room){
   const ctrl=new AbortController(),timeout=setTimeout(()=>ctrl.abort(),read?9000:op==='enter'||op==='logout'?30000:18000);
   const t=token;
   try{
-    const res=await fetch(endpoint+'/api/'+op,{method:'POST',body:JSON.stringify({...data,room:targetRoom,token:t,dragonProtocol:1}),
+    const res=await fetch(endpoint+'/api/'+op,{method:'POST',body:JSON.stringify({...data,room:targetRoom,token:t,dragonProtocol:1,mapProtocol:1}),
       signal:ctrl.signal,cache:'no-store',redirect:'error',credentials:'omit',referrerPolicy:'no-referrer',keepalive});
     const out=await res.json();
     if(!res.ok){
@@ -1351,7 +1351,7 @@ function session(account){
     role=next;opRecorded=false;
     current.roleChanged?.(next);
   }
-  const current={id,name,room,store,launchedAt:account.launchedAt,
+  const current={id,name,room,store,launchedAt:account.launchedAt,mapBaseline:account.mapBaseline,
     get role(){return role;},orderPublic:account.orderPublic,
     async resetDragonProgress(){
       if(ended||resuming||flushing||!account.launchedAt)throw Error('Wait for the game to reconnect.');
@@ -2071,8 +2071,8 @@ const COMMIT="",HASH={},BUILT=0,SIZE={};
 <script>
 (async()=>{
   const islandScript=document.currentScript;
-  window.dragon333Version="0.1.94";
-  window.islandClientReady=true; // shell 69803b04c5d165af
+  window.dragon333Version="0.1.95";
+  window.islandClientReady=true; // shell a9869185e718923e
   const files=await islandEntry;
   islandEntry=null;
   if(!window.islandAccount||!files)return;
@@ -2361,7 +2361,13 @@ if(renderer.capabilities.isWebGL2)`);
           },
           cursor:()=>new Promise(res=>{`)
       .replace(api,`let pending;
+      // One edit history for disk, relays and peers, independent of later quest resets.
+      function editRoot(root){
+        const at=globalThis.islandAccount?.mapBaseline;
+        return at&&root==='blockcraft-7f3a91c4/isle1-island-dragontest333'?root+'.reset-'+at:root;
+      }
       function prepare(root){
+        root=editRoot(root);
         const db=typeof indexedDB==='undefined'?null:openDisk(root);
         const records=db?.then(d=>d?.all());
         records?.catch(()=>{});
@@ -2370,12 +2376,14 @@ if(renderer.capabilities.isWebGL2)`);
         pending={root,db,auth,records};
       }
       const api={prepare,createNet,createDirect,EditStore,makeParser,packet};`)
-      .replace(disk,`const early=!o.volatile&&pending?.root===o.root?pending:null;
+      .replace(disk,`if(!o.volatile)o={...o,root:editRoot(o.root)};
+        const early=!o.volatile&&pending?.root===o.root?pending:null;
         pending=null;
         const disk=early?await early.db:o.volatile||typeof indexedDB==='undefined'?null:await openDisk(o.root);`)
       .replace(rows,'if(disk)for(const [k,v] of await (early?.records||disk.all())){')
       .replace(signer,'const signer=await (early?.auth||makeSigner(o.root)),stores=[];');
     change('const ACCOUNT=window.islandAccount;', 'const ACCOUNT=window.islandAccount;\nif(ACCOUNT&&!window.BATTLE)BlockNet.prepare(WORLD);');
+    change("MODKEY='blockcraft.mods.'+WORLD","MODKEY='blockcraft.mods.'+WORLD+(ACCOUNT?.mapBaseline?'.'+ACCOUNT.mapBaseline:'')");
   }
   // Charlie uses Q for the camera on both origins. Import the browser's
   // bindings once, keeping later changes separate from other players.
@@ -2402,6 +2410,7 @@ if(renderer.capabilities.isWebGL2)`);
       if(!files[file]?.includes(from))throw Error('Missing launch hook in '+file+': '+from);
       files[file]=files[file].replace(from,()=>to);
     };
+    patch('boat.js',"HOME='blockcraft.boat.'+G.WORLD+","HOME='blockcraft.boat.'+G.WORLD+(window.islandAccount?.mapBaseline?'.'+window.islandAccount.mapBaseline:'')+");
     patch('dragon-hunts.js',"const local='dragon1.'+WORLD","const local='dragon1.'+account.launchedAt+'.'+WORLD");
     patch('net.js','class EditStore{',`const dragonSince=globalThis.islandAccount.launchedAt;
       function priorWind(k,i,ts){
