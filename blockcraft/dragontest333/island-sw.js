@@ -70,7 +70,7 @@ self.addEventListener('fetch',event=>{
   // Retired GitHub bookmarks, including installed shortcuts and phone frames.
   // Do not read a stale playable shell or intercept the domain's navigations.
   if(page&&u.hostname==='6s1p.github.io'){
-    event.respondWith(Response.redirect('https://playislands.net/',302));
+    event.respondWith(new Response(null,{status:410,headers:{'Cache-Control':'no-store'}}));
     return;
   }
   if(!page&&!art.has(r.url))return;
