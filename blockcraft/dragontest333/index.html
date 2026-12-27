@@ -2041,7 +2041,7 @@ const COMMIT="",HASH={},BUILT=0,SIZE={};
 <script>
 (async()=>{
   const islandScript=document.currentScript;
-  window.dragon333Version="0.1.67";
+  window.dragon333Version="0.1.68";
   window.islandClientReady=true; // shell ee8565e307eeb842
   const files=await islandEntry;
   islandEntry=null;
@@ -2080,6 +2080,12 @@ const COMMIT="",HASH={},BUILT=0,SIZE={};
     }
     edits.push({start,end:start+(match?match[0]:before).length,after});
   };
+  // Use natural mip levels for phone terrain. Keep nearest magnification, the
+  // desktop bias and the shared water shader, with one texture lookup as before.
+  change('function lightShader(sh){',"function lightShader(sh,mipBias='-0.8'){");
+  change("'vec4 texelColor=texture2D(map,vUv,-0.8);diffuseColor*=texelColor;'",
+    '`vec4 texelColor=texture2D(map,vUv,${mipBias});diffuseColor*=texelColor;`');
+  change('matSolid.onBeforeCompile=lightShader;', "matSolid.onBeforeCompile=sh=>lightShader(sh,isTouch?'0.0':'-0.8');");
   // The packed island generator is also serialized into chunk workers. Install
   // the same reader there so collision, render and map queries share one world.
   const island=files['island.js'],end='  return I;',ready='ISLE.load(buf,sky);ISLE.plantGreat(TREES.great,VINE);';
