@@ -618,7 +618,8 @@ if(window===window.top){
     window.islandPrompt=null;
     window.dispatchEvent(new Event('island-install-ready'));
   });
-  if(navigator.serviceWorker){
+  // The root worker caches the main launcher only.
+  if(navigator.serviceWorker&&!window.location?.pathname?.startsWith('/test/')){
     const sw=navigator.serviceWorker;
     const first=!sw.controller||!sw.controller.scriptURL.endsWith('/island-sw.js');
     // A first visit can otherwise fetch the entire page twice while the
@@ -697,7 +698,7 @@ function offerIslandInstall(){
 // where the encrypted base and the login screen haven't changed.
 async function watchIslandUpdates(script,account){
   const sw=navigator.serviceWorker;
-  if(!sw||!script||!account||window.BATTLE)return;
+  if(!sw||!script||!account||window.BATTLE||account.room==='t-island-dragontest333')return;
   const key='island.333.update',pause=document.getElementById('overlay');
   const bytes=new TextEncoder().encode(script.textContent);
   const version=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',bytes))).join('.');
@@ -1330,6 +1331,8 @@ function session(account){
     }
   }
   const {name,id,values,fields}=account;
+  const testWorld=room==='t-island-dragontest333';
+  const dragonWorld=testWorld||room==='island-dragontest333';
   // A returning player walks in from the last confirmed save on this device
   // while the account check is still under way. Until it is confirmed nothing
   // is uploaded, stored or sent to other players. A newer save elsewhere wins.
@@ -1368,7 +1371,7 @@ function session(account){
   };
   const close=()=>{
     ended=true;unlock?.();clearTimeout(hint);clearTimeout(joinTimer);clearInterval(timer);clearTimeout(retry);ws?.close();
-    try{sessionStorage.removeItem('blockcraft.dragon.op.'+id);}catch{}
+    try{sessionStorage.removeItem((testWorld?'blockcraft.test.op.':'blockcraft.dragon.op.')+id);}catch{}
   };
   const finish=msg=>{
     if(ended)return;
@@ -1406,7 +1409,7 @@ function session(account){
       return reply.signature;
     },
     async recordDragonOp(sign){
-      if(ended||resuming||role.granted||opRecorded||room!=='island-dragontest333'||window.BATTLE)return;
+      if(ended||resuming||role.granted||opRecorded||!dragonWorld||window.BATTLE)return;
       const active=lease,version=role;
       const proof=await sign(JSON.stringify(role.revision?['dragon-op-v2',room,id,ticket,role.revision]:['dragon-op-v1',room,id,ticket]));
       for(const delay of [0,2000,8000,30000]){
@@ -1429,7 +1432,7 @@ function session(account){
     }}:{}),
     get treasures(){return treasures;},
     async treasure(action,route,p,version=treasures?.gold?.[route]?.v??0,slot){
-      if(ended||resuming||flushing||room!=='island-dragontest333'||!treasures?.gold)throw Error('Session unavailable');
+      if(ended||resuming||flushing||!dragonWorld||!treasures?.gold)throw Error('Session unavailable');
       const prior=lease;
       const nest=action==='nest'||action==='pack';
       if(nest||action==='take'&&(route==='ember'||route==='dusk')){
@@ -1483,7 +1486,7 @@ function session(account){
   // During a long sleep 333 can keep the same world, renderer and player.
   // A new lease is usable only if the server confirms this exact snapshot.
   let resuming=false,joining=false,joinTimer,joinWait=1500;
-  const dragon=room==='island-dragontest333'&&!window.BATTLE;
+  const dragon=dragonWorld&&!window.BATTLE;
   if(dragon)try{current.opEpoch=JSON.parse(values[fields[0]]).opEpoch;}catch{}
   function stash(){
     if(!dragon||ended||waiting||rev===ack||!values[fields[0]]||!ticket||local(sessionKey)!==token)return;
@@ -2205,8 +2208,8 @@ const COMMIT="",HASH={},BUILT=0,SIZE={};
 <script>
 (async()=>{
   const islandScript=document.currentScript;
-  window.dragon333Version="0.1.103";
-  window.islandClientReady=true; // shell e9e869a8daa1d511
+  window.dragon333Version="0.1.104";
+  window.islandClientReady=true; // shell 61b61ccfe96b4a0c
   const files=await islandEntry;
   islandEntry=null;
   if(!window.islandAccount||!files)return;
@@ -2244,11 +2247,17 @@ const COMMIT="",HASH={},BUILT=0,SIZE={};
     }
     edits.push({start,end:start+(match?match[0]:before).length,after});
   };
-  // This package serves a single room. Terrain workers also run this core
-  // without a page URL or account, so bake in the same room as the launcher.
+  // Only the two fixed launchers select a world. Terrain workers run this
+  // core without a page URL or account, so bake the selection in here.
+  const testWorld=globalThis.islandAccount?.room==='t-island-dragontest333';
   const roomDeclaration=/^const ROOM=[^;\n]+;/m;
   if(!roomDeclaration.test(game))throw Error('Missing 333 room binding');
-  change(roomDeclaration,"const ROOM='island-dragontest333';");
+  change(roomDeclaration,testWorld?"const ROOM='t-island-dragontest333';":"const ROOM='island-dragontest333';");
+  if(testWorld){
+    change('(window.dragon333Version||VER)',"((window.dragon333Version||VER)+' TEST')");
+    change(/OPKEY='blockcraft\.(?:dragon\.)?op'/,"OPKEY='blockcraft.test.op'");
+    change("new URL('ocean-call.wav',location.href)","new URL('/ocean-call.wav',location.href)");
+  }
   // Blend a third of a level earlier for phone terrain. Keep nearest magnification, the
   // desktop bias and the shared water shader, with one texture lookup as before.
   change('function lightShader(sh){',"function lightShader(sh,mipBias='-0.8'){");
@@ -2503,7 +2512,8 @@ if(renderer.capabilities.isWebGL2)`);
       // One edit history for disk, relays and peers, independent of later quest resets.
       function editRoot(root){
         const at=globalThis.islandAccount?.mapBaseline;
-        return at&&root==='blockcraft-7f3a91c4/isle1-island-dragontest333'?root+'.reset-'+at:root;
+        return at&&(root==='blockcraft-7f3a91c4/isle1-island-dragontest333'||
+          root==='blockcraft-7f3a91c4/isle1-t-island-dragontest333')?root+'.reset-'+at:root;
       }
       function prepare(root){
         root=editRoot(root);
