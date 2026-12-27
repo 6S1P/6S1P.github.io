@@ -2208,7 +2208,7 @@ const COMMIT="",HASH={},BUILT=0,SIZE={};
 <script>
 (async()=>{
   const islandScript=document.currentScript;
-  window.dragon333Version="0.1.110";
+  window.dragon333Version="0.1.111";
   window.islandClientReady=true; // shell d334914e40fb8f87
   const files=await islandEntry;
   islandEntry=null;
@@ -2630,7 +2630,16 @@ if(renderer.capabilities.isWebGL2)`);
         return x>-930&&x<-355&&z>-410&&z<420;
       }
       class EditStore{`);
-    patch('net.js','valid(i,t,ts,key){return ','valid(i,t,ts,key){return !priorWind(key,i,ts)&&');
+    // The storage name isolates histories. Also check timestamps on disk,
+    // relay and live edits in case older cells have entered the new history.
+    // Only a map reset advances this cutoff. A quest reset must keep builds.
+    const mainMap=!testWorld&&!globalThis.BATTLE;
+    if(mainMap){
+      patch('net.js','this.map=new Map();this.clock=0;',
+        'this.map=new Map();this.mapSince=globalThis.islandAccount?.mapBaseline||0;this.clock=this.mapSince;');
+    }
+    patch('net.js','valid(i,t,ts,key){return ','valid(i,t,ts,key){return '+
+      (mainMap?'ts>=this.mapSince&&':'')+'!priorWind(key,i,ts)&&');
     patch('net.js','function takeMeta(k,m){',`function takeMeta(k,m){
       if(/^(egg[.](map|progress)|saddle|growth|nursery|greet)[.]/.test(k)&&!(m?.ts>=dragonSince))return false;`);
     patch('net.js','if(dir.on)next.k=dir.flag();','next.launch=dragonSince;if(dir.on)next.k=dir.flag();');
