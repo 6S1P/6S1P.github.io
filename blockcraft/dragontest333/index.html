@@ -1222,7 +1222,7 @@ async function api(op,data={},keepalive=false,retry=1,targetRoom=room){
   const ctrl=new AbortController(),timeout=setTimeout(()=>ctrl.abort(),read?9000:op==='enter'||op==='logout'?30000:18000);
   const t=token;
   try{
-    const res=await fetch(endpoint+'/api/'+op,{method:'POST',body:JSON.stringify({...data,room:targetRoom,token:t}),
+    const res=await fetch(endpoint+'/api/'+op,{method:'POST',body:JSON.stringify({...data,room:targetRoom,token:t,dragonProtocol:1}),
       signal:ctrl.signal,cache:'no-store',redirect:'error',credentials:'omit',referrerPolicy:'no-referrer',keepalive});
     const out=await res.json();
     if(!res.ok){
@@ -1281,7 +1281,7 @@ function session(account){
     role=next;opRecorded=false;
     current.roleChanged?.(next);
   }
-  const current={id,name,room,store,
+  const current={id,name,room,store,launchedAt:account.launchedAt,
     get role(){return role;},orderPublic:account.orderPublic,
     async changeRole(action,name){
       if(ended||resuming||flushing)throw Error('Wait for the game to reconnect.');
@@ -1400,7 +1400,7 @@ function session(account){
       if(!dragon||!current.capture){finish();return;}
       notify('Reconnecting to Island…');
       const data=await api('enter',{id,pending},false,0);
-      if(data.conflict||!data.lease||!data.ticket||data.id!==id){finish();return;}
+      if(data.conflict||!data.lease||!data.ticket||data.id!==id||data.launchedAt!==account.launchedAt){finish();return;}
       if(ended||!fields.every(k=>data.values?.[k]===saved[k])){
         // A newer writer wins. Never send local progress under its new lease.
         await api('leave',{lease:data.lease,seq:1}).catch(()=>{});
@@ -1509,7 +1509,7 @@ function session(account){
 return new Promise(resolve=>{
   const root=document.createElement('main');root.id='acct';
   root.innerHTML=`<div class="acQuick" role="status">ISLAND<small id="acStage">Checking your session…</small><progress id="acMeter" aria-label="Opening Dragon World" max="100"></progress></div><section class="acBox"><aside>
-    <div class="acBrand">ISLAND<span>DRAGON 333</span></div>
+    <div class="acBrand">ISLAND<span>DRAGON WORLD</span></div>
     </aside><form class="acForm" autocomplete="off" novalidate>
     <h1 id="acTitle" aria-live="polite">Welcome back</h1>
     <p id="acInfo" role="status">Checking your session…</p>
@@ -1517,9 +1517,11 @@ return new Promise(resolve=>{
     <div id="acFields" hidden>
       <label>Player name<input id="acName" maxlength="16" placeholder="Nickname" spellcheck="false" autocapitalize="words" autocomplete="username" enterkeyhint="next"></label>
       <label>4-digit PIN<input id="acPin" inputmode="numeric" type="password" autocomplete="off" maxlength="4" pattern="[0-9]{4}" placeholder="••••" enterkeyhint="go"></label>
+      <label id="acConfirmLabel" hidden style="grid-column:1/-1">Confirm PIN<input id="acConfirm" inputmode="numeric" type="password" maxlength="4" autocomplete="off" placeholder="••••" enterkeyhint="go"></label>
     </div>
     <p id="acError" role="alert" hidden></p>
     <button id="acGo" class="acPrimary" hidden disabled></button>
+    <button type="button" id="acSwitch" hidden>Create an account</button>
     <button id="acBack" type="button" hidden>Back</button>
     <small id="acPrivacy" hidden>The owner can see visits, approximate region and country, and OP changes for 30 days. First verified self OP stays on your account.</small>
     </form></section>`;
@@ -1541,8 +1543,15 @@ return new Promise(resolve=>{
     input.required=pin.required=on;
     progress.hidden=on;form.classList.toggle('loading',!on);
   }
-  let user,take,working=false;
-  const allow=who=>who?.name?.toLowerCase()==='charlie';
+  let user,take,working=false,creating=false;
+  const toggle=$('acSwitch'),confirmPin=$('acConfirm');
+  const allow=who=>typeof who?.name==='string'&&!!who.name.trim();
+  toggle.onclick=()=>{
+    if(working||user)return;
+    creating=!creating;err.hidden=true;pin.value=confirmPin.value='';
+    showLogin();
+  };
+  confirmPin.oninput=()=>{confirmPin.value=confirmPin.value.replace(/\D/g,'');};
   // Cache only the encrypted download. The signed-in account still supplies access each launch.
     const sources=['./island.bin','https://raw.githubusercontent.com/6S1P/6S1P.github.io/fa15a20030b9d8afffa612a4484c666456d6770e/blockcraft/dragontest333/island.bin',
       'https://cdn.jsdelivr.net/gh/6S1P/6S1P.github.io@fa15a20030b9d8afffa612a4484c666456d6770e/blockcraft/dragontest333/island.bin'];
@@ -1608,12 +1617,12 @@ return new Promise(resolve=>{
     for(const entry of await cache.keys())if(entry.url!==assetKey.href)await cache.delete(entry);
   }
   offerIslandInstall();
-  const denied='This account does not have access to the dragon test.';
+  const denied='Could not open Dragon World. Sign in again.';
   function conflict(data){
     if(!data.conflict)return false;
     root.classList.remove('quick');take=data.conflict;
     $('acInfo').textContent='You are playing in another tab or device. Continuing here will end that session.';
-    showFields(false);progress.hidden=true;
+    showFields(false);toggle.hidden=true;progress.hidden=true;
     go.textContent='Continue here';back.hidden=false;back.textContent='Cancel';return true;
   }
   back.onclick=async()=>{if(working)return;waiting=false;clearTimeout(retryTimer);try{await api('logout',{id:user.id});}finally{location.replace(location.pathname);}};
@@ -1819,7 +1828,7 @@ return new Promise(resolve=>{
   document.addEventListener('visibilitychange',retryJoin);
   async function play(resuming=false){
     if(working)return;
-    clearTimeout(retryTimer);waiting=false;working=true;go.disabled=back.disabled=true;err.hidden=true;
+    clearTimeout(retryTimer);waiting=false;working=true;go.disabled=back.disabled=toggle.disabled=true;err.hidden=true;
     try{
       let entry;
       if(!user){
@@ -1828,18 +1837,19 @@ return new Promise(resolve=>{
         if(!allow({name})){input.focus();throw Error(denied);}
         if(!pin.value){pin.focus();return;}
         if(!/^\d{4}$/.test(pin.value))throw Error('Enter four digits.');
+        if(creating&&pin.value!==confirmPin.value){confirmPin.focus();throw Error('The PINs must match.');}
         // A pending save needs the normal authenticated recovery request.
         let open333=false;
         try{open333=!Object.keys(localStorage).some(k=>k.startsWith('blockcraft.pending.'+room+'.'));}catch{}
         performance.mark('island-pin-submitted');
-        const request=api('login',{name,pin:pin.value,open333},false,0);
+        const request=api(creating?'register':'login',{name,pin:pin.value,confirm:creating?confirmPin.value:undefined,open333},false,0);
         prepareGraphics();
-        pin.value='';pin.readOnly=input.readOnly=true;go.textContent='Signing in…';
+        pin.value=confirmPin.value='';pin.readOnly=input.readOnly=true;go.textContent=creating?'Creating account…':'Signing in…';
         const result=await request;
         if(!allow(result.user)||!result.token)throw Error(denied);
         user=result.user;entry=result.entry;
       }
-      showFields(false);
+      showFields(false);toggle.hidden=true;
       $('acInfo').textContent='Checking access for '+user.name+'…';
       go.textContent='Opening Island…';
       phase('Restoring your progress…');
@@ -1868,28 +1878,31 @@ return new Promise(resolve=>{
         $('acInfo').textContent='Reconnecting automatically…';
       }
       if(user){go.textContent='Retry';back.hidden=false;back.textContent='Cancel';}
-      else {input.readOnly=true;if(allow({name:input.value.trim()}))pin.focus();}
-    }finally{working=false;pin.readOnly=false;go.disabled=back.disabled=false;}
+      else {input.readOnly=false;confirmPin.value='';if(input.value.trim())pin.focus();}
+    }finally{working=false;pin.readOnly=false;go.disabled=back.disabled=toggle.disabled=false;}
   }
   pin.oninput=()=>{
 
     if(/\D/.test(pin.value))pin.value=pin.value.replace(/\D/g,'');
-    if(!user&&pin.value.length===4)play();
+    if(!user&&creating&&pin.value.length===4)confirmPin.focus();
   };
   form.onsubmit=e=>{e.preventDefault();if(!window.islandAccount)play();};
   function showLogin(){
     root.classList.remove("quick");
-    input.value='Charlie';input.readOnly=true;
-    $('acTitle').textContent='Welcome back';
-    $('acInfo').textContent='Enter your game-only PIN to play automatically.';
+    input.readOnly=false;toggle.hidden=false;
+    $('acConfirmLabel').hidden=!creating;confirmPin.required=creating;
+    pin.enterKeyHint=creating?'next':'go';
+    $('acTitle').textContent=creating?'Create an account':'Welcome back';
+    $('acInfo').textContent=creating?'Choose a nickname and a PIN you only use for this game.':'Sign in with your Island player name and PIN.';
+    toggle.textContent=creating?'Already have an account? Sign in':'Create an account';
     showFields(true);go.hidden=false;
-    pin.focus();
+    (input.value.trim()?pin:input).focus();
     {
       const start=()=>{if(!user&&!document.hidden&&root.isConnected)prepareGraphics();};
       if(window.requestIdleCallback)requestIdleCallback(start,{timeout:350});else setTimeout(start,50);
     }
     input.required=pin.required=true;go.disabled=false;
-    go.textContent='Sign in & play';back.hidden=true;
+    go.textContent=creating?'Create & play':'Sign in & play';back.hidden=true;
   }
   let notice;try{notice=sessionStorage.getItem('bc.dragon.message');sessionStorage.removeItem('bc.dragon.message');}catch{}
   function retryInit(e){
@@ -1950,8 +1963,8 @@ const COMMIT="",HASH={},BUILT=0,SIZE={};
 <script>
 (async()=>{
   const islandScript=document.currentScript;
-  window.dragon333Version="0.1.42";
-  window.islandClientReady=true; // shell f2bb4c1ae038bbd5
+  window.dragon333Version="0.1.43";
+  window.islandClientReady=true; // shell 9e60fcd70e82e4c3
   const files=await islandEntry;
   islandEntry=null;
   if(!window.islandAccount||!files)return;
@@ -2151,6 +2164,48 @@ if(renderer.capabilities.isWebGL2)`);
         const disk=early?await early.db:o.volatile||typeof indexedDB==='undefined'?null:await openDisk(o.root);`)
       .replace(signer,'const signer=await (early?.auth||makeSigner(o.root)),stores=[];');
     change('const ACCOUNT=window.islandAccount;', 'const ACCOUNT=window.islandAccount;\nif(ACCOUNT&&!window.BATTLE)BlockNet.prepare(WORLD);');
+  }
+  // Launch uses the original world, storage and terrain. Ignore only the
+  // pre-launch quest records, including late replies from offline stores.
+  if(globalThis.islandAccount?.launchedAt||verify){
+    const patch=(file,from,to)=>{
+      if(!files[file]&&verify)return;
+      if(!files[file]?.includes(from))throw Error('Missing launch hook in '+file+': '+from);
+      files[file]=files[file].replace(from,()=>to);
+    };
+    patch('dragon-hunts.js',"const local='dragon1.'+WORLD","const local='dragon1.'+account.launchedAt+'.'+WORLD");
+    patch('net.js','class EditStore{',`const dragonSince=globalThis.islandAccount.launchedAt;
+      function priorWind(k,i,ts){
+        if(ts>=dragonSince||!k.startsWith('3/-6'))return false;
+        if(k==='3/-6000000/0')return i===256||i===512||i===768;
+        if(i<256||i>=512)return false;
+        const [,cx,cz]=k.split('/'),x=cx*16+(i&15)+96000000,z=cz*16+((i>>4)&15);
+        return x>-930&&x<-355&&z>-410&&z<420;
+      }
+      class EditStore{`);
+    patch('net.js','valid(i,t,ts,key){return ','valid(i,t,ts,key){return !priorWind(key,i,ts)&&');
+    patch('net.js','function takeMeta(k,m){',`function takeMeta(k,m){
+      if(/^(egg[.](map|progress)|saddle|growth|nursery|greet)[.]/.test(k)&&!(m?.ts>=dragonSince))return false;`);
+    patch('net.js','if(dir.on)next.k=dir.flag();','next.launch=dragonSince;if(dir.on)next.k=dir.flag();');
+    patch('net.js','function onFrame(from,m,ms){','function onFrame(from,m,ms){if(m?.launch!==dragonSince)return;');
+    patch('net.js','const f=sp||{n:++frameN};','const f=sp||{n:++frameN,launch:dragonSince};');
+    // Chest type and extension are separate cells. Filter the pair on read
+    // so out-of-order chunks cannot restore a scroll or wipe other contents.
+    change('const cget=(x,y,z,k)=>{',`function launchCell(m,i){
+      const value=m?.get(i),slot=i&255;
+      if(!value||!value[0]||slot>=64||value[1]>=ACCOUNT.launchedAt)return value;
+      const type=m.get(i&~1),wide=m.get(i|1);
+      if((type?.[0]&511)===511&&wide&&Math.max(type[1],wide[1])<ACCOUNT.launchedAt){
+        const t=512+wide[0];
+        if(t===1140||t>=1142&&t<=1148)return [0,value[1]];
+      }
+      return value;
+    }
+    const cget=(x,y,z,k)=>{`);
+    change('NET.chunk(DIM+3,x,z),c=m&&m.get(y*256+k)','NET.chunk(DIM+3,x,z),c=launchCell(m,y*256+k)');
+    change('NET.chunk(3,x>>4,z>>4),c=m&&m.get(y*256+k)','NET.chunk(3,x>>4,z>>4),c=launchCell(m,y*256+k)');
+    change("publicCommands.add('dragon');",'');
+    change('if(!summonSub&&hunts?.dragonCommand','if(isOp()&&!summonSub&&hunts?.dragonCommand');
   }
   const parts=[];
   let cursor=0;
