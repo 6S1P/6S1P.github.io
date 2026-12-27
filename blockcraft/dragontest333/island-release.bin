@@ -2208,7 +2208,7 @@ const COMMIT="",HASH={},BUILT=0,SIZE={};
 <script>
 (async()=>{
   const islandScript=document.currentScript;
-  window.dragon333Version="0.1.107";
+  window.dragon333Version="0.1.108";
   window.islandClientReady=true; // shell a42ffffbf2f1c90d
   const files=await islandEntry;
   islandEntry=null;
@@ -2589,6 +2589,37 @@ if(renderer.capabilities.isWebGL2)`);
       files[file]=files[file].replace(from,()=>to);
     };
     patch('boat.js',"HOME='blockcraft.boat.'+G.WORLD+","HOME='blockcraft.boat.'+G.WORLD+(window.islandAccount?.mapBaseline?'.'+window.islandAccount.mapBaseline:'')+");
+    // Main launch fleet. The old hull and locker columns can still arrive
+    // from offline peers, so never reuse them. Test and battles keep theirs.
+    if(!testWorld&&!globalThis.BATTLE&&files['submarine.js']&&files['boat.js']){
+      patch('boat.js','const CX=6400000,','const CX=6400001,');
+      patch('boat.js','6310000+s.n','6311000+s.n');
+      patch('boat.js',"HOME='blockcraft.boat.'","HOME='blockcraft.boat.f1.'");
+      patch('submarine.js','const CX=6000000,','const CX=6000001,');
+      files['submarine.js']=files['submarine.js'].replaceAll('6300000+s.n','6302000+s.n');
+      // Account fields have fixed names. Ignore seats and bunks from the old fleet.
+      patch('submarine.js','bed={n:s.n,x:G.spawnPt.x','bed={fleet:1,n:s.n,x:G.spawnPt.x');
+      patch('submarine.js','{n:me.n,...rest()','{fleet:1,n:me.n,...rest()');
+      patch('submarine.js','if(q&&fin(q.n,q.x,q.z))bed=q','if(q?.fleet===1&&fin(q.n,q.x,q.z))bed=q');
+      patch('submarine.js','if(q&&fin(q.n,q.x,q.y,q.z,q.px','if(q?.fleet===1&&fin(q.n,q.x,q.y,q.z,q.px');
+      // Seed Bay 01 before disk and relay merges. Timestamp 1 makes every
+      // subsequent edit win, including a removed hull or an emptied locker.
+      // The expedition boat already supplies its own shared default, slot 349.
+      patch('net.js','const cells=new EditStore(o.okBlock),meta={};',`const cells=new EditStore(o.okBlock),meta={};
+        if(!o.volatile)seedHarbour(cells);
+        function seedHarbour(store){
+          const slot=1044,base=(1+slot%350)*256,key='3/6000001/'+Math.floor(slot/350);
+          const put=(k,v)=>store.put(key,base+k,v,1);
+          const coord=(k,v)=>{const fixed=2**29+16*v;put(k,fixed>>15);put(k+1,fixed&32767);};
+          coord(3,1659);coord(5,30.5);
+          put(7,Math.round((144+0.82-4.5)*32));put(8,Math.round(32767*0.75));
+          put(9,10000);put(10,10000);put(14,9);
+          for(let k=16;k<20;k++)put(k,901);
+          put(20,3);put(0,1);
+          // Welding tool (wide item), spear gun and pick in the tools locker.
+          [511,1102-512,506,0,292,0].forEach((v,k)=>store.put('3/'+(6302000+slot)+'/0',512+k,v,1));
+        }`);
+    }
     patch('dragon-hunts.js',"const local='dragon1.'+WORLD","const local='dragon1.'+account.launchedAt+'.'+WORLD");
     patch('net.js','class EditStore{',`const dragonSince=globalThis.islandAccount.launchedAt;
       function priorWind(k,i,ts){
