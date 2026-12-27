@@ -2068,34 +2068,72 @@ return new Promise(resolve=>{
   offerIslandInstall();
   const denied='Could not open Islands. Sign in again.';
   const entryMessage=text=>text.replace(/Dragon (?:World|Test|333)|\bIsland\b/gi,'Islands');
+  let canSignOut=false;
+  function ready(message){
+    take=undefined;canSignOut=true;
+    root.classList.remove('quick');
+    showFields(false);toggle.hidden=progress.hidden=true;
+    $('acTitle').textContent='Welcome back';
+    $('acInfo').textContent='You’re signed in on this device.';
+    go.textContent='Play as '+user.name;go.hidden=go.disabled=false;
+    back.hidden=false;back.textContent='Sign out';
+    err.hidden=!message;err.textContent=message||'';
+  }
   function conflict(data){
     if(!data.conflict)return false;
     root.classList.remove('quick');take=data.conflict;
+    $('acTitle').textContent='Already playing';
     $('acInfo').textContent='You are playing in another tab or device. Continuing here will end that session.';
     showFields(false);toggle.hidden=true;progress.hidden=true;
     go.textContent='Continue here';back.hidden=false;back.textContent='Cancel';return true;
   }
-  back.onclick=async()=>{if(working)return;waiting=false;clearTimeout(retryTimer);try{await api('logout',{id:user.id});}finally{location.replace(location.pathname);}};
+  back.onclick=async()=>{
+    if(working)return;
+    waiting=false;clearTimeout(retryTimer);
+    if(!canSignOut){ready();return;}
+    working=go.disabled=back.disabled=true;
+    try{await api('logout',{id:user.id});location.replace(location.pathname);}
+    catch(e){
+      if(!token)location.replace(location.pathname);
+      else ready('Could not sign out. Please try again.');
+    }finally{working=go.disabled=back.disabled=false;}
+  };
   async function enter(target,fields,resuming,op='enter'){
     if(op==='launch')performance.mark('island-session-request');
     const request=()=>api(op,{...fields,id:user.id,take},false,0,target);
-    let data=await request();
-    // A matching, closed tab can be released with its exact lease once we
-    // have the play lock. Avoid two more launch requests and 1s of sleeps.
-    if(resuming&&data.conflict&&navigator.locks?.request){
-      try{
-        const saved=JSON.parse(local(entryKey));
-        if(saved?.previousLease&&saved.id===user.id&&saved.ticket===data.conflict)return data;
-      }catch{}
+    let data;
+    try{data=await request();}
+    catch(e){
+      // The previous browser can leave while saving for Continue here.
+      // Recheck once without permission to displace any new player.
+      if(!take||e.status!==409||e.message!=='Session changed. Please try again.')throw e;
+      take=undefined;return request();
     }
-    if(resuming&&data.conflict&&performance.getEntriesByType('navigation')[0]?.type==='reload'){
-      for(const ms of [250,750]){
-        await new Promise(done=>setTimeout(done,ms));
-        data=await request();
-        if(!data.conflict)break;
-      }
+    if(!data.conflict||target!==room)return data;
+    // The tab was redirected before this visit ever started. Its keepalive
+    // leave might still be on the wire. Never take over a different ticket.
+    if(unused?.ticket===data.conflict&&unused.id===user.id&&unused.lease){
+      try{await api('leave',{lease:unused.lease,seq:1},true,0);}
+      catch(e){if(e.status!==409)throw e;}
+      return request();
     }
-    return data;
+    if(!resuming)return data;
+    let last;
+    try{last=JSON.parse(local(entryKey));}catch{}
+    if(last?.id!==user.id||last.ticket!==data.conflict||!last.previousLease)return data;
+    if(!navigator.locks?.request){
+      // Give a previous page's in-flight leave one chance to finish.
+      await new Promise(done=>setTimeout(done,250));
+      return request();
+    }
+    // Only close the exact abandoned visit, never a live tab or another
+    // device. The new launch still sends the original pending checkpoint.
+    return navigator.locks.request('blockcraft.play.'+room,{ifAvailable:true},async lock=>{
+      if(!lock||local(sessionKey)!==token)return data;
+      try{await api('leave',{lease:last.previousLease,seq:Number.MAX_SAFE_INTEGER},false,0);}
+      catch(e){if(e.status!==409)throw e;}
+      return request();
+    });
   }
   async function unlock(resuming){
     const keyRoom=room+'-key';
@@ -2231,14 +2269,24 @@ return new Promise(resolve=>{
     phase('Opening the latest version…');
     location.replace(updateURL());
   }
-  // The last confirmed save on this device, written by the session. Enough to
-  // open the world before the account service answers. Never for a second tab.
   const entryKey='blockcraft.entry.'+room;
-  async function lastEntry(pending){
-    const last=JSON.parse(local(entryKey));
-    if(last?.id!==user.id||pending&&pending.ticket!==last.ticket)return;
-    const open=await navigator.locks?.query();
-    if(!open?.held.some(l=>l.name==='blockcraft.play.'+room))return {...last,values:{...(pending||last).values}};
+  const unusedKey='blockcraft.unused.'+room;
+  let unused,warm;
+  try{
+    unused=JSON.parse(sessionStorage.getItem(unusedKey));
+    sessionStorage.removeItem(unusedKey);
+  }catch{}
+  function updating(){
+    return window.islandReleaseCheck?.newer&&local(sessionKey)===token;
+  }
+  // Decode static files while the server selects the save. Reuse this work
+  // across a transfer prompt or reconnect, never across players or grants.
+  function prepareFiles(key,starterKey){
+    if(warm?.id===user.id&&warm.key===key&&warm.starterKey===starterKey)return warm.files;
+    const files=unpack(key,starterKey);
+    warm={id:user.id,key,starterKey,files};
+    files.catch(()=>{if(warm?.files===files)warm=null;});
+    return files;
   }
   async function restore(resuming,entry){
     const backup='blockcraft.pending.'+room+'.'+user.id;
@@ -2250,27 +2298,34 @@ return new Promise(resolve=>{
         return enter(room,{},resuming,op);
       }
     }
-    let data,files,last,early=true,conflicting;
+    let data,files,last;
     const request=entry?Promise.resolve(entry):join('launch');
-    // Use the answer if it is here in time. A rejected sign-in stays on this page.
-    request.then(reply=>{early=false;conflicting=reply.conflict;},e=>{early=!e.status||e.status>=500;});
-    last=resuming&&!entry&&await lastEntry(pending).catch(()=>null);
-    if(last)try{
-      files=await unpack(last.launchKey,last.starterKey);
-      if(early||conflicting&&conflicting===last.ticket)data={...last,confirm:request,pending};
-    }catch{remember(entryKey,null);best=0;}
-    try{data??=await request;}
+    if(resuming&&!entry)try{
+      const saved=JSON.parse(local(entryKey));
+      if(saved?.id===user.id&&saved.launchKey){
+        last=saved;
+        prepareFiles(last.launchKey,last.starterKey);
+      }
+    }catch{}
+    try{data=await request;}
     catch(e){
-      if(e.status===400&&resuming){
+      // Only an offline visit may use the local profile before verification.
+      // A slow online response may contain a newer save from another device.
+      if(last&&!e.status&&navigator.onLine===false&&(!pending||pending.ticket===last.ticket)){
+        const open=await navigator.locks?.query().catch(()=>null);
+        if(!open?.held.some(l=>l.name==='blockcraft.play.'+room)){
+          data={...last,values:{...(pending||last).values},confirm:request,pending};
+        }else throw e;
+      }else if(e.status===400&&resuming){
         const current=(await api('me')).user;
         if(!allow(current)||current.id===user.id)throw e;
         user=current;return restore(false);
-      }
-      if(e.status!==404)throw e;
-      // Compatibility with a gateway still serving the older account protocol.
-      files=await unlock(resuming);
-      if(!files)return;
-      data=await join('enter');
+      }else if(e.status===404){
+        // Compatibility with a gateway still serving the older account protocol.
+        files=await unlock(resuming);
+        if(!files)return;
+        data=await join('enter');
+      }else throw e;
     }
     if(conflict(data))return;
     take=undefined;
@@ -2278,30 +2333,31 @@ return new Promise(resolve=>{
     function release(){
       if(!held)return;
       const lease=held;held=null;
-      return api('leave',{lease,seq:1},true,0).catch(()=>{});
+      unused={id:data.id,ticket:data.ticket,lease};
+      const leaving=api('leave',{lease,seq:1},true,0).catch(()=>{});
+      // No gameplay or unsaved edits on this lease. Let the next document
+      // start immediately and recover the exact lease if delivery failed.
+      try{
+        if(data.ticket){
+          sessionStorage.setItem(unusedKey,JSON.stringify(unused));
+          return;
+        }
+      }catch{}
+      return leaving;
     }
-    // Moving to a newer release while the check is still under way. Free the
-    // session it opens, or the next page would find the player already playing.
-    let left=false;
-    const leaveEarly=async()=>{
-      if(left)return;
-      left=true;
-      const late=held?data:await Promise.race([request.catch(()=>{}),new Promise(done=>setTimeout(done,3000))]);
-      held=late?.lease;await release();
-    };
     window.addEventListener('pagehide',release,{once:true});
     let deadline;
     try{
       if(!allow(data)||data.id!==user.id||!held&&!data.confirm)throw Error(denied);
       if(held)performance.mark('island-session-verified');
-      if(window.islandReleaseCheck?.newer){
-        await leaveEarly();openLatest();return;
+      if(updating()){
+        await release();openLatest();return;
       }
       const {launchKey:key,starterKey}=data;delete data.launchKey;delete data.starterKey;
       data.keys={launchKey:key,starterKey};
       // Leave headroom under the service's 90 second idle limit on slow links.
       const loading=async()=>{
-        files??=await unpack(key,starterKey);
+        files??=await prepareFiles(key,starterKey);
         if(!window.islandClientReady&&document.readyState==='loading'){
           phase('Loading world updates…');
           await new Promise(ok=>document.addEventListener('DOMContentLoaded',ok,{once:true}));
@@ -2318,32 +2374,31 @@ return new Promise(resolve=>{
           sessionStorage.setItem('island.333.incomplete','1');
         }catch{retry=false;}
         if(retry){
-          await leaveEarly();location.reload();return;
+          await release();location.reload();return;
         }
         throw Error('Game download interrupted. Reload the page.');
       }
-      if(window.islandReleaseCheck){
+      if(window.islandReleaseCheck&&!window.islandReleaseCheck.recovery){
         // Never add the whole network timeout to a warm start. The in-game
         // updater still checks again after entry, once it is safe to save.
         const elapsed=performance.now()-(window.islandReleaseCheck.started??performance.now());
-        const remaining=Math.min(last?120:800,800-elapsed);
+        const remaining=Math.min(120,800-elapsed);
         if(remaining>0)await Promise.race([window.islandReleaseCheck.ready,new Promise(done=>setTimeout(done,remaining))]);
         if(!held&&!data.confirm)throw Error('Could not load Islands. Try again.');
-        if(window.islandReleaseCheck.newer){
+        if(updating()){
           phase('Opening the latest version…');
-          await leaveEarly();
+          await release();
           openLatest();return;
         }
       }
-      try{sessionStorage.removeItem('island.333.incomplete');}catch{}
+      try{sessionStorage.removeItem('island.333.incomplete');sessionStorage.removeItem(unusedKey);}catch{}
       openWorld();
       window.islandAccount=session(data);held=null;
       remember(nameKey,data.name);remember(idKey,data.id);
       return files;
     }finally{
       clearTimeout(deadline);window.removeEventListener('pagehide',release);
-      // The answer can still arrive after loading failed. Free that session.
-      if(!window.islandAccount)await leaveEarly();
+      if(!window.islandAccount)await release();
     }
   }
   // Only the explicit version rejection requires a new launcher. Keep the
@@ -2362,16 +2417,31 @@ return new Promise(resolve=>{
     if(!attempted)refresh();
     return true;
   }
-  let retryTimer,delay=1500,waiting=false;
+  let retryTimer,delay=350,waiting=false;
+  function reconnect(){
+    waiting=true;
+    clearTimeout(retryTimer);
+    retryTimer=setTimeout(retryJoin,delay);
+    delay=Math.min(delay*2,15000);
+    // Keep short interruptions on the loading screen. No PIN is replayed.
+    phase(navigator.onLine?'Reconnecting…':'Waiting for connection…');
+    if(delay<=1400&&navigator.onLine||!user){root.classList.add('quick');return;}
+    root.classList.remove('quick');
+    $('acTitle').textContent='Reconnecting';
+    $('acInfo').textContent='You’re signed in. We’ll keep trying automatically.';
+  }
   function retryJoin(){
     if(!waiting||working||document.hidden||!navigator.onLine||!token||take)return;
-    waiting=false;clearTimeout(retryTimer);
-    if(user)play(true);else init().catch(retryInit);
+    clearTimeout(retryTimer);
+    if(user)play(true);
+    else{waiting=false;init().catch(retryInit);}
   }
   window.addEventListener('online',retryJoin);
   document.addEventListener('visibilitychange',retryJoin);
   async function play(resuming=false){
     if(working)return;
+    if(!waiting)delay=350;
+    canSignOut=false;
     clearTimeout(retryTimer);waiting=false;working=true;go.disabled=back.disabled=toggle.disabled=true;err.hidden=true;
     try{
       let entry;
@@ -2388,6 +2458,9 @@ return new Promise(resolve=>{
           const prefix='blockcraft.pending.'+room+'.';
           open333=creating||!Object.keys(localStorage).some(k=>k.startsWith(prefix)&&!k.slice(prefix.length).includes('.'));
         }catch{}
+        // If an update arrived while typing, authenticate once and let
+        // the new document start the only play session.
+        if(window.islandReleaseCheck?.newer)open333=false;
         performance.mark('island-pin-submitted');
         const request=api(creating?'register':'login',{name,pin:pin.value,confirm:creating?confirmPin.value:undefined,open333},false,0);
         prepareGraphics();
@@ -2395,12 +2468,14 @@ return new Promise(resolve=>{
         const result=await request;
         if(!allow(result.user)||!result.token)throw Error(denied);
         user=result.user;entry=result.entry;
+        remember(nameKey,user.name);remember(idKey,user.id);
       }
       showFields(false);toggle.hidden=true;
-      $('acInfo').textContent='Checking access for '+user.name+'…';
+      $('acInfo').textContent='Opening your save…';
       go.textContent='Opening Islands…';
-      phase(entry?'Opening your save…':'Signing in…');
+      phase(take?'Saving on your other device…':'Opening your save…');
       root.classList.add('quick');
+      if(!entry&&!take&&updating()){openLatest();return;}
       const opening=restore(resuming,entry);
       prepareGraphics();
       const files=await opening;
@@ -2427,11 +2502,10 @@ return new Promise(resolve=>{
       if(updateRequired(e))return;
       if(e.status===401||!token){user=null;take=undefined;showLogin();}
       pin.value='';err.hidden=false;err.textContent=entryMessage(e.message||'Could not sign in.');
-      if(user&&token&&!take&&(!navigator.onLine||e.status>=500||e.message.startsWith('Could not reach')||e.message.startsWith('Could not load Islands'))){
-        waiting=true;retryTimer=setTimeout(retryJoin,delay);delay=Math.min(delay*2,30000);
-        $('acInfo').textContent='Reconnecting automatically…';
+      if(user){
+        go.textContent='Retry';back.hidden=false;back.textContent='Cancel';
+        if(token&&!take&&(!navigator.onLine||e.status>=500||e.status===408||/^Could not (reach|load)\b/.test(e.message)))reconnect();
       }
-      if(user){go.textContent='Retry';back.hidden=false;back.textContent='Cancel';}
       else {input.readOnly=false;confirmPin.value='';if(input.value.trim())pin.focus();}
     }finally{working=false;pin.readOnly=false;go.disabled=back.disabled=toggle.disabled=false;}
   }
@@ -2440,8 +2514,9 @@ return new Promise(resolve=>{
     if(/\D/.test(pin.value))pin.value=pin.value.replace(/\D/g,'');
     if(!user&&creating&&pin.value.length===4)confirmPin.focus();
   };
-  form.onsubmit=e=>{e.preventDefault();if(!window.islandAccount)play();};
+  form.onsubmit=e=>{e.preventDefault();if(!window.islandAccount&&!working){waiting=false;play(!!user&&!take);}};
   function showLogin(){
+    warm=null;
     remember(entryKey,null);
     root.classList.remove("quick");
     input.readOnly=false;toggle.hidden=false;
@@ -2464,11 +2539,7 @@ return new Promise(resolve=>{
   function retryInit(e){
     if(updateRequired(e))return;
     root.classList.remove("quick");
-    if(token&&(!e.status||e.status>=500)){
-      waiting=true;retryTimer=setTimeout(retryJoin,delay);delay=Math.min(delay*2,30000);
-      $('acInfo').textContent='Reconnecting automatically…';
-      return;
-    }
+    if(token&&(!e.status||e.status>=500))return reconnect();
     showLogin();err.hidden=false;err.textContent=entryMessage(e.message||'Could not connect');
   }
   async function init(){
@@ -2482,8 +2553,7 @@ return new Promise(resolve=>{
       if(allow(account)){
         user=account;
         if(!notice){go.disabled=false;await play(true);return;}
-        input.required=pin.required=false;go.disabled=false;go.textContent='Play as '+user.name;
-        back.hidden=false;back.textContent='Sign out';err.hidden=false;err.textContent=entryMessage(notice);return;
+        ready(entryMessage(notice));return;
       }
       forget(token);
     }
@@ -2528,8 +2598,8 @@ const COMMIT="",HASH={},BUILT=0,SIZE={};
 <script>
 (async()=>{
   const islandScript=document.currentScript;
-  window.dragon333Version="0.1.140";
-  window.islandClientReady=true; // shell 5abbcee910b0fac1
+  window.dragon333Version="0.1.141";
+  window.islandClientReady=true; // shell deea1f5388597c15
   const files=await islandEntry;
   islandEntry=null;
   if(!window.islandAccount||!files)return;
