@@ -1818,7 +1818,11 @@ return new Promise(resolve=>{
   function openWorld(){
     // This installation only serves one room. Never pair a save with an arbitrary URL room.
     const last=local(worldKey),url=new URL(location.href);
-    if(url.searchParams.get('room')!==room){
+    if(url.searchParams.get('room')!==room||url.searchParams.has('update333')){
+      if(url.searchParams.get('update333')==='1'){
+        url.pathname=new URL('./',url).pathname;
+        url.searchParams.delete('update333');
+      }
       url.searchParams.set('room',last===room?last:room);
       history.replaceState(history.state,'',url);
     }
@@ -1919,6 +1923,25 @@ return new Promise(resolve=>{
       await release();
     }
   }
+  // Only the explicit version rejection requires a new launcher. Keep the
+  // frame and room, never re-submit a PIN or discard a pending save.
+  function updateRequired(e){
+    if(e.status!==409||entryMessage(e.message||'')!=='Islands has updated. Reload the page.')return false;
+    const url=new URL(location.href);
+    const attempted=url.searchParams.get('update333')==='1';
+    url.pathname=new URL('./index.html',url).pathname;
+    url.searchParams.set('update333','1');
+    const refresh=()=>location.replace(url.href);
+    root.classList.remove('quick');
+    showFields(false);progress.hidden=toggle.hidden=back.hidden=true;
+    go.hidden=go.disabled=false;
+    $('acTitle').textContent='Game update required';
+    $('acInfo').textContent=attempted?'The latest version is still arriving. Try again in a moment.':'Opening the latest version of Islands…';
+    go.textContent='Check for update';
+    form.onsubmit=event=>{event.preventDefault();refresh();};
+    if(!attempted)refresh();
+    return true;
+  }
   let retryTimer,delay=1500,waiting=false;
   function retryJoin(){
     if(!waiting||working||document.hidden||!navigator.onLine||!token||take)return;
@@ -1978,6 +2001,7 @@ return new Promise(resolve=>{
       resolve(files);
     }catch(e){
       root.classList.remove('quick');
+      if(updateRequired(e))return;
       if(e.status===401||!token){user=null;take=undefined;showLogin();}
       pin.value='';err.hidden=false;err.textContent=entryMessage(e.message||'Could not sign in.');
       if(user&&token&&!take&&(!navigator.onLine||e.status>=500||e.message.startsWith('Could not reach')||e.message.startsWith('Could not load Islands'))){
@@ -2012,7 +2036,9 @@ return new Promise(resolve=>{
     go.textContent=creating?'Create & play':'Sign in & play';back.hidden=true;
   }
   let notice;try{notice=sessionStorage.getItem('bc.dragon.message');sessionStorage.removeItem('bc.dragon.message');}catch{}
+  if(notice&&entryMessage(notice)==='Islands has updated. Reload the page.')notice=null;
   function retryInit(e){
+    if(updateRequired(e))return;
     root.classList.remove("quick");
     if(token&&(!e.status||e.status>=500)){
       waiting=true;retryTimer=setTimeout(retryJoin,delay);delay=Math.min(delay*2,30000);
@@ -2071,8 +2097,8 @@ const COMMIT="",HASH={},BUILT=0,SIZE={};
 <script>
 (async()=>{
   const islandScript=document.currentScript;
-  window.dragon333Version="0.1.95";
-  window.islandClientReady=true; // shell a9869185e718923e
+  window.dragon333Version="0.1.96";
+  window.islandClientReady=true; // shell 7c83c933f48203dc
   const files=await islandEntry;
   islandEntry=null;
   if(!window.islandAccount||!files)return;

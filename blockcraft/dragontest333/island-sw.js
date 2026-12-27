@@ -41,14 +41,16 @@ async function incremental(old){
 }
 
 function completePage(page){
-  return page.includes("prepareIslandAccount('island-dragontest333')")&&
+  return page.includes('mapProtocol:1')&&page.includes("prepareIslandAccount('island-dragontest333')")&&
     page.includes('watchIslandUpdates(islandScript,')&&page.trimEnd().endsWith('</html>');
 }
 function refresh(url){
   if(pending.has(url))return pending.get(url);
   const task=(async()=>{
     const cache=await caches.open(cacheName).catch(()=>null);
-    const old=url===html&&await cache?.match(url);
+    let old=url===html&&await cache?.match(url);
+    // A pre-map launcher cannot sign in. Never reuse its ETag or delta.
+    if(old&&!completePage(await old.clone().text()))old=null;
     const updated=old&&await incremental(old).catch(()=>null);
     if(old&&updated===old)return old;
     const response=updated||await fetch(url,{cache:'no-cache',credentials:'omit'});
@@ -84,12 +86,13 @@ self.addEventListener('fetch',event=>{
   // A missing navigation shell should stream from the proxied homepage.
   // Keep /index.html for update checks and never cache a partial page.
   if(page){
+    const force=u.searchParams.get('update333')==='1';
     const rotated=phone&&r.destination==='document'&&!u.searchParams.has('frame')&&
       (r.headers.get('sec-ch-ua-mobile')==='?1'||/Android|iPhone|iPad|iPod/.test(self.navigator.userAgent)||
         caches.match(phoneFlag,{cacheName}).catch(()=>null));
     const network=(async()=>{
-      if(await rotated||await cached)return;
-      const response=await fetch(home,{credentials:'omit',redirect:'error'});
+      if(force||await rotated||await cached)return;
+      const response=await fetch(home,{cache:'no-cache',credentials:'omit',redirect:'error'});
       if(!response.ok||!response.headers.get('content-type')?.startsWith('text/html'))throw Error('Missing homepage');
       return response;
     })();
@@ -102,8 +105,11 @@ self.addEventListener('fetch',event=>{
     }).catch(()=>{}));
     event.respondWith((async()=>{
       if(await rotated)return new Response(phone,{headers:{'Content-Type':'text/html; charset=utf-8'}});
+      // Only bypass the local shell on a protocol mismatch. The normal
+      // path stays local, including when the device has a slow connection.
+      if(force)return refresh(html);
       const hit=await cached;
-      if(hit)return hit;
+      if(hit)return completePage(await hit.clone().text())?hit:refresh(html);
       try{return await network;}catch{return refresh(html);}
     })());
     return;
@@ -131,9 +137,7 @@ async function primeNavigation(client,revision){
   const res=await fetch(page,{cache:'only-if-cached',mode:'same-origin',credentials:'omit',redirect:'error'});
   if(res.status!==200||res.redirected||!res.headers.get('content-type')?.startsWith('text/html'))return;
   const text=await res.clone().text();
-  if(!text.includes("prepareIslandAccount('island-dragontest333')")||
-    !text.includes('window.dragon333Version="'+revision+'";')||
-    !text.includes('watchIslandUpdates(islandScript,')||!text.trimEnd().endsWith('</html>'))return;
+  if(!completePage(text)||!text.includes('window.dragon333Version="'+revision+'";'))return;
   if(!await cache.match(html)&&!pending.has(html))await cache.put(html,res);
 }
 // Warm the shell after the first launch even if this worker didn't handle that navigation.
