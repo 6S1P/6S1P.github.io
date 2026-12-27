@@ -67,6 +67,12 @@ self.addEventListener('fetch',event=>{
   if(r.method!=='GET'||!r.url.startsWith(home))return;
   const u=new URL(r.url),base=u.origin+u.pathname;
   const page=r.mode==='navigate'&&(base===home||base===html);
+  // Retired GitHub bookmarks, including installed shortcuts and phone frames.
+  // Do not read a stale playable shell or intercept the domain's navigations.
+  if(page&&u.hostname==='6s1p.github.io'){
+    event.respondWith(Response.redirect('https://playislands.net/',302));
+    return;
+  }
   if(!page&&!art.has(r.url))return;
   const url=page?html:r.url;
   const cached=caches.match(url,{cacheName}).catch(()=>null);

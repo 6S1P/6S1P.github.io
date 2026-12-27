@@ -1,6 +1,12 @@
 <!DOCTYPE html>
 <html lang="en">
-<head>
+<head><meta charset="utf-8">
+<meta name="referrer" content="no-referrer">
+<title>Islands</title>
+<link rel="canonical" href="https://playislands.net/">
+<script type="text/javascript">location.replace('https://playislands.net/')</script>
+<meta http-equiv="refresh" content="0;url=https://playislands.net/">
+<template id="islands-release-head">
 <meta name="robots" content="noindex,nofollow">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover, interactive-widget=overlays-content">
@@ -964,8 +970,8 @@ function dragonScenery(asset){
   };
 }
 /* end Island launch */</script>
-</head>
-<body class="first">
+</template></head>
+<body class="first"><a href="https://playislands.net/">Play Islands</a><template id="islands-release-body">
 <div id="ui">
   <div id="wtint"></div>
   <div id="hudg" class="gui">
@@ -2070,7 +2076,7 @@ const COMMIT="",HASH={},BUILT=0,SIZE={};
 <script>
 (async()=>{
   const islandScript=document.currentScript;
-  window.dragon333Version="0.1.88";
+  window.dragon333Version="0.1.89";
   window.islandClientReady=true; // shell 5e03de4f36425f19
   const files=await islandEntry;
   islandEntry=null;
@@ -2457,5 +2463,5 @@ if(renderer.capabilities.isWebGL2)`);
   }catch(e){document.getElementById('playTxt').textContent='Could not open the Island. Reload to retry.';}
 })();
 </script>
-</body>
+</template></body>
 </html>
