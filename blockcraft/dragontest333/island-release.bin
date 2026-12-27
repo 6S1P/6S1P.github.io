@@ -1303,7 +1303,7 @@ async function api(op,data={},keepalive=false,retry=1,targetRoom=room){
   const ctrl=new AbortController(),timeout=setTimeout(()=>ctrl.abort(),read?9000:op==='enter'||op==='logout'?30000:18000);
   const t=token;
   try{
-    const res=await fetch(endpoint+'/api/'+op,{method:'POST',body:JSON.stringify({...data,room:targetRoom,token:t,dragonProtocol:1,mapProtocol:1}),
+    const res=await fetch(endpoint+'/api/'+op,{method:'POST',priority:['login','register','launch','enter'].includes(op)?'high':'auto',body:JSON.stringify({...data,room:targetRoom,token:t,dragonProtocol:1,mapProtocol:1}),
       signal:ctrl.signal,cache:'no-store',redirect:'error',credentials:'omit',referrerPolicy:'no-referrer',keepalive});
     const out=await res.json();
     if(!res.ok){
@@ -1335,14 +1335,14 @@ function session(account){
   const testWorld=room==='t-island-dragontest333';
   const dragonWorld=testWorld||room==='island-dragontest333';
   // A returning player walks in from the last confirmed save on this device
-  // while the account check is still under way. Until it is confirmed nothing
-  // is uploaded, stored or sent to other players. A newer save elsewhere wins.
+  // while the account check runs. Keep provisional play separate from both
+  // the verified save and the world until the server confirms the same base.
   let waiting=!!account.confirm,base={...values},letIn,hint;
   const confirmed=waiting?new Promise(ok=>{letIn=ok;}):null;
   const entryKey='blockcraft.entry.'+room;
   function keepEntry(){
     if(!account.keys||waiting||ended||window.BATTLE)return;
-    const raw=JSON.stringify({id,name,fields,ticket,treasures,role,values:base,launchedAt:account.launchedAt,
+    const raw=JSON.stringify({id,name,fields,ticket,previousLease:lease,treasures,role,values:base,launchedAt:account.launchedAt,
       mapBaseline:account.mapBaseline,orderPublic:account.orderPublic,...account.keys});
     remember(entryKey,raw);
     // A full disk must never leave an older save behind.
@@ -1354,24 +1354,53 @@ function session(account){
   const granted=navigator.locks?.request?new Promise(ok=>{
     navigator.locks.request('blockcraft.play.'+room,()=>ended?undefined:new Promise(free=>{
       unlock=free;alone=true;ok();
+      if(waiting)stash();
     })).catch(()=>{});
   }):null;
   const backup='blockcraft.pending.'+room+'.'+id;
+  const draftKey='blockcraft.draft.'+room+'.'+id;
+  const dragon=dragonWorld&&!window.BATTLE;
   let seq=0,rev=0,ack=0,ended=false,flushing=false,timer,ws,retry,backoff=2000,last=Date.now(),uploaded=0,sending=false;
+  let retrySave,delay=1200,queued=false,failed=false,draftRaw,draftTimer,edits=[],localError=false;
   const banner=document.createElement('div');
   banner.id='acctStatus';banner.hidden=true;document.body.append(banner);
   const notify=s=>{banner.textContent=s;banner.hidden=!s;};
+  function persist(key,raw){
+    if(local(key)!==raw)remember(key,raw);
+    if(local(key)===raw){localError=false;return true;}
+    localError=true;
+    notify('Local backup unavailable. Keep the game open until it syncs.');
+    return false;
+  }
+  const same=(a,b)=>a&&b&&fields.every(k=>a[k]===b[k]);
+  // Do not turn a conflicting device's save into the next upload. Retain a
+  // separate copy for recovery if the server did not accept our last write.
+  function retirePending(){
+    if(!dragon)return;
+    const raw=local(backup);
+    if(!raw)return;
+    let pending;try{pending=JSON.parse(raw);}catch{}
+    if(!same(pending?.values,base)&&!persist(backup+'.conflict.'+Date.now(),raw))return;
+    if(local(backup)===raw)remember(backup,null);
+  }
+  function changed(){
+    rev++;
+    if(!dragon||queued)return;
+    queued=true;
+    queueMicrotask(()=>{queued=false;stash();});
+  }
   const store={
     getItem(k){return k==='blockcraft.name'?name:fields.includes(k)?values[k]??null:localStorage.getItem(k);},
     setItem(k,v){
       if(k==='blockcraft.name')return;
       if(!fields.includes(k))return localStorage.setItem(k,v);
-      if(values[k]!==String(v)){values[k]=String(v);rev++;if(k===fields[0]&&dragon)queueMicrotask(stash);}
+      if(values[k]!==String(v)){values[k]=String(v);changed();}
     },
-    removeItem(k){if(fields.includes(k)){if(k in values){delete values[k];rev++;}}else localStorage.removeItem(k);}
+    removeItem(k){if(fields.includes(k)){if(k in values){delete values[k];changed();}}else localStorage.removeItem(k);}
   };
   const close=()=>{
-    ended=true;unlock?.();clearTimeout(hint);clearTimeout(joinTimer);clearInterval(timer);clearTimeout(retry);ws?.close();
+    ended=true;unlock?.();clearTimeout(hint);clearTimeout(joinTimer);clearInterval(timer);
+    clearTimeout(retry);clearTimeout(retrySave);clearTimeout(draftTimer);ws?.close();
     try{sessionStorage.removeItem((testWorld?'blockcraft.test.op.':'blockcraft.dragon.op.')+id);}catch{}
   };
   const finish=msg=>{
@@ -1388,6 +1417,21 @@ function session(account){
     current.roleChanged?.(next);
   }
   const current={id,name,room,store,launchedAt:account.launchedAt,mapBaseline:account.mapBaseline,confirmed,
+    get draftEdits(){return edits;},
+    recordDraftEdit(edit){
+      if(!waiting||ended)return;
+      edits.push(edit);
+      if(!draftTimer)draftTimer=setTimeout(()=>{
+        draftTimer=null;
+        if(waiting&&!ended){current.capture?.();stash();}
+      },750);
+    },
+    committedDraft(){
+      edits=[];
+      if(!waiting&&draftRaw&&local(draftKey)===draftRaw&&(rev===ack||stash())){
+        remember(draftKey,null);draftRaw=null;
+      }
+    },
     get role(){return role;},orderPublic:account.orderPublic,
     async resetDragonProgress(){
       if(ended||resuming||flushing||!account.launchedAt)throw Error('Wait for the game to reconnect.');
@@ -1487,11 +1531,39 @@ function session(account){
   // During a long sleep 333 can keep the same world, renderer and player.
   // A new lease is usable only if the server confirms this exact snapshot.
   let resuming=false,joining=false,joinTimer,joinWait=1500;
-  const dragon=dragonWorld&&!window.BATTLE;
   if(dragon)try{current.opEpoch=JSON.parse(values[fields[0]]).opEpoch;}catch{}
-  function stash(){
-    if(!dragon||ended||waiting||rev===ack||!values[fields[0]]||!ticket||local(sessionKey)!==token)return;
-    remember(backup,JSON.stringify({ticket,seq:seq+1,values}));
+  function stash(n=seq+1){
+    if(!dragon||ended||!ticket||local(sessionKey)!==token)return false;
+    if(waiting){
+      if(!rev&&!edits.length||granted&&!alone)return false;
+      draftRaw=JSON.stringify({name,base,values,edits,launchedAt:account.launchedAt,mapBaseline:account.mapBaseline,orderPublic:account.orderPublic});
+      return persist(draftKey,draftRaw);
+    }
+    if(rev===ack||!values[fields[0]])return false;
+    return persist(backup,JSON.stringify({ticket,seq:n,values}));
+  }
+  function restoreDraft(){
+    if(!dragon)return;
+    const raw=local(draftKey);
+    if(!raw)return;
+    let draft;try{draft=JSON.parse(raw);}catch{}
+    if(!draft||draft.name!==name||draft.orderPublic!==account.orderPublic||
+       draft.launchedAt!==account.launchedAt||draft.mapBaseline!==account.mapBaseline||
+       !Array.isArray(draft.edits)||!draft.values||!same(draft.base,base)&&!same(draft.values,base)){
+      if(persist(draftKey+'.conflict.'+Date.now(),raw)&&local(draftKey)===raw)remember(draftKey,null);
+      return;
+    }
+    draftRaw=raw;edits=draft.edits;
+    if(!same(draft.values,base)){
+      for(const k of fields)if(typeof draft.values[k]==='string')values[k]=draft.values[k];else delete values[k];
+      rev++;
+    }
+  }
+  function verified(){
+    retirePending();
+    keepEntry();
+    if(!edits.length)current.committedDraft();
+    else if(rev!==ack)stash();
   }
   function resumeExpired(){
     if(ended||flushing||resuming)return;
@@ -1512,14 +1584,23 @@ function session(account){
       // Ask about the save this visit started from, not about what happened since.
       const saved=waiting?base:{...values},v=waiting?0:rev;
       const pending=waiting?account.pending:changed?{ticket,seq:++seq,values:saved}:undefined;
-      if(changed)remember(backup,JSON.stringify(pending));
+      if(changed)stash(seq);
       if(!dragon||!waiting&&!current.capture){finish();return;}
       if(!waiting)notify('Reconnecting to Island…');
       let data=await (reply||api('enter',{id,pending},false,0));
       if(waiting&&data.conflict&&data.conflict===ticket&&granted){
         // The last game on this browser. Only take over when it is really gone.
         await Promise.race([granted,new Promise(ok=>setTimeout(ok,500))]);
-        if(alone&&!ended)data=await api('enter',{id,pending,take:ticket},false,0);
+        if(alone&&!ended){
+          // The old tab no longer holds its lock. Close only its exact lease
+          // using this browser's authenticated session. With no values this
+          // cannot advance the saved writer sequence or replace a newer save.
+          if(account.previousLease){
+            try{await api('leave',{lease:account.previousLease,seq:Number.MAX_SAFE_INTEGER},false,0);}
+            catch(e){if(e.status!==409)throw e;}
+            data=await api('enter',{id,pending},false,0);
+          }else data=await api('enter',{id,pending,take:ticket},false,0);
+        }
       }
       if(data.conflict||!data.lease||!data.ticket||data.id!==id){finish();return;}
       if(ended||data.launchedAt!==account.launchedAt||
@@ -1535,12 +1616,11 @@ function session(account){
       base=saved;
       const first=waiting;waiting=false;clearTimeout(hint);
       if(data.launchKey&&account.keys)account.keys={launchKey:data.launchKey,starterKey:data.starterKey};
-      keepEntry();
-      if(rev===ack)remember(backup,null);else stash();
+      verified();
       resuming=false;joinWait=1500;sending=false;
       document.removeEventListener('visibilitychange',renew);
       window.removeEventListener('online',renew);
-      connect();notify('');
+      connect();if(rev===ack)notify('');else if(!localError)notify('Syncing progress…');
       if(first){performance.mark('island-session-verified');letIn();}
       if(rev!==ack)current.checkpoint();
     }catch(e){
@@ -1551,28 +1631,56 @@ function session(account){
       joinTimer=setTimeout(renew,joinWait);joinWait=Math.min(15000,joinWait*2);
     }finally{joining=false;}
   }
+  function scheduleSave(ms){
+    clearTimeout(retrySave);
+    retrySave=setTimeout(()=>{
+      retrySave=null;
+      if(!ended&&!resuming&&!flushing&&!sending&&navigator.onLine!==false)void sync();
+    },ms);
+  }
   async function sync(op='save',flush=false,closing=false,signOut=false,poll=false){
     if(ended||resuming)return false;
-    const active=lease,n=++seq,v=rev,dirty=(!poll||Date.now()-uploaded>=14000)&&v!==ack&&!!values[fields[0]]&&!window.BATTLE;
-    if(dirty)remember(backup,JSON.stringify({ticket,seq:n,values}));
+    const active=lease,n=++seq,v=rev,dirty=(!poll||failed||Date.now()-uploaded>=9000)&&v!==ack&&!!values[fields[0]]&&!window.BATTLE;
+    if(dirty){
+      if(dragon)stash(n);
+      else remember(backup,JSON.stringify({ticket,seq:n,values}));
+    }
     const sent=dirty?{...values}:null;
     sending=true;
     try{
       const result=await api(op,{lease,seq:n,flush,signOut,goldPosition:current.goldPosition?.(),values:dirty?values:undefined},closing);
-      if(active!==lease||resuming)return false;
+      if(active!==lease||resuming||ended)return false;
+      if(result.ok!==true)throw Error('Save not confirmed');
       receiveTreasures(result.treasures);
       receiveRole(result.role);
       if(dirty){if(v>=ack){ack=v;base=sent;keepEntry();}uploaded=Date.now();}
       last=Date.now();
-      if(rev===ack&&local(backup)?.includes(ticket))remember(backup,null);
+      if(n===seq&&rev===ack){
+        let copy;try{copy=JSON.parse(local(backup));}catch{}
+        if(copy?.ticket===ticket&&same(copy.values,base))remember(backup,null);
+      }
       if(result.requestFlush&&!flushing&&!closing&&!flush){await flushNow();return true;}
       if(result.ending&&!flush&&!closing&&op==='save')finish('Your play session ended.');
-      notify('');return true;
+      if(n===seq){
+        if(rev===ack){
+          if(draftRaw&&!edits.length)current.committedDraft();
+          failed=false;delay=1200;clearTimeout(retrySave);retrySave=null;notify('');
+        }else if(dirty||failed)scheduleSave(250);
+      }
+      return true;
     }catch(e){
       if(ended||resuming||active!==lease||n<seq)return false;
       if(e.status===409&&!flushing&&!closing&&op==='save'&&(Date.now()-last>=90000||dragon&&e.message==='This session has ended.'))resumeExpired();
       else if(e.status===401||e.status===409)finish('Your play session ended.');
-      else notify(e.status===413?'Save too large. Previous progress kept.':'Save pending. Reconnect before closing the game.');
+      else if(e.status===413)notify('Save too large. Previous progress kept.');
+      else{
+        if(dragon&&!failed&&!flushing)current.capture?.();
+        failed=true;
+        if(rev===ack)notify('Reconnecting…');
+        else if(stash())notify('Saved on this device. Waiting to sync…');
+        else if(!localError)notify('Save pending. Reconnect before closing the game.');
+        if(!closing){scheduleSave(delay);delay=Math.min(15000,delay*2);}
+      }
       return false;
     }finally{if(active===lease&&n===seq)sending=false;}
   }
@@ -1599,21 +1707,24 @@ function session(account){
     };
     ws.onclose=retrySocket;
   }
+  restoreDraft();
   if(waiting){
     resuming=true;
     document.addEventListener('visibilitychange',renew);
     window.addEventListener('online',renew);
-    hint=setTimeout(()=>{if(waiting&&!ended)notify('Connecting… Changes are not saved yet.');},2500);
+    hint=setTimeout(()=>{if(waiting&&!ended&&!localError)notify('Connecting… Waiting to verify your save.');},2500);
     renew(null,account.confirm);
   }else{
-    connect();keepEntry();
+    connect();verified();
+    if(rev!==ack)current.checkpoint();
   }
   // The game records the latest profile every five seconds. Upload only changes.
   // Some mobile networks leave a silent WebSocket open. HTTP can also request a final save.
-  timer=setInterval(()=>{if(!flushing&&!sending&&Date.now()-last>=4000)void sync('save',false,false,false,true);},5000);
+  timer=setInterval(()=>{if(!flushing&&!sending&&!retrySave&&navigator.onLine!==false&&Date.now()-last>=4000)void sync('save',false,false,false,true);},5000);
   window.addEventListener('pagehide',()=>{
     if(ended)return;
     if(!flushing){current.capture?.();if(resuming)stash();else void sync('leave',false,true);}
+    else stash();
     close();
   });
   window.addEventListener('pageshow',e=>{if(e.persisted)location.reload();});
@@ -1628,7 +1739,7 @@ function session(account){
     current.capture?.();current.checkpoint();
   }
   document.addEventListener('visibilitychange',()=>{
-    if(document.hidden)slept=Date.now();
+    if(document.hidden){slept=Date.now();if(dragon&&!ended&&!flushing){current.capture?.();stash();}}
     else if(slept&&Date.now()-slept>5000)reconnect();
   });
   window.addEventListener('online',reconnect);
@@ -1638,7 +1749,11 @@ function session(account){
       clearTimeout(switchTimer);
       switchTimer=setTimeout(reconnect,1100);
     });
-    window.addEventListener('offline',()=>{if(!ended&&!flushing){current.capture?.();stash();}});
+    window.addEventListener('offline',()=>{
+      if(ended||flushing)return;
+      failed=true;current.capture?.();
+      if(stash())notify(waiting?'Offline. Local draft awaiting verification.':'Saved on this device. Waiting to sync…');
+    });
     document.addEventListener('freeze',()=>{if(!ended&&!flushing){current.capture?.();stash();}});
   }
   return current;
@@ -1779,6 +1894,14 @@ return new Promise(resolve=>{
     if(op==='launch')performance.mark('island-session-request');
     const request=()=>api(op,{...fields,id:user.id,take},false,0,target);
     let data=await request();
+    // A matching, closed tab can be released with its exact lease once we
+    // have the play lock. Avoid two more launch requests and 1s of sleeps.
+    if(resuming&&data.conflict&&navigator.locks?.request){
+      try{
+        const saved=JSON.parse(local(entryKey));
+        if(saved?.previousLease&&saved.id===user.id&&saved.ticket===data.conflict)return data;
+      }catch{}
+    }
     if(resuming&&data.conflict&&performance.getEntriesByType('navigation')[0]?.type==='reload'){
       for(const ms of [250,750]){
         await new Promise(done=>setTimeout(done,ms));
@@ -1941,14 +2064,14 @@ return new Promise(resolve=>{
         return enter(room,{},resuming,op);
       }
     }
-    let data,files,last,early=true;
+    let data,files,last,early=true,conflicting;
     const request=entry?Promise.resolve(entry):join('launch');
     // Use the answer if it is here in time. A rejected sign-in stays on this page.
-    request.then(reply=>{early=reply.conflict&&reply.conflict===last?.ticket;},e=>{early=!e.status||e.status>=500;});
+    request.then(reply=>{early=false;conflicting=reply.conflict;},e=>{early=!e.status||e.status>=500;});
     last=resuming&&!entry&&await lastEntry(pending).catch(()=>null);
     if(last)try{
       files=await unpack(last.launchKey,last.starterKey);
-      if(early)data={...last,confirm:request,pending};
+      if(early||conflicting&&conflicting===last.ticket)data={...last,confirm:request,pending};
     }catch{remember(entryKey,null);best=0;}
     try{data??=await request;}
     catch(e){
@@ -2016,7 +2139,9 @@ return new Promise(resolve=>{
       if(window.islandReleaseCheck){
         // Never add the whole network timeout to a warm start. The in-game
         // updater still checks again after entry, once it is safe to save.
-        await Promise.race([window.islandReleaseCheck.ready,new Promise(done=>setTimeout(done,800))]);
+        const elapsed=performance.now()-(window.islandReleaseCheck.started??performance.now());
+        const remaining=Math.min(last?120:800,800-elapsed);
+        if(remaining>0)await Promise.race([window.islandReleaseCheck.ready,new Promise(done=>setTimeout(done,remaining))]);
         if(!held&&!data.confirm)throw Error('Could not load Islands. Try again.');
         if(window.islandReleaseCheck.newer){
           phase('Opening the latest version…');
@@ -2028,7 +2153,6 @@ return new Promise(resolve=>{
       openWorld();
       window.islandAccount=session(data);held=null;
       remember(nameKey,data.name);remember(idKey,data.id);
-      if(!data.confirm)remember(backup,null);
       return files;
     }finally{
       clearTimeout(deadline);window.removeEventListener('pagehide',release);
@@ -2073,8 +2197,11 @@ return new Promise(resolve=>{
         if(!/^\d{4}$/.test(pin.value))throw Error('Enter four digits.');
         if(creating&&pin.value!==confirmPin.value){confirmPin.focus();throw Error('The PINs must match.');}
         // A pending save needs the normal authenticated recovery request.
-        let open333=false;
-        try{open333=!Object.keys(localStorage).some(k=>k.startsWith('blockcraft.pending.'+room+'.'));}catch{}
+        let open333=creating;
+        try{
+          const prefix='blockcraft.pending.'+room+'.';
+          open333=creating||!Object.keys(localStorage).some(k=>k.startsWith(prefix)&&!k.slice(prefix.length).includes('.'));
+        }catch{}
         performance.mark('island-pin-submitted');
         const request=api(creating?'register':'login',{name,pin:pin.value,confirm:creating?confirmPin.value:undefined,open333},false,0);
         prepareGraphics();
@@ -2209,8 +2336,8 @@ const COMMIT="",HASH={},BUILT=0,SIZE={};
 <script>
 (async()=>{
   const islandScript=document.currentScript;
-  window.dragon333Version="0.1.128";
-  window.islandClientReady=true; // shell 7c9a0b16d15666f9
+  window.dragon333Version="0.1.129";
+  window.islandClientReady=true; // shell 41ed4dcef2c4d8f2
   const files=await islandEntry;
   islandEntry=null;
   if(!window.islandAccount||!files)return;
@@ -2254,8 +2381,26 @@ const COMMIT="",HASH={},BUILT=0,SIZE={};
   const roomDeclaration=/^const ROOM=[^;\n]+;/m;
   if(!roomDeclaration.test(game))throw Error('Missing 333 room binding');
   change(roomDeclaration,testWorld?"const ROOM='t-island-dragontest333';":"const ROOM='island-dragontest333';");
+  // Match the Tab roster, including yourself and players away or in another
+  // dimension. Keep the names on one line underneath the coordinates.
+  change('function updateHud(){',`function onlineHud(){
+    if(!NET?.up)return 'Connecting...';
+    const limit=isTouch?28:32;
+    let line=(REM.size+1)+' online',left=REM.size;
+    for(const player of REM.values()){
+      const next=line+(left===REM.size?'   ':', ')+player.name;
+      const more=left>1?' +'+(left-1):'';
+      if(next.length+more.length>limit){
+        if(left===REM.size)return Array.from(next).slice(0,limit-more.length-3).join('')+'...'+more;
+        return line+' +'+left;
+      }
+      line=next;left--;
+    }
+    return line;
+  }
+  function updateHud(){`);
+  change('(window.dragon333Version||VER)',"(window.dragon333Version||VER)"+(testWorld?"+' TEST'":"")+"+'\\n'+onlineHud()");
   if(testWorld){
-    change('(window.dragon333Version||VER)',"((window.dragon333Version||VER)+' TEST')");
     change(/OPKEY='blockcraft\.(?:dragon\.)?op'/,"OPKEY='blockcraft.test.op'");
     change("new URL('ocean-call.wav',location.href)","new URL('/ocean-call.wav',location.href)");
   }
@@ -2532,17 +2677,40 @@ if(renderer.capabilities.isWebGL2)`);
       .replace(rows,'if(disk)for(const [k,v] of await (early?.records||disk.all())){')
       .replace(signer,'const signer=await (early?.auth||makeSigner(o.root)),stores=[];');
     // A player who walked in before the account check plays alone at first.
-    // Hold every connection, message and disk write until it is confirmed.
-    // A rejected visit reloads and leaves no trace in the world.
+    // Keep provisional edits in the private player draft. The shared world
+    // and its IndexedDB cache only receive them after the account check.
     const hold=[
       ['const evSeen=new Map(),late=[];',"let unconfirmed=o.volatile?null:globalThis.islandAccount?.confirmed;\n  const evSeen=new Map(),late=[];"],
       ['function sendEdits(leaving=false,early=false){','function sendEdits(leaving=false,early=false){\n    if(unconfirmed)return;'],
       ['function sendFrame(leaving=false,priority=false){','function sendFrame(leaving=false,priority=false){\n    if(unconfirmed)return;'],
       ['async function sendSpare(){','async function sendSpare(){if(unconfirmed)return;'],
-      ['function toDisk(){if(','function toDisk(){if(!unconfirmed&&'],
+      ['out.push(e);dir.edit(e);scheduleAction();','out.push(e);if(unconfirmed)playerDraft?.recordDraftEdit?.(e);dir.edit(e);scheduleAction();'],
+      ["put:rows=>{try{const s=db.transaction('c','readwrite').objectStore('c');for(const [k,v] of rows)s.put(v,k);}catch(e){}}",
+       `put:(rows,done)=>{try{
+          const tx=db.transaction('c','readwrite'),s=tx.objectStore('c');
+          for(const [k,v] of rows)s.put(v,k);
+          if(done){tx.oncomplete=()=>done(true);tx.onabort=()=>done(false);}
+        }catch(e){done?.(false);}}`],
+      ['function toDisk(){if(disk&&dirtyDisk.size){disk.put([...dirtyDisk].map(k=>[k,cells.pack(k)]));dirtyDisk.clear();}}',
+       `function toDisk(){
+          if(unconfirmed||!disk||!dirtyDisk.size)return;
+          const keys=[...dirtyDisk];dirtyDisk.clear();
+          const draft=playerDraft?.draftEdits?.length;
+          disk.put(keys.map(k=>[k,cells.pack(k)]),ok=>{
+            if(!ok){for(const k of keys)dirtyDisk.add(k);}
+            else if(draft)playerDraft.committedDraft();
+          });
+        }`],
       ['for(const u of o.stores)stores.push(new Store(u,so));','const openStores=()=>{for(const u of o.stores)stores.push(new Store(u,so));};\n  if(!globalThis.islandAccount?.confirmed||o.volatile)openStores();'],
       ['for(const u of o.live)links.push(new Link(u,lo));',`const openLinks=()=>{for(const u of o.live)links.push(new Link(u,lo));};
-  if(!unconfirmed)openLinks();
+  const playerDraft=o.volatile?null:globalThis.islandAccount;
+  for(const e of playerDraft?.draftEdits||[]){
+    if(!Array.isArray(e)||e.length!==6||!e.every(Number.isSafeInteger))continue;
+    const [d,x,y,z,t,ts]=e,k=EditStore.key(d,x,z),i=EditStore.idx(x,y,z);
+    if(!KEYRE.test(k)||!cells.valid(i,t,ts,k))continue;
+    if(cells.put(k,i,t,ts)){out.push(e);dirtyDisk.add(k);save(k,6000);}
+  }
+  if(!unconfirmed){openLinks();toDisk();}
   else unconfirmed.then(()=>{
     unconfirmed=null;
     if(closed)return;
