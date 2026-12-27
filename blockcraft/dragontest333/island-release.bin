@@ -2496,7 +2496,7 @@ const COMMIT="",HASH={},BUILT=0,SIZE={};
 <script>
 (async()=>{
   const islandScript=document.currentScript;
-  window.dragon333Version="0.1.131";
+  window.dragon333Version="0.1.132";
   window.islandClientReady=true; // shell 1716109bbc28ad10
   const files=await islandEntry;
   islandEntry=null;
@@ -2564,11 +2564,27 @@ const COMMIT="",HASH={},BUILT=0,SIZE={};
     change(/OPKEY='blockcraft\.(?:dragon\.)?op'/,"OPKEY='blockcraft.test.op'");
     change("new URL('ocean-call.wav',location.href)","new URL('/ocean-call.wav',location.href)");
   }
-  // Let the sampler blend mip levels only when block texels shrink below
-  // a screen pixel. Pick the shader at compile time, with one lookup per fragment.
+  // Enhance only the full-size terrain tiles. Use the existing 2x2 averages
+  // so detail fades away in the smaller levels. Keep the cached atlas, UI,
+  // transparent tiles, animation and desktop art untouched.
+  change('tex.generateMipmaps=false;',`tex.generateMipmaps=false;
+if(isTouch&&renderer.capabilities.isWebGL2)tex.onUpdate=()=>{
+  const gl=renderer.getContext(),half=tex.mipmaps[1],w=atlasCv.width,h=48;
+  const image=atlasCv.getContext('2d').getImageData(0,0,w,h),p=image.data;
+  for(const t of [0,1,2,3,4,5,6,8,9,11,12,13,15,16,17,18]){
+    const x0=(t&7)*16,y0=(t>>3)*16;
+    for(let y=y0;y<y0+16;y++)for(let x=x0;x<x0+16;x++){
+      const i=(y*w+x)*4,j=((y>>1)*half.width+(x>>1))*4;
+      for(let c=0;c<3;c++)p[i+c]+=Math.max(-7,Math.min(7,(p[i+c]-half.data[j+c])*0.22));
+    }
+  }
+  // Three calls onUpdate with this texture bound after each atlas upload.
+  gl.texSubImage2D(gl.TEXTURE_2D,0,0,atlasCv.height-h,gl.RGBA,gl.UNSIGNED_BYTE,image);
+};`);
+  // Fade fine detail sooner on phones, still with one lookup per fragment.
   change('matSolid.onBeforeCompile=lightShader;',`matSolid.onBeforeCompile=isTouch?sh=>{
   lightShader(sh);
-  sh.fragmentShader=sh.fragmentShader.replace('texture2D(map,vUv,-0.8)','texture2D(map,vUv)');
+  sh.fragmentShader=sh.fragmentShader.replace('texture2D(map,vUv,-0.8)','texture2D(map,vUv,0.25)');
 }:lightShader;`);
   // Preserve sharp edges when the browser enlarges a low-power frame.
   change('const canvas=renderer.domElement;',`const canvas=renderer.domElement;
